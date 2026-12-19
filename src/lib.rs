@@ -2,7 +2,7 @@
 //!
 //! Layers (see `PLAN.md`):
 //!
-//! - [`change`]: `ChangeSet`, the description of one document edit; the
+//! - [`change`]: `Changes`, the description of one document edit; the
 //!   common currency between all other layers.
 //! - [`text`]: piece tree text storage with byte and line-break metrics.
 //! - [`selection`]: multi-cursor selections, mapped through changes.

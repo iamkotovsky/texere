@@ -1,6 +1,478 @@
 //! Changes to a document.
 //!
-//! A `ChangeSet` turns one document version into the next. It is built
-//! from an edit list (sorted, non-overlapping `(range in old document,
-//! replacement)`) and stored as a `Retain` / `Delete` / `Insert`
-//! operation sequence covering the whole document.
+//! `Changes` turns one document version into the next. It is stored
+//! as a sequence of operations that walks the *whole* old document from
+//! start to end:
+//!
+//! - `Retain(n)`: copy the next `n` bytes of the old document.
+//! - `Delete(n)`: skip the next `n` bytes of the old document.
+//! - `Insert(text)`: write `text` into the new document.
+//!
+//! ```text
+//! old:  "hello world"
+//! ops:  Retain(5), Insert("!"), Retain(6), Insert("!")
+//! new:  "hello! world!"
+//! ```
+
+use std::fmt;
+use std::ops::Range;
+
+/// Text carried by an `Insert`. An alias so it can later become a
+/// small-string type without touching the rest of the code.
+pub type Text = String;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Operation {
+    Retain(usize),
+    Delete(usize),
+    Insert(Text),
+}
+
+/// One edit: replace `range` of the old document with `text`.
+///
+/// - insert: empty range, e.g. `5..5` → `"x"`
+/// - delete: empty text, e.g. `3..7` → `""`
+/// - replace: both non-empty
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub range: Range<usize>,
+    pub text: Text,
+}
+
+impl Edit {
+    pub fn new(range: Range<usize>, text: impl Into<Text>) -> Self {
+        Self {
+            range,
+            text: text.into(),
+        }
+    }
+}
+
+/// A change from one document version to the next.
+///
+/// Invariants, kept by the builder methods:
+/// - `len_before` = sum of `Retain` + `Delete` lengths,
+/// - `len_after`  = sum of `Retain` + `Insert` lengths,
+/// - canonical form: no empty operations, no two neighbours of the same
+///   kind, and an `Insert` always comes before an adjacent `Delete`.
+///   So one change has exactly one representation and `==` works.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changes {
+    ops: Vec<Operation>,
+    len_before: usize,
+    len_after: usize,
+}
+
+impl Changes {
+    /// An empty `Changes`. Grow it with `retain`, `delete` and `insert`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Build a change for `doc` from an edit list.
+    ///
+    /// Edits use offsets in `doc` (the old document) and must be sorted
+    /// and non-overlapping. Touching is fine: `3..5` followed by `5..5`.
+    /// Several inserts at the same offset are applied in the given order.
+    ///
+    /// ```text
+    /// doc:    "hello world"
+    /// edits:  [5..5 → "!", 11..11 → "!"]
+    /// ops:    Retain(5), Insert("!"), Retain(6), Insert("!")
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// See [`EditError`]. Validation stops at the first bad edit.
+    pub fn from_edits(
+        doc: &str,
+        edits: impl IntoIterator<Item = Edit>,
+    ) -> Result<Self, EditError> {
+        let mut changes = Self::new();
+        let mut pos = 0; // end of the previous edit in `doc`
+
+        for Edit { range, text } in edits {
+            let Range { start, end } = range;
+            if start > end {
+                return Err(EditError::ReversedRange { start, end });
+            }
+            if end > doc.len() {
+                return Err(EditError::OutOfBounds {
+                    end,
+                    len: doc.len(),
+                });
+            }
+            if start < pos {
+                return Err(EditError::Overlap {
+                    start,
+                    previous_end: pos,
+                });
+            }
+            for offset in [start, end] {
+                if !doc.is_char_boundary(offset) {
+                    return Err(EditError::NotCharBoundary(offset));
+                }
+            }
+
+            changes.retain(start - pos); // unchanged text before the edit
+            changes.delete(end - start);
+            changes.insert(&text);
+            pos = end;
+        }
+
+        changes.retain(doc.len() - pos); // unchanged tail
+        Ok(changes)
+    }
+
+    /// Length in bytes of the document this change applies to.
+    pub fn len_before(&self) -> usize {
+        self.len_before
+    }
+
+    /// Length in bytes of the document this change produces.
+    pub fn len_after(&self) -> usize {
+        self.len_after
+    }
+
+    pub fn ops(&self) -> &[Operation] {
+        &self.ops
+    }
+
+    /// Keep the next `n` bytes unchanged.
+    pub fn retain(&mut self, n: usize) {
+        if n == 0 {
+            return;
+        }
+        self.len_before += n;
+        self.len_after += n;
+        match self.ops.last_mut() {
+            Some(Operation::Retain(last)) => *last += n,
+            _ => self.ops.push(Operation::Retain(n)),
+        }
+    }
+
+    /// Remove the next `n` bytes.
+    pub fn delete(&mut self, n: usize) {
+        if n == 0 {
+            return;
+        }
+        self.len_before += n;
+        match self.ops.last_mut() {
+            Some(Operation::Delete(last)) => *last += n,
+            _ => self.ops.push(Operation::Delete(n)),
+        }
+    }
+
+    /// Insert `text` at the current position.
+    pub fn insert(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.len_after += text.len();
+
+        // "Delete 3 then insert x" and "insert x then delete 3" mean the
+        // same thing. Canonical order: Insert first. So if the last op is
+        // a Delete, the insert goes in front of it.
+        let at = match self.ops.last() {
+            Some(Operation::Delete(_)) => self.ops.len() - 1,
+            _ => self.ops.len(),
+        };
+
+        // Merge with an Insert right before that position.
+        if at > 0
+            && let Operation::Insert(prev) = &mut self.ops[at - 1]
+        {
+            prev.push_str(text);
+            return;
+        }
+        self.ops.insert(at, Operation::Insert(text.into()));
+    }
+
+    /// Apply this change to `doc` and return the new document.
+    ///
+    /// # Errors
+    ///
+    /// - [`ApplyError::LengthMismatch`] if `doc.len() != self.len_before()`:
+    ///   the change was made for a different document version.
+    /// - [`ApplyError::NotCharBoundary`] if a `Retain` or `Delete` ends
+    ///   inside a UTF-8 character of `doc`.
+    pub fn apply(&self, doc: &str) -> Result<String, ApplyError> {
+        if doc.len() != self.len_before {
+            return Err(ApplyError::LengthMismatch {
+                expected: self.len_before,
+                actual: doc.len(),
+            });
+        }
+        let mut out = String::with_capacity(self.len_after);
+        let mut pos = 0; // position in the old document
+        for op in &self.ops {
+            match op {
+                Operation::Retain(n) => {
+                    let end = char_boundary(doc, pos + n)?;
+                    out.push_str(&doc[pos..end]);
+                    pos = end;
+                }
+                Operation::Delete(n) => pos = char_boundary(doc, pos + n)?,
+                Operation::Insert(text) => out.push_str(text),
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Returns `pos` if it is a char boundary in `doc`, an error otherwise.
+/// `pos` never exceeds `doc.len()` here: the length check in `apply`
+/// guarantees the operations cover exactly the document.
+fn char_boundary(doc: &str, pos: usize) -> Result<usize, ApplyError> {
+    if doc.is_char_boundary(pos) {
+        Ok(pos)
+    } else {
+        Err(ApplyError::NotCharBoundary(pos))
+    }
+}
+
+/// Why `Changes::apply` refused to apply a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApplyError {
+    /// The document length differs from `Changes::len_before`.
+    LengthMismatch { expected: usize, actual: usize },
+    /// An operation ends at this byte offset, inside a UTF-8 character.
+    NotCharBoundary(usize),
+}
+
+impl fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LengthMismatch { expected, actual } => write!(
+                f,
+                "change expects a document of {expected} bytes, got {actual}"
+            ),
+            Self::NotCharBoundary(pos) => {
+                write!(f, "byte offset {pos} is not a char boundary")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ApplyError {}
+
+/// Why `Changes::from_edits` rejected an edit list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditError {
+    /// The range ends before it starts, e.g. `5..3`.
+    ReversedRange { start: usize, end: usize },
+    /// The range ends past the end of the document.
+    OutOfBounds { end: usize, len: usize },
+    /// The edit starts before the previous one ended: the edits overlap
+    /// or are not sorted.
+    Overlap { start: usize, previous_end: usize },
+    /// A range boundary falls inside a UTF-8 character.
+    NotCharBoundary(usize),
+}
+
+impl fmt::Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ReversedRange { start, end } => {
+                write!(f, "edit range {start}..{end} ends before it starts")
+            }
+            Self::OutOfBounds { end, len } => {
+                write!(f, "edit ends at {end}, past the document end ({len})")
+            }
+            Self::Overlap {
+                start,
+                previous_end,
+            } => write!(
+                f,
+                "edit starts at {start}, before the previous edit ends \
+                 ({previous_end}): edits overlap or are not sorted"
+            ),
+            Self::NotCharBoundary(pos) => {
+                write!(f, "byte offset {pos} is not a char boundary")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EditError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Operation::*;
+
+    #[test]
+    fn empty_change_on_empty_doc() {
+        let cs = Changes::new();
+        assert_eq!(cs.apply(""), Ok("".to_string()));
+    }
+
+    #[test]
+    fn two_cursors_insert() {
+        let mut cs = Changes::new();
+        cs.retain(5);
+        cs.insert("!");
+        cs.retain(6);
+        cs.insert("!");
+        assert_eq!(cs.len_before(), 11);
+        assert_eq!(cs.len_after(), 13);
+        assert_eq!(cs.apply("hello world"), Ok("hello! world!".to_string()));
+    }
+
+    #[test]
+    fn replace() {
+        let mut cs = Changes::new();
+        cs.retain(4);
+        cs.delete(3);
+        cs.insert("qux");
+        cs.retain(4);
+        assert_eq!(cs.apply("foo bar baz"), Ok("foo qux baz".to_string()));
+    }
+
+    #[test]
+    fn neighbours_of_same_kind_merge() {
+        let mut cs = Changes::new();
+        cs.retain(2);
+        cs.retain(3);
+        cs.insert("a");
+        cs.insert("b");
+        assert_eq!(cs.ops(), &[Retain(5), Insert("ab".into())]);
+    }
+
+    #[test]
+    fn insert_goes_before_delete() {
+        let mut a = Changes::new();
+        a.delete(3);
+        a.insert("x");
+
+        let mut b = Changes::new();
+        b.insert("x");
+        b.delete(3);
+
+        assert_eq!(a.ops(), &[Insert("x".into()), Delete(3)]);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn empty_ops_are_skipped() {
+        let mut cs = Changes::new();
+        cs.retain(0);
+        cs.delete(0);
+        cs.insert("");
+        assert_eq!(cs.ops(), &[]);
+    }
+
+    #[test]
+    fn wrong_document_length_is_an_error() {
+        let mut cs = Changes::new();
+        cs.retain(3);
+        assert_eq!(
+            cs.apply("hello"),
+            Err(ApplyError::LengthMismatch { expected: 3, actual: 5 })
+        );
+    }
+
+    #[test]
+    fn retain_inside_a_char_is_an_error() {
+        // "é" is 2 bytes: [0xC3, 0xA9]. Offset 1 is inside it.
+        let mut cs = Changes::new();
+        cs.retain(1);
+        cs.delete(1);
+        assert_eq!(cs.apply("é"), Err(ApplyError::NotCharBoundary(1)));
+    }
+
+    #[test]
+    fn delete_inside_a_char_is_an_error() {
+        let mut cs = Changes::new();
+        cs.delete(1);
+        cs.retain(1);
+        assert_eq!(cs.apply("é"), Err(ApplyError::NotCharBoundary(1)));
+    }
+
+    // ---- from_edits ----
+
+    #[test]
+    fn no_edits_is_identity() {
+        let cs = Changes::from_edits("hello", []).unwrap();
+        assert_eq!(cs.ops(), &[Retain(5)]);
+        assert_eq!(cs.apply("hello"), Ok("hello".to_string()));
+    }
+
+    #[test]
+    fn from_edits_matches_manual_builder() {
+        let doc = "hello world";
+        let cs = Changes::from_edits(doc, [Edit::new(5..5, "!"), Edit::new(11..11, "!")]).unwrap();
+
+        let mut manual = Changes::new();
+        manual.retain(5);
+        manual.insert("!");
+        manual.retain(6);
+        manual.insert("!");
+
+        assert_eq!(cs, manual);
+        assert_eq!(cs.apply(doc), Ok("hello! world!".to_string()));
+    }
+
+    #[test]
+    fn from_edits_replace_and_delete() {
+        let doc = "foo bar baz";
+        let cs = Changes::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(7..11, "")]).unwrap();
+        assert_eq!(cs.apply(doc), Ok("foo qux".to_string()));
+    }
+
+    #[test]
+    fn edits_at_document_start_and_end() {
+        let doc = "abc";
+        let cs = Changes::from_edits(doc, [Edit::new(0..0, "<"), Edit::new(3..3, ">")]).unwrap();
+        assert_eq!(cs.apply(doc), Ok("<abc>".to_string()));
+    }
+
+    #[test]
+    fn inserts_at_same_offset_keep_their_order() {
+        let doc = "ab";
+        let cs = Changes::from_edits(doc, [Edit::new(1..1, "x"), Edit::new(1..1, "y")]).unwrap();
+        assert_eq!(cs.apply(doc), Ok("axyb".to_string()));
+    }
+
+    #[test]
+    fn edits_on_multibyte_chars() {
+        let doc = "aéb"; // a=0, é=1..3, b=3
+        let cs = Changes::from_edits(doc, [Edit::new(1..3, "🦀")]).unwrap();
+        assert_eq!(cs.apply(doc), Ok("a🦀b".to_string()));
+    }
+
+    #[test]
+    #[allow(clippy::reversed_empty_ranges)]
+    fn reversed_range_is_an_error() {
+        let err = Changes::from_edits("hello", [Edit::new(3..1, "")]);
+        assert_eq!(err, Err(EditError::ReversedRange { start: 3, end: 1 }));
+    }
+
+    #[test]
+    fn out_of_bounds_is_an_error() {
+        let err = Changes::from_edits("hello", [Edit::new(4..6, "")]);
+        assert_eq!(err, Err(EditError::OutOfBounds { end: 6, len: 5 }));
+    }
+
+    #[test]
+    fn overlapping_edits_are_an_error() {
+        let err = Changes::from_edits("hello", [Edit::new(0..3, ""), Edit::new(2..4, "")]);
+        assert_eq!(err, Err(EditError::Overlap { start: 2, previous_end: 3 }));
+    }
+
+    #[test]
+    fn unsorted_edits_are_an_error() {
+        let err = Changes::from_edits("hello", [Edit::new(4..4, "x"), Edit::new(1..1, "y")]);
+        assert_eq!(err, Err(EditError::Overlap { start: 1, previous_end: 4 }));
+    }
+
+    #[test]
+    fn edit_inside_a_char_is_an_error() {
+        // "é" is bytes 0..2; offset 1 is inside it.
+        let start = Changes::from_edits("é", [Edit::new(1..2, "")]);
+        assert_eq!(start, Err(EditError::NotCharBoundary(1)));
+
+        let end = Changes::from_edits("é", [Edit::new(0..1, "")]);
+        assert_eq!(end, Err(EditError::NotCharBoundary(1)));
+    }
+}

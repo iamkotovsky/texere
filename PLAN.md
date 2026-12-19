@@ -25,7 +25,7 @@ project and the foundation for my own editor.
 
 ```
 edbuff
-├── change/      Edit, ChangeSet: build, apply, map_pos, invert, compose
+├── change/      Edit, Changes: build, apply, map_pos, invert, compose
 ├── text/        PieceTree, buffers, metrics, chunk iterators
 ├── selection/   Selection { anchor, head }, SelectionSet
 ├── history/     Transaction, undo/redo, grouping
@@ -33,13 +33,13 @@ edbuff
 ```
 
 Only `document` knows about all the others. The shared currency between
-layers is the `ChangeSet`:
+layers is the `Changes`:
 
 ```
 user types "!" with 2 cursors
         │
         ▼
-document:  build ChangeSet from cursor positions
+document:  build Changes from cursor positions
         ├──► text:      tree.apply(&cs)
         ├──► selection: sel.map(&cs, Assoc::After)
         └──► history:   push(cs, cs.invert(&old_text))
@@ -100,7 +100,7 @@ optimization: every keystroke creates N pieces. Candidates:
 
 Decide with the "100 cursors typing" benchmark.
 
-### ChangeSet
+### Changes
 
 - **Input format: edit list.** Sorted, non-overlapping
   `(range in OLD document, replacement text)`. Natural for commands and
@@ -110,19 +110,19 @@ Decide with the "100 cursors typing" benchmark.
 
   ```rust
   enum Operation { Retain(usize), Delete(usize), Insert(Text) }
-  struct ChangeSet { ops: Vec<Operation>, len: usize, len_after: usize }
+  struct Changes { ops: Vec<Operation>, len_before: usize, len_after: usize }
   ```
 
   Covers the whole document; invariants:
-  `Σ Retain + Σ Delete == len`, `Σ Retain + Σ Insert.len == len_after`.
-  Stored lengths catch applying a ChangeSet to the wrong document.
+  `Σ Retain + Σ Delete == len_before`, `Σ Retain + Σ Insert.len == len_after`.
+  Stored lengths catch applying `Changes` to the wrong document.
 - Operations:
   - `apply(&str) -> String` (reference impl) and later `PieceTree::apply`.
   - `map_pos(pos, Assoc) -> pos`. `Assoc::{Before, After}` resolves
     positions exactly at an insertion point (typing cursor → `After`,
     anchors/bookmarks → `Before`). Positions inside deleted text
     collapse to the replacement edge.
-  - `invert(&old_doc) -> ChangeSet` (needs the deleted text).
+  - `invert(&old_doc) -> Changes` (needs the deleted text).
   - `compose(a, b)`: two-pointer walk, B consumes A's output. Used for
     undo grouping.
 - `pub type Text = String;` — swap for `compact_str::CompactString`
@@ -133,7 +133,7 @@ Decide with the "100 cursors typing" benchmark.
 - `Selection { anchor, head }` in byte offsets; cursor = empty
   selection. `SelectionSet` keeps them sorted, merges overlaps, tracks a
   primary selection.
-- Mapped through each ChangeSet in a single sweep: O(K + E).
+- Mapped through each `Changes` in a single sweep: O(K + E).
 - Goal (sticky) column handled at the document/editor level.
 
 ### History
@@ -150,7 +150,7 @@ Decide with the "100 cursors typing" benchmark.
 
 1. **Skeleton** — cargo lib crate, devenv, proptest harness with a
    `String` reference model.
-2. **change** — `ChangeSet` (ops storage, built from edit list),
+2. **change** — `Changes` (ops storage, built from edit list),
    `apply`, `map_pos`, `invert`, `compose`; tested against `String`s.
 3. **text, part 1: piece table** — `Vec<Piece>`, insert / delete /
    slice / len / line counts, `BufferId`. Lock in correctness.
