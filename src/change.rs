@@ -475,4 +475,93 @@ mod tests {
         let end = Changes::from_edits("é", [Edit::new(0..1, "")]);
         assert_eq!(end, Err(EditError::NotCharBoundary(1)));
     }
+
+    // ---- property tests ----
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+        use proptest::sample::Index;
+        use proptest::test_runner::TestCaseError;
+
+        /// Random text of up to `max` chars: any Unicode, including
+        /// `\n`, `\r` and multibyte chars.
+        fn text(max: usize) -> impl Strategy<Value = String> {
+            prop::collection::vec(any::<char>(), 0..=max).prop_map(String::from_iter)
+        }
+
+        /// A random document and a *valid* edit list for it.
+        ///
+        /// Trick: pick 2 random char boundaries per edit, sort all of
+        /// them, and pair them up. Sorted pairs are automatically
+        /// ordered, non-overlapping ranges (possibly empty or touching).
+        fn doc_and_edits() -> impl Strategy<Value = (String, Vec<Edit>)> {
+            let raw_edits = prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6);
+
+            (text(40), raw_edits).prop_map(|(doc, raw)| {
+                let boundaries: Vec<usize> = doc
+                    .char_indices()
+                    .map(|(i, _)| i)
+                    .chain([doc.len()])
+                    .collect();
+
+                let mut points: Vec<usize> = raw
+                    .iter()
+                    .flat_map(|(a, b, _)| [*a.get(&boundaries), *b.get(&boundaries)])
+                    .collect();
+                points.sort();
+
+                let edits = points
+                    .chunks(2)
+                    .zip(raw)
+                    .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
+                    .collect();
+                (doc, edits)
+            })
+        }
+
+        /// The model: apply edits straight to a `String`, last edit
+        /// first, so earlier offsets are not shifted by later edits.
+        fn apply_to_string(doc: &str, edits: &[Edit]) -> String {
+            let mut s = doc.to_string();
+            for e in edits.iter().rev() {
+                s.replace_range(e.range.clone(), &e.text);
+            }
+            s
+        }
+
+        /// Checks the canonical-form invariants of `Changes`.
+        fn check_canonical(cs: &Changes) -> Result<(), TestCaseError> {
+            for op in cs.ops() {
+                let empty = match op {
+                    Retain(n) | Delete(n) => *n == 0,
+                    Insert(t) => t.is_empty(),
+                };
+                prop_assert!(!empty, "empty op in {:?}", cs.ops());
+            }
+            for pair in cs.ops().windows(2) {
+                let same_kind = std::mem::discriminant(&pair[0]) == std::mem::discriminant(&pair[1]);
+                prop_assert!(!same_kind, "same-kind neighbours in {:?}", cs.ops());
+                prop_assert!(
+                    !matches!(pair, [Delete(_), Insert(_)]),
+                    "Delete before Insert in {:?}",
+                    cs.ops()
+                );
+            }
+            Ok(())
+        }
+
+        proptest! {
+            #[test]
+            fn from_edits_then_apply_matches_model((doc, edits) in doc_and_edits()) {
+                let expected = apply_to_string(&doc, &edits);
+                let cs = Changes::from_edits(&doc, edits).unwrap();
+
+                prop_assert_eq!(cs.len_before(), doc.len());
+                prop_assert_eq!(cs.len_after(), expected.len());
+                check_canonical(&cs)?;
+                prop_assert_eq!(cs.apply(&doc), Ok(expected));
+            }
+        }
+    }
 }
