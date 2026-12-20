@@ -100,12 +100,26 @@ optimization: every keystroke creates N pieces. Candidates:
 
 Decide with the "100 cursors typing" benchmark.
 
-### Changes
+### Errors: panic vs. Result
 
-- **Input format: edit list.** Sorted, non-overlapping
-  `(range in OLD document, replacement text)`. Natural for commands and
-  multi-cursor code to produce. Insert = empty range, delete = empty
-  text.
+- `Result` for anything that can happen with correct code. In an editor
+  stale input is normal (LSP edits or formatter output computed for an
+  older version), and a panic would lose unsaved work.
+- `panic!` / `unreachable!` only for broken internal invariants, i.e.
+  bugs in edbuff itself.
+- One error enum per kind of failure, listing only what that function
+  can return (`EditError` for building, `ApplyError` for applying).
+- `Option` where there is exactly one way to fail (`map_pos`).
+
+### Changes (done: `src/change.rs`)
+
+- **Input format: edit list.** `Edit { range, text }`, offsets in the
+  OLD document. Insert = empty range, delete = empty text.
+  `Changes::from_edits(doc, edits)` validates against `doc` and returns
+  `EditError`: `ReversedRange`, `OutOfBounds`, `Overlap` (overlapping or
+  unsorted), `NotCharBoundary`. Edits must be sorted; sorting is the
+  caller's job. Touching edits are fine; inserts at the same offset
+  keep their order.
 - **Storage format: operation sequence** (as in Helix / CodeMirror 6):
 
   ```rust
@@ -116,17 +130,42 @@ Decide with the "100 cursors typing" benchmark.
   Covers the whole document; invariants:
   `Σ Retain + Σ Delete == len_before`, `Σ Retain + Σ Insert.len == len_after`.
   Stored lengths catch applying `Changes` to the wrong document.
+- **Canonical form**, kept by the builder (`retain` / `delete` /
+  `insert`): no empty ops, no same-kind neighbours, `Insert` before an
+  adjacent `Delete`. Makes the *representation* unique so `==` works.
+  It does not make the *meaning* unique ("delete x, insert x" ≠
+  `Retain(1)`), so tests compare effects, not values, where that matters.
 - Operations:
-  - `apply(&str) -> String` (reference impl) and later `PieceTree::apply`.
-  - `map_pos(pos, Assoc) -> pos`. `Assoc::{Before, After}` resolves
-    positions exactly at an insertion point (typing cursor → `After`,
-    anchors/bookmarks → `Before`). Positions inside deleted text
-    collapse to the replacement edge.
-  - `invert(&old_doc) -> Changes` (needs the deleted text).
-  - `compose(a, b)`: two-pointer walk, B consumes A's output. Used for
-    undo grouping.
+  - `apply(&str) -> Result<String, ApplyError>`: reference
+    implementation and test oracle. `ApplyError`: `LengthMismatch`,
+    `NotCharBoundary`. The piece tree gets its own in-place
+    `PieceTree::apply(&mut self, &Changes)`.
+  - `invert(&old_doc) -> Result<Changes, ApplyError>`: needs the old
+    document to re-insert deleted text.
+  - `map_pos(pos, Assoc) -> Option<usize>`. `Assoc::{Before, After}`
+    resolves positions exactly at an insertion point (typing cursor →
+    `After`, anchors/bookmarks → `Before`). Positions inside deleted
+    text move to the end of the replacement. `None` if out of bounds.
+    Keeps sorted positions sorted.
+  - `compose(&b) -> Result<Changes, ApplyError>`: two-pointer walk, b
+    consumes a's output. Undo of "a then b" is `inv_b.compose(&inv_a)`.
 - `pub type Text = String;` — swap for `compact_str::CompactString`
   (small-string optimization) later if benchmarks justify it.
+
+### Open questions
+
+- **`TextSource` trait.** `from_edits` and `invert` take `&str` today.
+  When the piece tree exists, introduce a read-only trait (`len`,
+  `is_char_boundary`, `slice_into`) implemented by `str` and
+  `PieceTree`, so `change` stays independent of `text`. Not before:
+  wait for the second real implementation. `apply` stays unabstracted.
+- **Inverse computed when?** (A) `cs.invert(&tree)` then
+  `tree.apply(&cs)`: two passes, clean layering. (B) `tree.apply(&cs)`
+  returns the inverse: one pass. Start with A.
+- **Piece-based inverse.** Deleted text is still in the append-only
+  buffers, so an inverse could reference pieces instead of copying
+  text (deleting 100 MB would cost bytes, not 100 MB). Breaks layering
+  (`Changes` would know pieces); decide after measuring.
 
 ### Selections
 
@@ -148,11 +187,11 @@ Decide with the "100 cursors typing" benchmark.
 
 ## Phases
 
-1. **Skeleton** — cargo lib crate, devenv, proptest harness with a
+1. ✅ **Skeleton** — cargo lib crate, devenv, proptest harness with a
    `String` reference model.
-2. **change** — `Changes` (ops storage, built from edit list),
+2. ✅ **change** — `Changes` (ops storage, built from edit list),
    `apply`, `map_pos`, `invert`, `compose`; tested against `String`s.
-3. **text, part 1: piece table** — `Vec<Piece>`, insert / delete /
+3. **text, part 1: piece table** ← next — `Vec<Piece>`, insert / delete /
    slice / len / line counts, `BufferId`. Lock in correctness.
 4. **text, part 2: piece tree** — balanced tree (red-black) with
    `Metrics` aggregates, same API, tested against the model and the
@@ -172,6 +211,14 @@ Decide with the "100 cursors typing" benchmark.
 
 - Every layer is property-tested (`proptest`) against a trivial model:
   `String` for text, `Vec<usize>` for positions.
+- Generate *valid* input directly instead of filtering random input:
+  random `Index` seeds become positions once the document is known
+  (`raw_edits` + `make_edits` in `change.rs`).
+- Prefer properties that tie operations together (`invert` undoes
+  `apply`, `compose` equals applying in sequence, `map_pos` keeps the
+  char under the cursor) over re-implementing each operation.
+- Commit `proptest-regressions/`: failing seeds found once are re-run
+  forever.
 - The piece tree is additionally checked against the piece table.
 - Tree invariants (balance, aggregate sums, UTF-8 validity of pieces)
   are checked after every operation in debug/test builds.
