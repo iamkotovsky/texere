@@ -48,6 +48,20 @@ impl Edit {
     }
 }
 
+/// Which side of inserted text a position sticks to, for a position
+/// exactly where text is inserted.
+///
+/// ```text
+/// "ab", insert "X" at 1, position 1:
+///   Before → "a|Xb"   (e.g. a bookmark or selection anchor)
+///   After  → "aX|b"   (e.g. the cursor that is typing)
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assoc {
+    Before,
+    After,
+}
+
 /// A change from one document version to the next.
 ///
 /// Invariants, kept by the builder methods:
@@ -248,6 +262,46 @@ impl Changes {
             }
         }
         Ok(inverse)
+    }
+
+    /// Map a position in the old document to the new document.
+    ///
+    /// - before or after all edits: shifted by what was inserted and
+    ///   deleted before it,
+    /// - inside deleted text: moves to the end of the replacement,
+    /// - exactly at inserted text: `assoc` decides which side.
+    ///
+    /// Returns `None` if `pos > self.len_before()`.
+    pub fn map_pos(&self, pos: usize, assoc: Assoc) -> Option<usize> {
+        if pos > self.len_before {
+            return None;
+        }
+        let mut old = 0; // start of the current op in the old document
+        let mut new = 0; // start of the current op in the new document
+        for op in &self.ops {
+            match op {
+                Operation::Retain(n) => {
+                    if pos < old + n {
+                        return Some(new + (pos - old)); // inside unchanged text
+                    }
+                    old += n;
+                    new += n;
+                }
+                Operation::Delete(n) => {
+                    if pos < old + n {
+                        return Some(new); // the text under pos is gone
+                    }
+                    old += n;
+                }
+                Operation::Insert(text) => {
+                    if pos == old && assoc == Assoc::Before {
+                        return Some(new); // stay in front of the insert
+                    }
+                    new += text.len(); // insert is before pos (or pos sticks After)
+                }
+            }
+        }
+        Some(new) // pos is the end of the document
     }
 
     fn check_len(&self, doc: &str) -> Result<(), ApplyError> {
@@ -546,6 +600,53 @@ mod tests {
         );
     }
 
+    // ---- map_pos ----
+
+    use Assoc::{After, Before};
+
+    #[test]
+    fn map_pos_two_cursors_typing() {
+        // "hello world" with cursors at 5 and 11, type "!" at both.
+        let cs = Changes::from_edits("hello world", [Edit::new(5..5, "!"), Edit::new(11..11, "!")])
+            .unwrap();
+        // The typing cursors move past their "!".
+        assert_eq!(cs.map_pos(5, After), Some(6));
+        assert_eq!(cs.map_pos(11, After), Some(13));
+        // Before: stay in front of the own "!", but still shift by the first one.
+        assert_eq!(cs.map_pos(5, Before), Some(5));
+        assert_eq!(cs.map_pos(11, Before), Some(12));
+    }
+
+    #[test]
+    fn map_pos_around_a_replacement() {
+        // "foo bar baz" → "foo qux baz"
+        let cs = Changes::from_edits("foo bar baz", [Edit::new(4..7, "qux")]).unwrap();
+        assert_eq!(cs.map_pos(2, After), Some(2)); // before: unchanged
+        assert_eq!(cs.map_pos(4, Before), Some(4)); // at start: front of "qux"
+        assert_eq!(cs.map_pos(4, After), Some(7)); // at start: end of "qux"
+        assert_eq!(cs.map_pos(5, Before), Some(7)); // inside deleted: end of "qux"
+        assert_eq!(cs.map_pos(7, Before), Some(7)); // right after deleted text
+        assert_eq!(cs.map_pos(9, After), Some(9)); // after: shifted by 3 - 3 = 0
+    }
+
+    #[test]
+    fn map_pos_around_a_delete() {
+        // "abcdef" → "aef"
+        let cs = Changes::from_edits("abcdef", [Edit::new(1..4, "")]).unwrap();
+        assert_eq!(cs.map_pos(1, After), Some(1));
+        assert_eq!(cs.map_pos(2, After), Some(1)); // inside: collapses
+        assert_eq!(cs.map_pos(4, After), Some(1));
+        assert_eq!(cs.map_pos(5, After), Some(2)); // after: shifted by -3
+        assert_eq!(cs.map_pos(6, After), Some(3)); // end of document
+    }
+
+    #[test]
+    fn map_pos_out_of_bounds() {
+        let cs = Changes::from_edits("abc", []).unwrap();
+        assert_eq!(cs.map_pos(3, After), Some(3));
+        assert_eq!(cs.map_pos(4, After), None);
+    }
+
     // ---- property tests ----
 
     mod props {
@@ -569,11 +670,7 @@ mod tests {
             let raw_edits = prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6);
 
             (text(40), raw_edits).prop_map(|(doc, raw)| {
-                let boundaries: Vec<usize> = doc
-                    .char_indices()
-                    .map(|(i, _)| i)
-                    .chain([doc.len()])
-                    .collect();
+                let boundaries: Vec<usize> = char_boundaries(&doc).collect();
 
                 let mut points: Vec<usize> = raw
                     .iter()
@@ -588,6 +685,11 @@ mod tests {
                     .collect();
                 (doc, edits)
             })
+        }
+
+        /// All char boundaries of `doc`, including `doc.len()`.
+        fn char_boundaries(doc: &str) -> impl Iterator<Item = usize> + '_ {
+            doc.char_indices().map(|(i, _)| i).chain([doc.len()])
         }
 
         /// The model: apply edits straight to a `String`, last edit
@@ -649,6 +751,55 @@ mod tests {
 
                 // Inverting twice gives back the original change.
                 prop_assert_eq!(inv.invert(&new), Ok(cs));
+            }
+
+            #[test]
+            fn map_pos_stays_valid_and_ordered((doc, edits) in doc_and_edits()) {
+                let cs = Changes::from_edits(&doc, edits).unwrap();
+                let new = cs.apply(&doc).unwrap();
+
+                for assoc in [Before, After] {
+                    let mapped: Vec<usize> = char_boundaries(&doc)
+                        .map(|p| cs.map_pos(p, assoc).unwrap())
+                        .collect();
+                    for &m in &mapped {
+                        // Lands on a char boundary inside the new document.
+                        prop_assert!(new.is_char_boundary(m), "{m} in {new:?}");
+                    }
+                    // Order is kept: cursors that were sorted stay sorted.
+                    prop_assert!(mapped.is_sorted(), "{mapped:?}");
+                }
+            }
+
+            #[test]
+            fn after_keeps_the_char_under_the_cursor((doc, edits) in doc_and_edits()) {
+                let cs = Changes::from_edits(&doc, edits.clone()).unwrap();
+                let new = cs.apply(&doc).unwrap();
+
+                for p in char_boundaries(&doc) {
+                    if edits.iter().any(|e| e.range.contains(&p)) {
+                        continue; // the char at p was deleted
+                    }
+                    let m = cs.map_pos(p, After).unwrap();
+                    // Same char (or both at the end of the document).
+                    prop_assert_eq!(doc[p..].chars().next(), new[m..].chars().next());
+                }
+            }
+
+            #[test]
+            fn assoc_only_matters_at_edits((doc, edits) in doc_and_edits()) {
+                let cs = Changes::from_edits(&doc, edits.clone()).unwrap();
+
+                for p in char_boundaries(&doc) {
+                    let before = cs.map_pos(p, Before).unwrap();
+                    let after = cs.map_pos(p, After).unwrap();
+                    prop_assert!(before <= after);
+
+                    let touched = edits.iter().any(|e| e.range.start <= p && p <= e.range.end);
+                    if !touched {
+                        prop_assert_eq!(before, after);
+                    }
+                }
             }
         }
     }
