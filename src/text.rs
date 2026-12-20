@@ -319,6 +319,37 @@ impl PieceTable {
         snapped.expect("inside a char there is a boundary on both sides")
     }
 
+    /// Snap `point` to the nearest valid position instead of failing.
+    ///
+    /// - below the last line → the document end,
+    /// - past the end of its line → the line end (before its `\n`),
+    /// - inside a char → its start (`Bias::Left`) or end (`Bias::Right`),
+    /// - already valid → unchanged.
+    ///
+    /// For clicks past the end of a line or below the last line.
+    ///
+    /// ```text
+    /// "ab\né":  (0, 9) → (0, 2)    (1, 1) Left → (1, 0)    (5, 0) → (1, 2)
+    /// ```
+    pub fn clip_point(&self, point: Point, bias: Bias) -> Point {
+        let Some(line_start) = self.line_start(point.line) else {
+            return self
+                .offset_to_point(self.len)
+                .expect("the document end is a valid position");
+        };
+        // The line ends at its `\n` (one before the next line's start),
+        // or at the document end on the last line.
+        let line_end = self
+            .line_start(point.line + 1)
+            .map_or(self.len, |next_start| next_start - 1);
+
+        let offset = line_start.saturating_add(point.byte_col).min(line_end);
+        // Line starts and ends are char boundaries, so snapping stays
+        // on the same line.
+        let offset = self.clip(offset, bias);
+        Point::new(point.line, offset - line_start)
+    }
+
     /// The smallest char boundary after `offset`: where the cursor goes
     /// when it moves one char right. `None` at or past the document end.
     ///
@@ -1084,6 +1115,37 @@ mod tests {
         assert_eq!(PieceTable::new().clip(5, Bias::Right), 0);
     }
 
+    #[test]
+    fn clip_point_past_line_end() {
+        let table = PieceTable::from_str("ab\ncd\né"); // é is line 2, bytes 6..8
+        let clip = |line, col| table.clip_point(Point::new(line, col), Bias::Left);
+        assert_eq!(clip(0, 1), Point::new(0, 1)); // valid: unchanged
+        assert_eq!(clip(0, 9), Point::new(0, 2)); // before the \n
+        assert_eq!(clip(1, 99), Point::new(1, 2));
+        assert_eq!(clip(2, 5), Point::new(2, 2)); // last line: document end
+        assert_eq!(clip(2, usize::MAX), Point::new(2, 2)); // no overflow
+    }
+
+    #[test]
+    fn clip_point_inside_a_char() {
+        let table = PieceTable::from_str("ab\né");
+        assert_eq!(table.clip_point(Point::new(1, 1), Bias::Left), Point::new(1, 0));
+        assert_eq!(table.clip_point(Point::new(1, 1), Bias::Right), Point::new(1, 2));
+    }
+
+    #[test]
+    fn clip_point_below_last_line() {
+        let table = PieceTable::from_str("ab\ncd");
+        assert_eq!(table.clip_point(Point::new(7, 0), Bias::Left), Point::new(1, 2));
+
+        let table = PieceTable::from_str("a\n"); // line 1 exists, empty
+        assert_eq!(table.clip_point(Point::new(1, 5), Bias::Left), Point::new(1, 0));
+        assert_eq!(table.clip_point(Point::new(2, 0), Bias::Left), Point::new(1, 0));
+
+        let empty = PieceTable::new();
+        assert_eq!(empty.clip_point(Point::new(3, 3), Bias::Right), Point::new(0, 0));
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -1117,6 +1179,7 @@ mod tests {
                         text(5),
                         any::<(Index, Index)>(),
                         any::<Index>(),
+                        any::<(Index, Index)>(),
                     ),
                     0..30,
                 ),
@@ -1124,7 +1187,7 @@ mod tests {
                 let mut model = initial.clone();
                 let mut table = PieceTable::from_str(&initial);
 
-                for (is_insert, a, b, text, slice_ends, raw_offset) in ops {
+                for (is_insert, a, b, text, slice_ends, raw_offset, raw_point) in ops {
                     // Pick valid char boundaries in the current document.
                     let boundaries = char_boundaries(&model);
                     let a = *a.get(&boundaries);
@@ -1184,6 +1247,21 @@ mod tests {
                     prop_assert!(left <= clamped && clamped <= right);
                     prop_assert!((left + 1..clamped).all(|i| !model.is_char_boundary(i)));
                     prop_assert!((clamped + 1..right).all(|i| !model.is_char_boundary(i)));
+
+                    // Any point, valid or not: up to 2 lines below the
+                    // last one, columns up to 40 bytes.
+                    let line_count = table.line_count();
+                    let point = Point::new(raw_point.0.index(line_count + 2), raw_point.1.index(41));
+                    for bias in [Bias::Left, Bias::Right] {
+                        let clipped = table.clip_point(point, bias);
+                        prop_assert!(table.point_to_offset(clipped).is_ok(), "{clipped:?} invalid");
+                        if point.line < line_count {
+                            prop_assert_eq!(clipped.line, point.line);
+                        }
+                        if table.point_to_offset(point).is_ok() {
+                            prop_assert_eq!(clipped, point);
+                        }
+                    }
                 }
             }
         }
