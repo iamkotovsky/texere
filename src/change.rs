@@ -197,12 +197,7 @@ impl Changes {
     /// - [`ApplyError::NotCharBoundary`] if a `Retain` or `Delete` ends
     ///   inside a UTF-8 character of `doc`.
     pub fn apply(&self, doc: &str) -> Result<String, ApplyError> {
-        if doc.len() != self.len_before {
-            return Err(ApplyError::LengthMismatch {
-                expected: self.len_before,
-                actual: doc.len(),
-            });
-        }
+        self.check_len(doc)?;
         let mut out = String::with_capacity(self.len_after);
         let mut pos = 0; // position in the old document
         for op in &self.ops {
@@ -217,6 +212,53 @@ impl Changes {
             }
         }
         Ok(out)
+    }
+
+    /// The change that undoes this one: it turns the new document back
+    /// into `doc`. `doc` is the *old* document (the one this change
+    /// applies to), needed because the inverse must re-insert the text
+    /// this change deletes.
+    ///
+    /// ```text
+    /// doc:      "foo bar baz"
+    /// self:     Retain(4), Insert("qux"), Delete(3), Retain(4)
+    /// inverse:  Retain(4), Insert("bar"), Delete(3), Retain(4)
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Changes::apply`]: `doc` must be the document this
+    /// change was made for.
+    pub fn invert(&self, doc: &str) -> Result<Self, ApplyError> {
+        self.check_len(doc)?;
+        let mut inverse = Self::new();
+        let mut pos = 0; // position in the old document
+        for op in &self.ops {
+            match op {
+                Operation::Retain(n) => {
+                    pos = char_boundary(doc, pos + n)?;
+                    inverse.retain(*n);
+                }
+                Operation::Delete(n) => {
+                    let end = char_boundary(doc, pos + n)?;
+                    inverse.insert(&doc[pos..end]); // put the deleted text back
+                    pos = end;
+                }
+                Operation::Insert(text) => inverse.delete(text.len()), // remove what was added
+            }
+        }
+        Ok(inverse)
+    }
+
+    fn check_len(&self, doc: &str) -> Result<(), ApplyError> {
+        if doc.len() == self.len_before {
+            Ok(())
+        } else {
+            Err(ApplyError::LengthMismatch {
+                expected: self.len_before,
+                actual: doc.len(),
+            })
+        }
     }
 }
 
@@ -476,6 +518,34 @@ mod tests {
         assert_eq!(end, Err(EditError::NotCharBoundary(1)));
     }
 
+    // ---- invert ----
+
+    #[test]
+    fn invert_replace() {
+        let doc = "foo bar baz";
+        let cs = Changes::from_edits(doc, [Edit::new(4..7, "qux")]).unwrap();
+        let inv = cs.invert(doc).unwrap();
+
+        let mut expected = Changes::new();
+        expected.retain(4);
+        expected.insert("bar");
+        expected.delete(3);
+        expected.retain(4);
+
+        assert_eq!(inv, expected);
+        assert_eq!(inv.apply("foo qux baz"), Ok(doc.to_string()));
+    }
+
+    #[test]
+    fn invert_needs_the_old_document() {
+        let cs = Changes::from_edits("abc", [Edit::new(0..1, "")]).unwrap();
+        // "bc" is the NEW document; the inverse must be built from "abc".
+        assert_eq!(
+            cs.invert("bc"),
+            Err(ApplyError::LengthMismatch { expected: 3, actual: 2 })
+        );
+    }
+
     // ---- property tests ----
 
     mod props {
@@ -561,6 +631,24 @@ mod tests {
                 prop_assert_eq!(cs.len_after(), expected.len());
                 check_canonical(&cs)?;
                 prop_assert_eq!(cs.apply(&doc), Ok(expected));
+            }
+
+            #[test]
+            fn invert_undoes_apply((doc, edits) in doc_and_edits()) {
+                let cs = Changes::from_edits(&doc, edits).unwrap();
+                let new = cs.apply(&doc).unwrap();
+                let inv = cs.invert(&doc).unwrap();
+
+                // The inverse goes new → old, so the lengths swap.
+                prop_assert_eq!(inv.len_before(), cs.len_after());
+                prop_assert_eq!(inv.len_after(), cs.len_before());
+                check_canonical(&inv)?;
+
+                // Undo restores the old document exactly.
+                prop_assert_eq!(inv.apply(&new), Ok(doc));
+
+                // Inverting twice gives back the original change.
+                prop_assert_eq!(inv.invert(&new), Ok(cs));
             }
         }
     }
