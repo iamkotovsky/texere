@@ -14,6 +14,7 @@
 //! ```
 
 use std::fmt;
+use std::ops::Range;
 
 /// Index of a buffer in `PieceTable::buffers`.
 ///
@@ -160,6 +161,58 @@ impl PieceTable {
         Ok(())
     }
 
+    /// Delete the bytes in `range`.
+    ///
+    /// Every piece the range touches is replaced by what survives of it:
+    /// at most a left part of the first piece and a right part of the
+    /// last one. Pieces fully inside the range just disappear.
+    ///
+    /// ```text
+    /// "> hello, world!", delete 3..10 ("ello, w"):
+    /// before:  [> ] [h|ello] [,] [ w|orld] [!]
+    ///                ^start          ^end
+    /// after:   [> ] [h] [orld] [!]
+    /// ```
+    ///
+    /// The deleted text stays in its buffer (buffers are append-only);
+    /// only the pieces stop pointing at it.
+    ///
+    /// # Errors
+    ///
+    /// See [`PositionError`]. On error nothing changes.
+    pub fn delete(&mut self, range: Range<usize>) -> Result<(), PositionError> {
+        let Range { start, end } = range;
+        if start > end {
+            return Err(PositionError::ReversedRange { start, end });
+        }
+        let (first, start_inner) = self.check_position(start)?;
+        let (last, end_inner) = self.check_position(end)?;
+        if start == end {
+            return Ok(());
+        }
+
+        // What survives of the first and the last touched piece.
+        let left = (start_inner > 0).then(|| Piece {
+            len: start_inner,
+            ..self.pieces[first]
+        });
+        let right = (end_inner > 0).then(|| {
+            let piece = self.pieces[last];
+            Piece {
+                start: piece.start + end_inner,
+                len: piece.len - end_inner,
+                ..piece
+            }
+        });
+
+        // Touched pieces: `first` up to `last`. The piece at `last` is
+        // touched only if the range ends inside it, not at its start.
+        let touched_end = if end_inner > 0 { last + 1 } else { last };
+        self.pieces.splice(first..touched_end, left.into_iter().chain(right));
+        self.len -= end - start;
+        Ok(())
+    }
+
     /// Find the piece containing `offset`: its index and the offset
     /// inside it. An offset on a boundary between pieces belongs to the
     /// piece that starts there, so `inner == 0` means "at a boundary".
@@ -237,13 +290,15 @@ impl fmt::Display for PieceTable {
     }
 }
 
-/// An invalid byte offset into a `PieceTable`.
+/// An invalid byte offset or range in a `PieceTable`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PositionError {
     /// The offset is past the end of the document.
     OutOfBounds { offset: usize, len: usize },
     /// The offset falls inside a UTF-8 character.
     NotCharBoundary(usize),
+    /// The range ends before it starts, e.g. `5..3`.
+    ReversedRange { start: usize, end: usize },
 }
 
 impl fmt::Display for PositionError {
@@ -254,6 +309,9 @@ impl fmt::Display for PositionError {
             }
             Self::NotCharBoundary(offset) => {
                 write!(f, "byte offset {offset} is not a char boundary")
+            }
+            Self::ReversedRange { start, end } => {
+                write!(f, "range {start}..{end} ends before it starts")
             }
         }
     }
@@ -368,10 +426,86 @@ mod tests {
         assert_eq!(chunks(&table), ["é"]);
     }
 
+    // ---- delete ----
+
+    #[test]
+    fn delete_inside_one_piece() {
+        let mut table = PieceTable::from_str("hello");
+        table.delete(1..3).unwrap();
+        assert_eq!(chunks(&table), ["h", "lo"]);
+    }
+
+    #[test]
+    fn delete_a_whole_piece() {
+        let mut table = PieceTable::from_str("hello world");
+        table.insert(5, ",").unwrap(); // [hello][,][ world]
+        table.delete(5..6).unwrap();
+        assert_eq!(chunks(&table), ["hello", " world"]);
+    }
+
+    #[test]
+    fn delete_across_pieces() {
+        let mut table = PieceTable::from_str("hello world");
+        table.insert(5, ",").unwrap();
+        table.insert(0, "> ").unwrap();
+        table.insert(table.len(), "!").unwrap();
+        assert_eq!(chunks(&table), ["> ", "hello", ",", " world", "!"]);
+
+        table.delete(3..10).unwrap(); // "ello, w"
+        assert_eq!(chunks(&table), ["> ", "h", "orld", "!"]);
+        assert_eq!(table.len(), 8);
+    }
+
+    #[test]
+    fn delete_prefix_and_suffix() {
+        let mut table = PieceTable::from_str("abcdef");
+        table.delete(0..2).unwrap();
+        assert_eq!(chunks(&table), ["cdef"]);
+        table.delete(2..4).unwrap();
+        assert_eq!(chunks(&table), ["cd"]);
+    }
+
+    #[test]
+    fn delete_everything() {
+        let mut table = PieceTable::from_str("ab");
+        table.insert(1, "x").unwrap();
+        table.delete(0..3).unwrap();
+        assert_eq!(chunks(&table), Vec::<&str>::new());
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn deleting_an_empty_range_changes_nothing() {
+        let mut table = PieceTable::from_str("abc");
+        table.delete(1..1).unwrap();
+        assert_eq!(chunks(&table), ["abc"]);
+    }
+
+    #[test]
+    #[allow(clippy::reversed_empty_ranges)]
+    fn delete_errors() {
+        let mut table = PieceTable::from_str("é!"); // é = 0..2, ! = 2..3
+        assert_eq!(
+            table.delete(2..1),
+            Err(PositionError::ReversedRange { start: 2, end: 1 })
+        );
+        assert_eq!(
+            table.delete(0..4),
+            Err(PositionError::OutOfBounds { offset: 4, len: 3 })
+        );
+        assert_eq!(table.delete(1..3), Err(PositionError::NotCharBoundary(1)));
+        assert_eq!(table.delete(0..1), Err(PositionError::NotCharBoundary(1)));
+        assert_eq!(chunks(&table), ["é!"]);
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
         use proptest::sample::Index;
+
+        fn char_boundaries(s: &str) -> Vec<usize> {
+            s.char_indices().map(|(i, _)| i).chain([s.len()]).collect()
+        }
 
         fn text(max: usize) -> impl Strategy<Value = String> {
             prop::collection::vec(any::<char>(), 0..=max).prop_map(String::from_iter)
@@ -387,24 +521,30 @@ mod tests {
             }
 
             #[test]
-            fn inserts_match_string(
+            fn edits_match_string(
                 initial in text(20),
-                inserts in prop::collection::vec((any::<Index>(), text(5)), 0..20),
+                ops in prop::collection::vec(
+                    (any::<bool>(), any::<Index>(), any::<Index>(), text(5)),
+                    0..30,
+                ),
             ) {
                 let mut model = initial.clone();
                 let mut table = PieceTable::from_str(&initial);
 
-                for (index, text) in inserts {
-                    // Pick a valid char boundary in the current document.
-                    let boundaries: Vec<usize> = model
-                        .char_indices()
-                        .map(|(i, _)| i)
-                        .chain([model.len()])
-                        .collect();
-                    let offset = *index.get(&boundaries);
+                for (is_insert, a, b, text) in ops {
+                    // Pick valid char boundaries in the current document.
+                    let boundaries = char_boundaries(&model);
+                    let a = *a.get(&boundaries);
+                    let b = *b.get(&boundaries);
 
-                    model.insert_str(offset, &text);
-                    table.insert(offset, &text).unwrap();
+                    if is_insert {
+                        model.insert_str(a, &text);
+                        table.insert(a, &text).unwrap();
+                    } else {
+                        let range = a.min(b)..a.max(b);
+                        model.replace_range(range.clone(), "");
+                        table.delete(range).unwrap();
+                    }
 
                     table.check_invariants();
                     prop_assert_eq!(table.len(), model.len());
