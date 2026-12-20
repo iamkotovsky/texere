@@ -56,11 +56,28 @@ impl Buffer {
         start
     }
 
-    /// Number of `\n` in `range` of the text. O(log n).
-    fn newlines_in(&self, range: Range<usize>) -> usize {
+    /// Offsets of the `\n`s inside `range` of the text, ascending.
+    /// O(log n): the result borrows a part of `newlines`.
+    fn newlines_in(&self, range: Range<usize>) -> &[usize] {
         // How many newlines lie before `pos`?
         let before = |pos: usize| self.newlines.partition_point(|&n| n < pos);
-        before(range.end) - before(range.start)
+        &self.newlines[before(range.start)..before(range.end)]
+    }
+}
+
+/// A position as line and column, both 0-based.
+///
+/// The column is in **bytes** from the line start. Ordering compares
+/// the line first, then the column.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Point {
+    pub line: usize,
+    pub byte_col: usize,
+}
+
+impl Point {
+    pub fn new(line: usize, byte_col: usize) -> Self {
+        Self { line, byte_col }
     }
 }
 
@@ -165,12 +182,101 @@ impl PieceTable {
         let line_breaks: usize = self
             .pieces
             .iter()
-            .map(|piece| {
-                let buffer = &self.buffers[piece.buffer.0 as usize];
-                buffer.newlines_in(piece.start..piece.start + piece.len)
-            })
+            .map(|piece| self.piece_newlines(piece, piece.len).len())
             .sum();
         line_breaks + 1
+    }
+
+    /// The line and column of byte `offset`.
+    ///
+    /// ```text
+    /// "ab\ncd":  offset 1 → (0, 1)   offset 2 → (0, 2)  (the \n itself)
+    ///            offset 3 → (1, 0)   offset 5 → (1, 2)  (end of document)
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// `OutOfBounds` or `NotCharBoundary` for an invalid offset.
+    pub fn offset_to_point(&self, offset: usize) -> Result<Point, PositionError> {
+        let (index, inner) = self.check_position(offset)?;
+
+        let mut line = 0;
+        let mut line_start = 0; // document offset where the current line starts
+        let mut piece_start = 0; // document offset of the current piece
+
+        // Pieces before `offset`, plus the part of the piece it is in.
+        for (i, piece) in self.pieces.iter().enumerate().take(index + 1) {
+            let upto = if i == index { inner } else { piece.len };
+            let newlines = self.piece_newlines(piece, upto);
+            if let Some(&last) = newlines.last() {
+                line += newlines.len();
+                // The line starts right after the last `\n` seen so far.
+                line_start = piece_start + (last - piece.start) + 1;
+            }
+            piece_start += piece.len;
+        }
+
+        Ok(Point::new(line, offset - line_start))
+    }
+
+    /// The byte offset of `point`.
+    ///
+    /// Valid columns go from 0 up to the end of the line: the position of
+    /// its `\n`, or the end of the document on the last line.
+    ///
+    /// # Errors
+    ///
+    /// - `LineOutOfBounds` if the line doesn't exist,
+    /// - `ColumnOutOfBounds` if the column is past the end of the line,
+    /// - `NotCharBoundary` if the column falls inside a character.
+    pub fn point_to_offset(&self, point: Point) -> Result<usize, PositionError> {
+        let line_start = self
+            .line_start(point.line)
+            .ok_or(PositionError::LineOutOfBounds {
+                line: point.line,
+                line_count: self.line_count(),
+            })?;
+
+        let column_error = PositionError::ColumnOutOfBounds {
+            line: point.line,
+            byte_col: point.byte_col,
+        };
+        let offset = line_start
+            .checked_add(point.byte_col)
+            .filter(|&offset| offset <= self.len)
+            .ok_or(column_error.clone())?;
+
+        // Past the end of the line, the offset lands on a later line.
+        if self.offset_to_point(offset)?.line != point.line {
+            return Err(column_error);
+        }
+        Ok(offset)
+    }
+
+    /// Document offset where `line` starts, or `None` if there is no
+    /// such line. Line `k` starts right after the `k`-th `\n`.
+    fn line_start(&self, line: usize) -> Option<usize> {
+        if line == 0 {
+            return Some(0);
+        }
+        let mut seen = 0; // newlines in the pieces before the current one
+        let mut piece_start = 0;
+        for piece in &self.pieces {
+            let newlines = self.piece_newlines(piece, piece.len);
+            if seen + newlines.len() >= line {
+                let newline = newlines[line - seen - 1];
+                return Some(piece_start + (newline - piece.start) + 1);
+            }
+            seen += newlines.len();
+            piece_start += piece.len;
+        }
+        None
+    }
+
+    /// Buffer offsets of the `\n`s in the first `upto` bytes of `piece`.
+    fn piece_newlines(&self, piece: &Piece, upto: usize) -> &[usize] {
+        let buffer = &self.buffers[piece.buffer.0 as usize];
+        buffer.newlines_in(piece.start..piece.start + upto)
     }
 
     /// The document's text as `&str` chunks, one per piece, in order.
@@ -421,6 +527,10 @@ pub enum PositionError {
     NotCharBoundary(usize),
     /// The range ends before it starts, e.g. `5..3`.
     ReversedRange { start: usize, end: usize },
+    /// The document has no such line.
+    LineOutOfBounds { line: usize, line_count: usize },
+    /// The column is past the end of its line.
+    ColumnOutOfBounds { line: usize, byte_col: usize },
 }
 
 impl fmt::Display for PositionError {
@@ -434,6 +544,12 @@ impl fmt::Display for PositionError {
             }
             Self::ReversedRange { start, end } => {
                 write!(f, "range {start}..{end} ends before it starts")
+            }
+            Self::LineOutOfBounds { line, line_count } => {
+                write!(f, "line {line} doesn't exist (document has {line_count})")
+            }
+            Self::ColumnOutOfBounds { line, byte_col } => {
+                write!(f, "byte column {byte_col} is past the end of line {line}")
             }
         }
     }
@@ -721,6 +837,87 @@ mod tests {
         assert_eq!(table.line_count(), 3);
     }
 
+    // ---- offset ↔ point ----
+
+    #[test]
+    fn offset_to_point_in_one_piece() {
+        let table = PieceTable::from_str("ab\ncd\n");
+        let point = |offset| table.offset_to_point(offset).unwrap();
+        assert_eq!(point(0), Point::new(0, 0));
+        assert_eq!(point(2), Point::new(0, 2)); // the \n belongs to line 0
+        assert_eq!(point(3), Point::new(1, 0));
+        assert_eq!(point(5), Point::new(1, 2));
+        assert_eq!(point(6), Point::new(2, 0)); // empty last line
+    }
+
+    #[test]
+    fn offset_to_point_across_pieces() {
+        let mut table = PieceTable::from_str("one\ntwo");
+        table.insert(3, "\nmid").unwrap(); // [one][\nmid][\ntwo]
+        assert_eq!(table.to_string(), "one\nmid\ntwo");
+        let point = |offset| table.offset_to_point(offset).unwrap();
+        assert_eq!(point(5), Point::new(1, 1)); // newline from the add buffer
+        assert_eq!(point(9), Point::new(2, 1)); // newline from the original
+        assert_eq!(point(11), Point::new(2, 3));
+    }
+
+    #[test]
+    fn columns_are_bytes() {
+        let table = PieceTable::from_str("é\r\nx");
+        assert_eq!(table.offset_to_point(2), Ok(Point::new(0, 2))); // after é
+        assert_eq!(table.offset_to_point(3), Ok(Point::new(0, 3))); // after \r
+        assert_eq!(table.offset_to_point(4), Ok(Point::new(1, 0)));
+        assert_eq!(table.point_to_offset(Point::new(0, 2)), Ok(2));
+    }
+
+    #[test]
+    fn point_to_offset_valid_columns() {
+        let table = PieceTable::from_str("ab\ncd");
+        assert_eq!(table.point_to_offset(Point::new(0, 0)), Ok(0));
+        assert_eq!(table.point_to_offset(Point::new(0, 2)), Ok(2)); // at the \n
+        assert_eq!(table.point_to_offset(Point::new(1, 0)), Ok(3));
+        assert_eq!(table.point_to_offset(Point::new(1, 2)), Ok(5)); // document end
+    }
+
+    #[test]
+    fn point_to_offset_errors() {
+        let table = PieceTable::from_str("ab\né");
+        assert_eq!(
+            table.point_to_offset(Point::new(2, 0)),
+            Err(PositionError::LineOutOfBounds { line: 2, line_count: 2 })
+        );
+        // One past the \n would be on the next line.
+        assert_eq!(
+            table.point_to_offset(Point::new(0, 3)),
+            Err(PositionError::ColumnOutOfBounds { line: 0, byte_col: 3 })
+        );
+        // Past the end of the document on the last line.
+        assert_eq!(
+            table.point_to_offset(Point::new(1, 3)),
+            Err(PositionError::ColumnOutOfBounds { line: 1, byte_col: 3 })
+        );
+        // Inside é.
+        assert_eq!(
+            table.point_to_offset(Point::new(1, 1)),
+            Err(PositionError::NotCharBoundary(4))
+        );
+        // No overflow panic for absurd columns.
+        assert_eq!(
+            table.point_to_offset(Point::new(1, usize::MAX)),
+            Err(PositionError::ColumnOutOfBounds { line: 1, byte_col: usize::MAX })
+        );
+    }
+
+    #[test]
+    fn offset_to_point_errors() {
+        let table = PieceTable::from_str("é");
+        assert_eq!(
+            table.offset_to_point(3),
+            Err(PositionError::OutOfBounds { offset: 3, len: 2 })
+        );
+        assert_eq!(table.offset_to_point(1), Err(PositionError::NotCharBoundary(1)));
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -781,6 +978,16 @@ mod tests {
                     let chunks: Vec<&str> = table.chunks_in(range.clone()).unwrap().collect();
                     prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
                     prop_assert_eq!(chunks.concat(), &model[range]);
+
+                    // offset → point → offset, with the model computed
+                    // straight from the String.
+                    let before = &model[..c];
+                    let expected = Point::new(
+                        before.matches('\n').count(),
+                        c - before.rfind('\n').map_or(0, |i| i + 1),
+                    );
+                    prop_assert_eq!(table.offset_to_point(c), Ok(expected));
+                    prop_assert_eq!(table.point_to_offset(expected), Ok(c));
                 }
             }
         }
