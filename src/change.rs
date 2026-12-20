@@ -304,6 +304,82 @@ impl Changes {
         Some(new) // pos is the end of the document
     }
 
+    /// Combine `self` (doc0 → doc1) and `other` (doc1 → doc2) into one
+    /// change doc0 → doc2.
+    ///
+    /// Walks both op lists at once. `other`'s ops consume what `self`
+    /// produces (the middle document, doc1):
+    ///
+    /// ```text
+    /// self:   Retain(5), Insert("!")      "hello" → "hello!"
+    /// other:  Retain(6), Insert("?")      "hello!" → "hello!?"
+    /// result: Retain(5), Insert("!?")     "hello" → "hello!?"
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// - [`ApplyError::LengthMismatch`] if `self.len_after()` differs from
+    ///   `other.len_before()`.
+    /// - [`ApplyError::NotCharBoundary`] if `other` splits text inserted by
+    ///   `self` inside a UTF-8 character. The offset is in doc1.
+    pub fn compose(&self, other: &Changes) -> Result<Changes, ApplyError> {
+        if self.len_after != other.len_before {
+            return Err(ApplyError::LengthMismatch {
+                expected: other.len_before,
+                actual: self.len_after,
+            });
+        }
+        let mut out = Changes::new();
+        let mut a_ops = self.ops.iter().map(Part::from_op);
+        let mut b_ops = other.ops.iter().map(Part::from_op);
+        let mut a = a_ops.next();
+        let mut b = b_ops.next();
+        let mut mid = 0; // position in doc1
+
+        loop {
+            match (a, b) {
+                (None, None) => break,
+
+                // Text deleted by `self` never reaches doc1, so `other`
+                // can't see it: the delete goes straight to the result.
+                (Some(Part::Delete(n)), _) => {
+                    out.delete(n);
+                    a = a_ops.next();
+                }
+                // Text inserted by `other` doesn't consume doc1.
+                (_, Some(Part::Insert(s))) => {
+                    out.insert(s);
+                    b = b_ops.next();
+                }
+
+                // Both ops cover a stretch of doc1. Handle the shorter
+                // length `k`, keep the rest of the longer op for later.
+                (Some(pa), Some(pb)) => {
+                    let k = pa.len().min(pb.len());
+                    if let Part::Insert(s) = pa
+                        && !s.is_char_boundary(k)
+                    {
+                        return Err(ApplyError::NotCharBoundary(mid + k));
+                    }
+                    match (pa, pb) {
+                        (Part::Retain(_), Part::Retain(_)) => out.retain(k),
+                        (Part::Retain(_), Part::Delete(_)) => out.delete(k),
+                        (Part::Insert(s), Part::Retain(_)) => out.insert(&s[..k]),
+                        (Part::Insert(_), Part::Delete(_)) => {} // inserted, then deleted: nothing
+                        _ => unreachable!("Delete in a and Insert in b are handled above"),
+                    }
+                    mid += k;
+                    a = pa.skip(k).or_else(|| a_ops.next());
+                    b = pb.skip(k).or_else(|| b_ops.next());
+                }
+
+                // One side still covers doc1 but the other has ended.
+                _ => unreachable!("impossible: the lengths were checked above"),
+            }
+        }
+        Ok(out)
+    }
+
     fn check_len(&self, doc: &str) -> Result<(), ApplyError> {
         if doc.len() == self.len_before {
             Ok(())
@@ -313,6 +389,42 @@ impl Changes {
                 actual: doc.len(),
             })
         }
+    }
+}
+
+/// What is left of an operation while `compose` consumes it piece by
+/// piece. Borrows the insert text, so splitting it is free.
+#[derive(Debug, Clone, Copy)]
+enum Part<'a> {
+    Retain(usize),
+    Delete(usize),
+    Insert(&'a str),
+}
+
+impl<'a> Part<'a> {
+    fn from_op(op: &'a Operation) -> Self {
+        match op {
+            Operation::Retain(n) => Part::Retain(*n),
+            Operation::Delete(n) => Part::Delete(*n),
+            Operation::Insert(s) => Part::Insert(s),
+        }
+    }
+
+    fn len(self) -> usize {
+        match self {
+            Part::Retain(n) | Part::Delete(n) => n,
+            Part::Insert(s) => s.len(),
+        }
+    }
+
+    /// The part left after consuming `k` bytes, or `None` if nothing is.
+    fn skip(self, k: usize) -> Option<Self> {
+        let rest = match self {
+            Part::Retain(n) => Part::Retain(n - k),
+            Part::Delete(n) => Part::Delete(n - k),
+            Part::Insert(s) => Part::Insert(&s[k..]),
+        };
+        (rest.len() > 0).then_some(rest)
     }
 }
 
@@ -647,6 +759,54 @@ mod tests {
         assert_eq!(cs.map_pos(4, After), None);
     }
 
+    // ---- compose ----
+
+    #[test]
+    fn compose_two_inserts() {
+        let a = Changes::from_edits("hello", [Edit::new(5..5, "!")]).unwrap();
+        let b = Changes::from_edits("hello!", [Edit::new(6..6, "?")]).unwrap();
+        let ab = a.compose(&b).unwrap();
+        assert_eq!(ab.ops(), &[Retain(5), Insert("!?".into())]);
+    }
+
+    #[test]
+    fn compose_delete_of_inserted_text_cancels() {
+        // "xy" → "abcxy" → "acxy": b deletes the "b" that a inserted.
+        let a = Changes::from_edits("xy", [Edit::new(0..0, "abc")]).unwrap();
+        let b = Changes::from_edits("abcxy", [Edit::new(1..2, "")]).unwrap();
+        let ab = a.compose(&b).unwrap();
+        assert_eq!(ab.ops(), &[Insert("ac".into()), Retain(2)]);
+    }
+
+    #[test]
+    fn compose_deletes_from_both_sides() {
+        // "abcdef" → "abef" → "af"
+        let a = Changes::from_edits("abcdef", [Edit::new(2..4, "")]).unwrap();
+        let b = Changes::from_edits("abef", [Edit::new(1..3, "")]).unwrap();
+        let ab = a.compose(&b).unwrap();
+        assert_eq!(ab.ops(), &[Retain(1), Delete(4), Retain(1)]);
+    }
+
+    #[test]
+    fn compose_length_mismatch() {
+        let a = Changes::from_edits("abc", []).unwrap(); // produces 3 bytes
+        let b = Changes::from_edits("ab", []).unwrap(); // expects 2 bytes
+        assert_eq!(
+            a.compose(&b),
+            Err(ApplyError::LengthMismatch { expected: 2, actual: 3 })
+        );
+    }
+
+    #[test]
+    fn compose_split_inside_inserted_char() {
+        // a inserts "é" (2 bytes); b, built by hand, cuts it in half.
+        let a = Changes::from_edits("", [Edit::new(0..0, "é")]).unwrap();
+        let mut b = Changes::new();
+        b.retain(1);
+        b.delete(1);
+        assert_eq!(a.compose(&b), Err(ApplyError::NotCharBoundary(1)));
+    }
+
     // ---- property tests ----
 
     mod props {
@@ -667,24 +827,43 @@ mod tests {
         /// them, and pair them up. Sorted pairs are automatically
         /// ordered, non-overlapping ranges (possibly empty or touching).
         fn doc_and_edits() -> impl Strategy<Value = (String, Vec<Edit>)> {
-            let raw_edits = prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6);
-
-            (text(40), raw_edits).prop_map(|(doc, raw)| {
-                let boundaries: Vec<usize> = char_boundaries(&doc).collect();
-
-                let mut points: Vec<usize> = raw
-                    .iter()
-                    .flat_map(|(a, b, _)| [*a.get(&boundaries), *b.get(&boundaries)])
-                    .collect();
-                points.sort();
-
-                let edits = points
-                    .chunks(2)
-                    .zip(raw)
-                    .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
-                    .collect();
+            (text(40), raw_edits()).prop_map(|(doc, raw)| {
+                let edits = make_edits(&doc, raw);
                 (doc, edits)
             })
+        }
+
+        /// A random document and two changes in a row: `a` for the
+        /// document, `b` for the document `a` produces.
+        fn doc_and_two_changes() -> impl Strategy<Value = (String, Changes, Changes)> {
+            (doc_and_edits(), raw_edits()).prop_map(|((doc, edits_a), raw_b)| {
+                let a = Changes::from_edits(&doc, edits_a).unwrap();
+                let doc1 = a.apply(&doc).unwrap();
+                let b = Changes::from_edits(&doc1, make_edits(&doc1, raw_b)).unwrap();
+                (doc, a, b)
+            })
+        }
+
+        /// Random edit "seeds": two positions and a replacement text each.
+        /// They only become real edits once a document is known.
+        fn raw_edits() -> impl Strategy<Value = Vec<(Index, Index, String)>> {
+            prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6)
+        }
+
+        fn make_edits(doc: &str, raw: Vec<(Index, Index, String)>) -> Vec<Edit> {
+            let boundaries: Vec<usize> = char_boundaries(doc).collect();
+
+            let mut points: Vec<usize> = raw
+                .iter()
+                .flat_map(|(a, b, _)| [*a.get(&boundaries), *b.get(&boundaries)])
+                .collect();
+            points.sort();
+
+            points
+                .chunks(2)
+                .zip(raw)
+                .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
+                .collect()
         }
 
         /// All char boundaries of `doc`, including `doc.len()`.
@@ -800,6 +979,33 @@ mod tests {
                         prop_assert_eq!(before, after);
                     }
                 }
+            }
+
+            #[test]
+            fn compose_equals_applying_one_after_another((doc, a, b) in doc_and_two_changes()) {
+                let ab = a.compose(&b).unwrap();
+                let expected = b.apply(&a.apply(&doc).unwrap()).unwrap();
+
+                prop_assert_eq!(ab.len_before(), a.len_before());
+                prop_assert_eq!(ab.len_after(), b.len_after());
+                check_canonical(&ab)?;
+                prop_assert_eq!(ab.apply(&doc), Ok(expected));
+            }
+
+            #[test]
+            fn inverses_compose_in_reverse_order((doc, a, b) in doc_and_two_changes()) {
+                let doc1 = a.apply(&doc).unwrap();
+                let doc2 = b.apply(&doc1).unwrap();
+                let inv_a = a.invert(&doc).unwrap();
+                let inv_b = b.invert(&doc1).unwrap();
+
+                // Undo "a then b" = undo b, then undo a.
+                let undo = inv_b.compose(&inv_a).unwrap();
+                prop_assert_eq!(undo.apply(&doc2), Ok(doc.clone()));
+
+                // Same effect as inverting the composed change.
+                let ab = a.compose(&b).unwrap();
+                prop_assert_eq!(ab.invert(&doc).unwrap().apply(&doc2), Ok(doc));
             }
         }
     }
