@@ -30,6 +30,38 @@ struct BufferId(u32);
 #[derive(Debug)]
 struct Buffer {
     text: String,
+    /// Byte offsets of every `\n` in `text`, ascending. Kept in step with
+    /// `text` by `append`, so counting line breaks in any part of the
+    /// buffer is a binary search instead of a scan.
+    newlines: Vec<usize>,
+}
+
+impl Buffer {
+    fn new(text: &str) -> Self {
+        let mut buffer = Buffer {
+            text: String::new(),
+            newlines: Vec::new(),
+        };
+        buffer.append(text);
+        buffer
+    }
+
+    /// Append `text` and return the offset where it starts. The only way
+    /// to change a buffer, which keeps it append-only.
+    fn append(&mut self, text: &str) -> usize {
+        let start = self.text.len();
+        self.newlines
+            .extend(text.match_indices('\n').map(|(i, _)| start + i));
+        self.text.push_str(text);
+        start
+    }
+
+    /// Number of `\n` in `range` of the text. O(log n).
+    fn newlines_in(&self, range: Range<usize>) -> usize {
+        // How many newlines lie before `pos`?
+        let before = |pos: usize| self.newlines.partition_point(|&n| n < pos);
+        before(range.end) - before(range.start)
+    }
 }
 
 /// A run of text: `len` bytes of buffer `buffer`, starting at `start`.
@@ -94,7 +126,7 @@ impl PieceTable {
     /// A document holding `text`, which becomes the original buffer.
     #[allow(clippy::should_implement_trait)] // FromStr can fail; this can't
     pub fn from_str(text: &str) -> Self {
-        let original = Buffer { text: text.into() };
+        let original = Buffer::new(text);
         let pieces = if text.is_empty() {
             Vec::new() // no empty pieces
         } else {
@@ -104,9 +136,7 @@ impl PieceTable {
                 len: text.len(),
             }]
         };
-        let add = Buffer {
-            text: String::new(),
-        };
+        let add = Buffer::new("");
         Self {
             buffers: vec![original, add],
             pieces,
@@ -122,6 +152,25 @@ impl PieceTable {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// Number of lines: line breaks + 1.
+    ///
+    /// Only `\n` counts as a line break (a `\r` before it is part of the
+    /// line). An empty document has one empty line, and a trailing `\n`
+    /// starts an empty last line: `"a\n"` has 2 lines.
+    ///
+    /// O(pieces · log n) for now; the tree will cache counts per node.
+    pub fn line_count(&self) -> usize {
+        let line_breaks: usize = self
+            .pieces
+            .iter()
+            .map(|piece| {
+                let buffer = &self.buffers[piece.buffer.0 as usize];
+                buffer.newlines_in(piece.start..piece.start + piece.len)
+            })
+            .sum();
+        line_breaks + 1
     }
 
     /// The document's text as `&str` chunks, one per piece, in order.
@@ -149,9 +198,7 @@ impl PieceTable {
             return Ok(());
         }
 
-        let add = &mut self.buffers[self.add.0 as usize];
-        let start = add.text.len();
-        add.text.push_str(text);
+        let start = self.buffers[self.add.0 as usize].append(text);
         let new = Piece {
             buffer: self.add,
             start,
@@ -331,6 +378,10 @@ impl PieceTable {
     /// Panics if an invariant is broken. For tests.
     #[cfg(test)]
     fn check_invariants(&self) {
+        for buffer in &self.buffers {
+            let actual: Vec<usize> = buffer.text.match_indices('\n').map(|(i, _)| i).collect();
+            assert_eq!(buffer.newlines, actual, "newlines out of sync with text");
+        }
         let mut total = 0;
         for piece in &self.pieces {
             assert!(piece.len > 0, "empty piece {piece:?}");
@@ -634,6 +685,42 @@ mod tests {
         assert_eq!(table.slice(1..3), Err(PositionError::NotCharBoundary(1)));
     }
 
+    // ---- lines ----
+
+    #[test]
+    fn line_count_basics() {
+        let count = |s: &str| PieceTable::from_str(s).line_count();
+        assert_eq!(count(""), 1);
+        assert_eq!(count("abc"), 1);
+        assert_eq!(count("a\n"), 2); // trailing newline: empty last line
+        assert_eq!(count("a\nb"), 2);
+        assert_eq!(count("\n\n"), 3);
+        assert_eq!(count("a\r\nb"), 2); // \r\n is one line break
+    }
+
+    #[test]
+    fn line_count_follows_edits() {
+        let mut table = PieceTable::from_str("one\ntwo");
+        table.insert(3, "\nmiddle").unwrap(); // "one\nmiddle\ntwo"
+        assert_eq!(table.line_count(), 3);
+        table.delete(3..10).unwrap(); // removes "\nmiddle" again
+        assert_eq!(table.to_string(), "one\ntwo");
+        assert_eq!(table.line_count(), 2);
+        table.delete(2..5).unwrap(); // removes "e\nt": joins the lines
+        assert_eq!(table.to_string(), "onwo");
+        assert_eq!(table.line_count(), 1);
+    }
+
+    #[test]
+    fn newline_offsets_in_add_buffer() {
+        let mut table = PieceTable::from_str("");
+        table.insert(0, "a\nb").unwrap();
+        table.insert(3, "\n").unwrap();
+        // Offsets in the add buffer "a\nb\n", not in the document.
+        assert_eq!(table.buffers[1].newlines, [1, 3]);
+        assert_eq!(table.line_count(), 3);
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -685,6 +772,7 @@ mod tests {
                     table.check_invariants();
                     prop_assert_eq!(table.len(), model.len());
                     prop_assert_eq!(table.to_string(), model.clone());
+                    prop_assert_eq!(table.line_count(), model.matches('\n').count() + 1);
 
                     // A random slice of the new document.
                     let boundaries = char_boundaries(&model);

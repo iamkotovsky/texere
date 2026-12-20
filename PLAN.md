@@ -72,10 +72,13 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
 - Only `\n` is a line break. A `\r` before `\n` is line content;
   `line(n)` strips a trailing `\r`. This avoids the `\r\n`-split-across-
   pieces problem entirely.
-- Each buffer keeps `line_starts: Vec<usize>` (computed with `memchr`;
-  the add buffer extends it on append).
-- Each piece knows its line-break count (binary search in
-  `line_starts`).
+- Each buffer keeps `newlines: Vec<usize>`, the offsets of its `\n`s
+  (not VS Code's `line_starts`: same information shifted by one, but
+  "newlines in a range" needs no ±1). `Buffer::append` extends it, and
+  is the only way to change a buffer. Found with
+  `str::match_indices('\n')` for now; try `memchr` when benchmarking.
+- A piece's line-break count is two binary searches in its buffer's
+  `newlines`.
 - Each tree node stores subtree aggregates: `bytes`, `line_breaks`.
   Kept in a generic `Metrics` struct so new metrics are a local change.
 
