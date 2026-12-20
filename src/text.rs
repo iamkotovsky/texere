@@ -43,6 +43,32 @@ struct Piece {
     len: usize,
 }
 
+/// A range located in the piece list: the start is `start_inner` bytes
+/// into piece `first`, the end is `end_inner` bytes into piece `last`
+/// (as returned by `PieceTable::locate`).
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    first: usize,
+    start_inner: usize,
+    last: usize,
+    end_inner: usize,
+}
+
+impl Span {
+    /// Indexes of the pieces that hold text of the range.
+    ///
+    /// The piece at `last` counts only if the range ends inside it: with
+    /// `end_inner == 0` the range ends exactly where that piece starts.
+    /// An empty range touches nothing.
+    fn touched(&self) -> Range<usize> {
+        if self.first == self.last && self.start_inner == self.end_inner {
+            return self.first..self.first; // empty range
+        }
+        let end = if self.end_inner > 0 { self.last + 1 } else { self.last };
+        self.first..end
+    }
+}
+
 /// A document as a sequence of pieces.
 ///
 /// Invariants:
@@ -181,36 +207,81 @@ impl PieceTable {
     ///
     /// See [`PositionError`]. On error nothing changes.
     pub fn delete(&mut self, range: Range<usize>) -> Result<(), PositionError> {
+        let span = self.check_range(range.clone())?;
+        if range.is_empty() {
+            return Ok(());
+        }
+
+        // What survives of the first and the last touched piece.
+        let left = (span.start_inner > 0).then(|| Piece {
+            len: span.start_inner,
+            ..self.pieces[span.first]
+        });
+        let right = (span.end_inner > 0).then(|| {
+            let piece = self.pieces[span.last];
+            Piece {
+                start: piece.start + span.end_inner,
+                len: piece.len - span.end_inner,
+                ..piece
+            }
+        });
+
+        self.pieces.splice(span.touched(), left.into_iter().chain(right));
+        self.len -= range.len();
+        Ok(())
+    }
+
+    /// The text in `range` as `&str` chunks, in order, without copying.
+    /// Each chunk is (part of) one piece; there are no empty chunks.
+    ///
+    /// ```text
+    /// pieces:  [> ] [hello] [,] [ world] [!]
+    /// 3..10:          ello   ,   w          → "ello", ",", " w"
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// See [`PositionError`].
+    pub fn chunks_in(
+        &self,
+        range: Range<usize>,
+    ) -> Result<impl Iterator<Item = &str>, PositionError> {
+        let span = self.check_range(range)?;
+        let touched = span.touched();
+        Ok(self.pieces[touched.clone()]
+            .iter()
+            .zip(touched)
+            .map(move |(piece, index)| {
+                // Cut the first piece at the start, the last one at the end.
+                let from = if index == span.first { span.start_inner } else { 0 };
+                let to = if index == span.last { span.end_inner } else { piece.len };
+                &self.piece_text(piece)[from..to]
+            }))
+    }
+
+    /// The text in `range`, copied into a `String`.
+    ///
+    /// # Errors
+    ///
+    /// See [`PositionError`].
+    pub fn slice(&self, range: Range<usize>) -> Result<String, PositionError> {
+        Ok(self.chunks_in(range)?.collect())
+    }
+
+    /// Validate `range` and locate both ends in the piece list.
+    fn check_range(&self, range: Range<usize>) -> Result<Span, PositionError> {
         let Range { start, end } = range;
         if start > end {
             return Err(PositionError::ReversedRange { start, end });
         }
         let (first, start_inner) = self.check_position(start)?;
         let (last, end_inner) = self.check_position(end)?;
-        if start == end {
-            return Ok(());
-        }
-
-        // What survives of the first and the last touched piece.
-        let left = (start_inner > 0).then(|| Piece {
-            len: start_inner,
-            ..self.pieces[first]
-        });
-        let right = (end_inner > 0).then(|| {
-            let piece = self.pieces[last];
-            Piece {
-                start: piece.start + end_inner,
-                len: piece.len - end_inner,
-                ..piece
-            }
-        });
-
-        // Touched pieces: `first` up to `last`. The piece at `last` is
-        // touched only if the range ends inside it, not at its start.
-        let touched_end = if end_inner > 0 { last + 1 } else { last };
-        self.pieces.splice(first..touched_end, left.into_iter().chain(right));
-        self.len -= end - start;
-        Ok(())
+        Ok(Span {
+            first,
+            start_inner,
+            last,
+            end_inner,
+        })
     }
 
     /// Find the piece containing `offset`: its index and the offset
@@ -498,6 +569,71 @@ mod tests {
         assert_eq!(chunks(&table), ["é!"]);
     }
 
+    // ---- slicing ----
+
+    /// "> hello, world!" as [> ][hello][,][ world][!]
+    fn five_pieces() -> PieceTable {
+        let mut table = PieceTable::from_str("hello world");
+        table.insert(5, ",").unwrap();
+        table.insert(0, "> ").unwrap();
+        table.insert(table.len(), "!").unwrap();
+        assert_eq!(chunks(&table), ["> ", "hello", ",", " world", "!"]);
+        table
+    }
+
+    fn chunks_in(table: &PieceTable, range: Range<usize>) -> Vec<&str> {
+        table.chunks_in(range).unwrap().collect()
+    }
+
+    #[test]
+    fn chunks_in_cuts_first_and_last_piece() {
+        let table = five_pieces();
+        assert_eq!(chunks_in(&table, 3..10), ["ello", ",", " w"]);
+        assert_eq!(table.slice(3..10), Ok("ello, w".to_string()));
+    }
+
+    #[test]
+    fn chunks_in_inside_one_piece() {
+        let table = five_pieces();
+        assert_eq!(chunks_in(&table, 3..5), ["el"]);
+    }
+
+    #[test]
+    fn chunks_in_on_piece_boundaries() {
+        let table = five_pieces();
+        // 2..8 is exactly [hello][,]: no cutting, [ world] not touched.
+        assert_eq!(chunks_in(&table, 2..8), ["hello", ","]);
+    }
+
+    #[test]
+    fn chunks_in_whole_document() {
+        let table = five_pieces();
+        assert_eq!(chunks_in(&table, 0..table.len()), chunks(&table));
+    }
+
+    #[test]
+    fn empty_ranges_have_no_chunks() {
+        let table = five_pieces();
+        assert_eq!(chunks_in(&table, 2..2), Vec::<&str>::new()); // at a boundary
+        assert_eq!(chunks_in(&table, 4..4), Vec::<&str>::new()); // inside a piece
+        assert_eq!(table.slice(4..4), Ok(String::new()));
+    }
+
+    #[test]
+    #[allow(clippy::reversed_empty_ranges)]
+    fn slice_errors() {
+        let table = PieceTable::from_str("é!");
+        assert_eq!(
+            table.slice(2..1),
+            Err(PositionError::ReversedRange { start: 2, end: 1 })
+        );
+        assert_eq!(
+            table.slice(0..4),
+            Err(PositionError::OutOfBounds { offset: 4, len: 3 })
+        );
+        assert_eq!(table.slice(1..3), Err(PositionError::NotCharBoundary(1)));
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -524,14 +660,14 @@ mod tests {
             fn edits_match_string(
                 initial in text(20),
                 ops in prop::collection::vec(
-                    (any::<bool>(), any::<Index>(), any::<Index>(), text(5)),
+                    (any::<bool>(), any::<Index>(), any::<Index>(), text(5), any::<(Index, Index)>()),
                     0..30,
                 ),
             ) {
                 let mut model = initial.clone();
                 let mut table = PieceTable::from_str(&initial);
 
-                for (is_insert, a, b, text) in ops {
+                for (is_insert, a, b, text, slice_ends) in ops {
                     // Pick valid char boundaries in the current document.
                     let boundaries = char_boundaries(&model);
                     let a = *a.get(&boundaries);
@@ -549,6 +685,14 @@ mod tests {
                     table.check_invariants();
                     prop_assert_eq!(table.len(), model.len());
                     prop_assert_eq!(table.to_string(), model.clone());
+
+                    // A random slice of the new document.
+                    let boundaries = char_boundaries(&model);
+                    let (c, d) = (*slice_ends.0.get(&boundaries), *slice_ends.1.get(&boundaries));
+                    let range = c.min(d)..c.max(d);
+                    let chunks: Vec<&str> = table.chunks_in(range.clone()).unwrap().collect();
+                    prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
+                    prop_assert_eq!(chunks.concat(), &model[range]);
                 }
             }
         }
