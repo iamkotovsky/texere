@@ -111,13 +111,30 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
 ### Multi-cursor fragmentation (open question)
 
 Interleaved appends from N cursors defeat the "extend last piece"
-optimization: every keystroke creates N pieces. Candidates:
+optimization: every keystroke creates N pieces. The table must be
+updated on every keystroke (the user sees each char), so composing
+changes in history doesn't prevent it. Candidates:
 
-1. Do nothing (measure first).
-2. Merge-by-copy: re-append small adjacent add-buffer pieces as one run.
-3. Per-cursor append buffers.
+1. **Do nothing.** With the tree, 100k pieces is ~17 levels; may be
+   fine. Measure first.
+2. **Lanes** (preferred so far): the k-th insert of a `Changes` goes to
+   add buffer k. Multi-cursor typing produces the same number of
+   inserts in the same order every keystroke, so each cursor's text
+   stays contiguous in its own buffer, without `text` knowing about
+   cursors. Adding/removing cursors costs a few extra pieces once.
+   Buffers = max simultaneous inserts.
+3. **Compaction from the composed group**: when a history group
+   closes, its composed `Changes` holds each cursor's typed text as one
+   `Insert`; `text::compact(&Changes)` re-appends it contiguously and
+   replaces the fragmented pieces. One add buffer; copies typed text
+   once per group; `document` must trigger it.
 
-Decide with the "100 cursors typing" benchmark.
+Steps: `apply(&Changes)` with one add buffer → a test counting pieces
+for N cursors × K keystrokes → decide with the benchmark.
+
+Unrelated to cursors, `Vec<Buffer>` is also for capping buffer size
+(a huge `String` reallocating copies everything; VS Code caps add
+buffers) and for chunked loading of big files.
 
 ### Errors: panic vs. Result
 
