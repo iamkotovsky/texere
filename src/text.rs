@@ -65,6 +65,15 @@ impl Buffer {
     }
 }
 
+/// Which way `clip` snaps a position that falls inside a char.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bias {
+    /// Snap to the start of the char.
+    Left,
+    /// Snap to the end of the char.
+    Right,
+}
+
 /// A position as line and column, both 0-based.
 ///
 /// The column is in **bytes** from the line start. Ordering compares
@@ -271,6 +280,43 @@ impl PieceTable {
             piece_start += piece.len;
         }
         None
+    }
+
+    /// Is `offset` a valid position: inside the document and not inside
+    /// a char? Like `str::is_char_boundary`.
+    pub fn is_char_boundary(&self, offset: usize) -> bool {
+        if offset >= self.len {
+            return offset == self.len;
+        }
+        let (index, inner) = self.locate(offset);
+        // Piece starts are always boundaries (invariant).
+        inner == 0 || self.piece_text(&self.pieces[index]).is_char_boundary(inner)
+    }
+
+    /// Snap `offset` to the nearest valid position instead of failing.
+    ///
+    /// - past the document end → the document end,
+    /// - inside a char → its start (`Bias::Left`) or end (`Bias::Right`),
+    /// - already valid → unchanged.
+    ///
+    /// For positions from outside that should be fixed rather than
+    /// rejected, e.g. a mouse click mapped into the middle of a char.
+    ///
+    /// ```text
+    /// "aé🦀":  clip(2, Left) = 1   clip(2, Right) = 3   clip(99, _) = 7
+    /// ```
+    pub fn clip(&self, offset: usize, bias: Bias) -> usize {
+        if offset >= self.len {
+            return self.len;
+        }
+        if self.is_char_boundary(offset) {
+            return offset;
+        }
+        let snapped = match bias {
+            Bias::Left => self.prev_char_boundary(offset),
+            Bias::Right => self.next_char_boundary(offset),
+        };
+        snapped.expect("inside a char there is a boundary on both sides")
     }
 
     /// The smallest char boundary after `offset`: where the cursor goes
@@ -1003,6 +1049,41 @@ mod tests {
         assert_eq!(table.prev_char_boundary(2), Some(0)); // back into the previous piece
     }
 
+    // ---- clip ----
+
+    #[test]
+    fn is_char_boundary_checks_any_offset() {
+        let mut table = PieceTable::from_str("é🦀"); // é 0..2, 🦀 2..6
+        table.insert(2, "x").unwrap(); // [é][x][🦀]: é 0..2, x 2..3, 🦀 3..7
+        let valid: Vec<usize> = (0..=9).filter(|&o| table.is_char_boundary(o)).collect();
+        assert_eq!(valid, [0, 2, 3, 7]);
+    }
+
+    #[test]
+    fn clip_snaps_inside_a_char() {
+        let table = PieceTable::from_str("aé🦀"); // boundaries 0, 1, 3, 7
+        assert_eq!(table.clip(2, Bias::Left), 1);
+        assert_eq!(table.clip(2, Bias::Right), 3);
+        assert_eq!(table.clip(5, Bias::Left), 3);
+        assert_eq!(table.clip(5, Bias::Right), 7);
+    }
+
+    #[test]
+    fn clip_keeps_valid_offsets() {
+        let table = PieceTable::from_str("aé🦀");
+        for offset in [0, 1, 3, 7] {
+            assert_eq!(table.clip(offset, Bias::Left), offset);
+            assert_eq!(table.clip(offset, Bias::Right), offset);
+        }
+    }
+
+    #[test]
+    fn clip_past_the_end() {
+        let table = PieceTable::from_str("ab");
+        assert_eq!(table.clip(99, Bias::Left), 2);
+        assert_eq!(PieceTable::new().clip(5, Bias::Right), 0);
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -1029,14 +1110,21 @@ mod tests {
             fn edits_match_string(
                 initial in text(20),
                 ops in prop::collection::vec(
-                    (any::<bool>(), any::<Index>(), any::<Index>(), text(5), any::<(Index, Index)>()),
+                    (
+                        any::<bool>(),
+                        any::<Index>(),
+                        any::<Index>(),
+                        text(5),
+                        any::<(Index, Index)>(),
+                        any::<Index>(),
+                    ),
                     0..30,
                 ),
             ) {
                 let mut model = initial.clone();
                 let mut table = PieceTable::from_str(&initial);
 
-                for (is_insert, a, b, text, slice_ends) in ops {
+                for (is_insert, a, b, text, slice_ends, raw_offset) in ops {
                     // Pick valid char boundaries in the current document.
                     let boundaries = char_boundaries(&model);
                     let a = *a.get(&boundaries);
@@ -1084,6 +1172,18 @@ mod tests {
                             .collect();
                     backward.reverse();
                     prop_assert_eq!(&backward, &boundaries);
+
+                    // Any byte offset, valid or not, up to 2 past the end.
+                    let o = raw_offset.index(model.len() + 3);
+                    prop_assert_eq!(table.is_char_boundary(o), model.is_char_boundary(o));
+                    let left = table.clip(o, Bias::Left);
+                    let right = table.clip(o, Bias::Right);
+                    let clamped = o.min(model.len());
+                    // Valid, and the closest boundary on its side.
+                    prop_assert!(model.is_char_boundary(left) && model.is_char_boundary(right));
+                    prop_assert!(left <= clamped && clamped <= right);
+                    prop_assert!((left + 1..clamped).all(|i| !model.is_char_boundary(i)));
+                    prop_assert!((clamped + 1..right).all(|i| !model.is_char_boundary(i)));
                 }
             }
         }
