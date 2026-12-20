@@ -273,6 +273,53 @@ impl PieceTable {
         None
     }
 
+    /// The smallest char boundary after `offset`: where the cursor goes
+    /// when it moves one char right. `None` at or past the document end.
+    ///
+    /// Works for *any* offset, even one inside a char, so it never
+    /// fails: its result is always a valid position.
+    ///
+    /// ```text
+    /// "aé🦀":  boundaries 0, 1, 3, 7
+    /// next(0) = 1   next(1) = 3   next(2) = 3 (inside é)   next(7) = None
+    /// ```
+    pub fn next_char_boundary(&self, offset: usize) -> Option<usize> {
+        if offset >= self.len {
+            return None;
+        }
+        let (index, inner) = self.locate(offset);
+        let text = self.piece_text(&self.pieces[index]);
+        // The piece ends on a boundary, so this always finds one.
+        let next = (inner + 1..=text.len()).find(|&i| text.is_char_boundary(i))?;
+        Some(offset - inner + next)
+    }
+
+    /// The largest char boundary before `offset`: where the cursor goes
+    /// when it moves one char left. `None` at the document start.
+    ///
+    /// Like `next_char_boundary`, it works for any offset and never
+    /// fails. (Past the document end that is the document end.)
+    ///
+    /// ```text
+    /// "aé🦀":  boundaries 0, 1, 3, 7
+    /// prev(7) = 3   prev(3) = 1   prev(2) = 1 (inside é)   prev(0) = None
+    /// ```
+    pub fn prev_char_boundary(&self, offset: usize) -> Option<usize> {
+        if offset == 0 {
+            return None;
+        }
+        if offset > self.len {
+            return Some(self.len);
+        }
+        // Locate the byte just before `offset`: that char may start in the
+        // previous piece when `offset` is on a piece boundary.
+        let (index, inner) = self.locate(offset - 1);
+        let text = self.piece_text(&self.pieces[index]);
+        // Offset 0 of the piece is a boundary, so this always finds one.
+        let prev = (0..=inner).rev().find(|&i| text.is_char_boundary(i))?;
+        Some(offset - 1 - inner + prev)
+    }
+
     /// Buffer offsets of the `\n`s in the first `upto` bytes of `piece`.
     fn piece_newlines(&self, piece: &Piece, upto: usize) -> &[usize] {
         let buffer = &self.buffers[piece.buffer.0 as usize];
@@ -918,6 +965,44 @@ mod tests {
         assert_eq!(table.offset_to_point(1), Err(PositionError::NotCharBoundary(1)));
     }
 
+    // ---- char boundaries ----
+
+    #[test]
+    fn next_char_boundary_steps_over_whole_chars() {
+        let table = PieceTable::from_str("aé🦀"); // boundaries 0, 1, 3, 7
+        let next = |offset| table.next_char_boundary(offset);
+        assert_eq!(next(0), Some(1));
+        assert_eq!(next(1), Some(3));
+        assert_eq!(next(3), Some(7));
+        assert_eq!(next(7), None); // document end
+        assert_eq!(next(2), Some(3)); // from inside é
+        assert_eq!(next(5), Some(7)); // from inside 🦀
+        assert_eq!(next(100), None);
+    }
+
+    #[test]
+    fn prev_char_boundary_steps_over_whole_chars() {
+        let table = PieceTable::from_str("aé🦀");
+        let prev = |offset| table.prev_char_boundary(offset);
+        assert_eq!(prev(7), Some(3));
+        assert_eq!(prev(3), Some(1));
+        assert_eq!(prev(1), Some(0));
+        assert_eq!(prev(0), None); // document start
+        assert_eq!(prev(2), Some(1)); // from inside é
+        assert_eq!(prev(5), Some(3)); // from inside 🦀
+        assert_eq!(prev(100), Some(7));
+    }
+
+    #[test]
+    fn char_boundaries_across_pieces() {
+        let mut table = PieceTable::from_str("é🦀");
+        table.insert(2, "x").unwrap(); // [é][x][🦀]
+        assert_eq!(table.next_char_boundary(2), Some(3)); // over x
+        assert_eq!(table.next_char_boundary(3), Some(7)); // over 🦀
+        assert_eq!(table.prev_char_boundary(3), Some(2)); // back over x
+        assert_eq!(table.prev_char_boundary(2), Some(0)); // back into the previous piece
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -988,6 +1073,17 @@ mod tests {
                     );
                     prop_assert_eq!(table.offset_to_point(c), Ok(expected));
                     prop_assert_eq!(table.point_to_offset(expected), Ok(c));
+
+                    // Walking char by char visits exactly the char
+                    // boundaries, forwards and backwards.
+                    let forward: Vec<usize> =
+                        std::iter::successors(Some(0), |&o| table.next_char_boundary(o)).collect();
+                    prop_assert_eq!(&forward, &boundaries);
+                    let mut backward: Vec<usize> =
+                        std::iter::successors(Some(table.len()), |&o| table.prev_char_boundary(o))
+                            .collect();
+                    backward.reverse();
+                    prop_assert_eq!(&backward, &boundaries);
                 }
             }
         }

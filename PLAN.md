@@ -59,6 +59,22 @@ Start as one crate with modules; split into a workspace only if needed.
   scanning a single line. If global char/UTF-16 offsets ever need to be
   fast, add them as extra node metrics.
 
+### Positions: from outside vs. made by the library
+
+Every unit has positions "inside a symbol" (bytes inside a char, chars
+inside a grapheme, UTF-16 inside a surrogate pair), so switching units
+doesn't remove the problem. Bytes stay; Rust, `regex` and tree-sitter
+all speak bytes. Instead, positions are split by origin:
+
+- **From outside** (LSP, mouse clicks, plugins): may be wrong, checked
+  once at the boundary → `Result` / `PositionError`.
+- **Made by the library** (cursor movement, `map_pos`, search): valid
+  by construction, never fail. Cursors never compute `offset + 1`; they
+  ask `next_char_boundary` / `prev_char_boundary` (later grapheme
+  versions, in `document`, via `unicode-segmentation`).
+- Planned: `clip(offset, Bias)` snaps an outside position to the nearest
+  boundary instead of failing (Zed's approach), for UI code.
+
 ### UTF-8 invariant
 
 Every piece holds complete, valid UTF-8. Inserted text is `&str`
