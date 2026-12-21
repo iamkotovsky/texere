@@ -16,6 +16,8 @@
 use std::fmt;
 use std::ops::Range;
 
+use crate::change::{ApplyError, Changes, Operation};
+
 /// Index of a buffer in `PieceTable::buffers`.
 ///
 /// `u32` rather than `usize`: four billion buffers is plenty, and it
@@ -559,6 +561,65 @@ impl PieceTable {
             last,
             end_inner,
         })
+    }
+
+    /// Apply `changes` to this document, in place.
+    ///
+    /// Walks the operations front to back with `pos`, a position in the
+    /// document *as edited so far*: everything before `pos` already
+    /// matches the new document, everything after it is still old.
+    ///
+    /// ```text
+    /// "hello world", Retain(5) Insert("!") Retain(6) Insert("!"):
+    ///   Retain(5)    pos 0 → 5
+    ///   Insert("!")  insert at 5, pos → 6     "hello! world"
+    ///   Retain(6)    pos → 12
+    ///   Insert("!")  insert at 12, pos → 13   "hello! world!"
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Changes::apply`]: the change must be made for this
+    /// document. Everything is checked before anything is modified, so
+    /// on error nothing changes.
+    pub fn apply(&mut self, changes: &Changes) -> Result<(), ApplyError> {
+        self.check_changes(changes)?;
+
+        let mut pos = 0;
+        for op in changes.ops() {
+            match op {
+                Operation::Retain(n) => pos += n,
+                Operation::Delete(n) => {
+                    self.delete(pos..pos + n).expect("checked by check_changes");
+                }
+                Operation::Insert(text) => {
+                    self.insert(pos, text).expect("checked by check_changes");
+                    pos += text.len();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check that `changes` fits this document: the right length, and
+    /// every Retain/Delete ends on a char boundary (in the old document).
+    fn check_changes(&self, changes: &Changes) -> Result<(), ApplyError> {
+        if changes.len_before() != self.len {
+            return Err(ApplyError::LengthMismatch {
+                expected: changes.len_before(),
+                actual: self.len,
+            });
+        }
+        let mut old = 0; // position in the old document
+        for op in changes.ops() {
+            if let Operation::Retain(n) | Operation::Delete(n) = op {
+                old += n;
+                if !self.is_char_boundary(old) {
+                    return Err(ApplyError::NotCharBoundary(old));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Find the piece containing `offset`: its index and the offset
@@ -1146,6 +1207,49 @@ mod tests {
         assert_eq!(empty.clip_point(Point::new(3, 3), Bias::Right), Point::new(0, 0));
     }
 
+    // ---- apply ----
+
+    use crate::change::Edit;
+
+    #[test]
+    fn apply_multi_cursor_insert() {
+        let mut table = PieceTable::from_str("hello world");
+        let changes = Changes::from_edits("hello world", [Edit::new(5..5, "!"), Edit::new(11..11, "!")])
+            .unwrap();
+        table.apply(&changes).unwrap();
+        assert_eq!(chunks(&table), ["hello", "!", " world", "!"]);
+    }
+
+    #[test]
+    fn apply_replace_and_delete() {
+        let doc = "foo bar baz";
+        let mut table = PieceTable::from_str(doc);
+        let changes = Changes::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(8..11, "")]).unwrap();
+        table.apply(&changes).unwrap();
+        assert_eq!(table.to_string(), "foo qux ");
+    }
+
+    #[test]
+    fn apply_length_mismatch_changes_nothing() {
+        let mut table = PieceTable::from_str("abc");
+        let changes = Changes::from_edits("ab", [Edit::new(0..0, "x")]).unwrap();
+        assert_eq!(
+            table.apply(&changes),
+            Err(ApplyError::LengthMismatch { expected: 2, actual: 3 })
+        );
+        assert_eq!(chunks(&table), ["abc"]);
+    }
+
+    #[test]
+    fn apply_bad_boundary_changes_nothing() {
+        // Made for "ab!" (3 bytes), applied to "é!" (also 3 bytes): the
+        // insert at 0 would be fine, but the delete ends inside é.
+        let mut table = PieceTable::from_str("é!");
+        let changes = Changes::from_edits("ab!", [Edit::new(0..0, "x"), Edit::new(0..1, "")]).unwrap();
+        assert_eq!(table.apply(&changes), Err(ApplyError::NotCharBoundary(1)));
+        assert_eq!(chunks(&table), ["é!"]);
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -1155,11 +1259,56 @@ mod tests {
             s.char_indices().map(|(i, _)| i).chain([s.len()]).collect()
         }
 
+        /// Valid sorted edits for `doc` from random seeds: sorted pairs of
+        /// random char boundaries are non-overlapping ranges. (Same idea
+        /// as `make_edits` in the `change` tests.)
+        fn make_edits(doc: &str, raw: Vec<(Index, Index, String)>) -> Vec<Edit> {
+            let boundaries = char_boundaries(doc);
+            let mut points: Vec<usize> = raw
+                .iter()
+                .flat_map(|(a, b, _)| [*a.get(&boundaries), *b.get(&boundaries)])
+                .collect();
+            points.sort();
+            points
+                .chunks(2)
+                .zip(raw)
+                .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
+                .collect()
+        }
+
         fn text(max: usize) -> impl Strategy<Value = String> {
             prop::collection::vec(any::<char>(), 0..=max).prop_map(String::from_iter)
         }
 
         proptest! {
+            #[test]
+            fn apply_matches_changes_apply(
+                initial in text(20),
+                // Inserts first, so the table is cut into many pieces.
+                pre_inserts in prop::collection::vec((any::<Index>(), text(3)), 0..8),
+                raw_changes in prop::collection::vec(
+                    prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6),
+                    1..4,
+                ),
+            ) {
+                let mut table = PieceTable::from_str(&initial);
+                for (index, text) in pre_inserts {
+                    let offset = *index.get(&char_boundaries(&table.to_string()));
+                    table.insert(offset, &text).unwrap();
+                }
+
+                // Several changes in a row, each made for the current text.
+                for raw in raw_changes {
+                    let doc = table.to_string();
+                    let changes = Changes::from_edits(&doc, make_edits(&doc, raw)).unwrap();
+                    let expected = changes.apply(&doc).unwrap();
+
+                    table.apply(&changes).unwrap();
+                    table.check_invariants();
+                    prop_assert_eq!(table.to_string(), expected);
+                }
+            }
+
             #[test]
             fn from_str_round_trips(text in any::<String>()) {
                 let table = PieceTable::from_str(&text);
