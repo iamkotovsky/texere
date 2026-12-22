@@ -607,20 +607,72 @@ mod props {
     use proptest::prelude::*;
     use proptest::sample::Index;
 
+    /// The seed of one edit: insert (`true`) or delete, two positions,
+    /// and the text to insert.
+    type RawOp = (bool, Index, Index, String);
+
+    fn raw_ops() -> impl Strategy<Value = Vec<RawOp>> {
+        prop::collection::vec((any::<bool>(), any::<Index>(), any::<Index>(), text(5)), 0..30)
+    }
+
+    /// Apply one op to both the model and the table: an insert at `a`,
+    /// or a delete of the range between `a` and `b`.
+    fn apply_op(model: &mut String, table: &mut PieceTable, (is_insert, a, b, text): RawOp) {
+        let boundaries = char_boundaries(model);
+        let a = *a.get(&boundaries);
+        let b = *b.get(&boundaries);
+        if is_insert {
+            model.insert_str(a, &text);
+            table.insert(a, &text).unwrap();
+        } else {
+            let range = a.min(b)..a.max(b);
+            model.replace_range(range.clone(), "");
+            table.delete(range).unwrap();
+        }
+    }
+
+    /// A table cut into many pieces by random inserts and deletes, and
+    /// the `String` it should be equal to.
+    fn edited_table() -> impl Strategy<Value = (PieceTable, String)> {
+        (text(20), raw_ops()).prop_map(|(initial, ops)| {
+            let mut model = initial.clone();
+            let mut table = PieceTable::from_str(&initial);
+            for op in ops {
+                apply_op(&mut model, &mut table, op);
+            }
+            (table, model)
+        })
+    }
+
     proptest! {
         #[test]
+        fn from_str_round_trips(text in any::<String>()) {
+            let table = PieceTable::from_str(&text);
+            table.check_invariants();
+            prop_assert_eq!(table.len(), text.len());
+            prop_assert_eq!(table.to_string(), text);
+        }
+
+        /// Checked after *every* op, not only at the end, so a failure
+        /// points at the op that broke the table.
+        #[test]
+        fn edits_match_string(initial in text(20), ops in raw_ops()) {
+            let mut model = initial.clone();
+            let mut table = PieceTable::from_str(&initial);
+            for op in ops {
+                apply_op(&mut model, &mut table, op);
+                table.check_invariants();
+                prop_assert_eq!(table.len(), model.len());
+                prop_assert_eq!(table.to_string(), model.clone());
+                prop_assert_eq!(table.line_count(), model.matches('\n').count() + 1);
+            }
+        }
+
+        #[test]
         fn apply_matches_changes_apply(
-            initial in text(20),
-            // Inserts first, so the table is cut into many pieces.
-            pre_inserts in prop::collection::vec((any::<Index>(), text(3)), 0..8),
+            (mut table, _) in edited_table(),
             raw_changes in prop::collection::vec(raw_edits(), 1..4),
         ) {
-            let mut table = PieceTable::from_str(&initial);
-            for (index, text) in pre_inserts {
-                let offset = *index.get(&char_boundaries(&table.to_string()));
-                table.insert(offset, &text).unwrap();
-            }
-
             // Several changes in a row, each made for the current text.
             for raw in raw_changes {
                 let doc = table.to_string();
@@ -634,106 +686,82 @@ mod props {
         }
 
         #[test]
-        fn from_str_round_trips(text in any::<String>()) {
-            let table = PieceTable::from_str(&text);
-            table.check_invariants();
-            prop_assert_eq!(table.len(), text.len());
-            prop_assert_eq!(table.to_string(), text);
+        fn slices_match_string((table, model) in edited_table(), ends in any::<(Index, Index)>()) {
+            let boundaries = char_boundaries(&model);
+            let (a, b) = (*ends.0.get(&boundaries), *ends.1.get(&boundaries));
+            let range = a.min(b)..a.max(b);
+
+            let chunks: Vec<&str> = table.chunks_in(range.clone()).unwrap().collect();
+            prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
+            prop_assert_eq!(chunks.concat(), &model[range]);
         }
 
         #[test]
-        fn edits_match_string(
-            initial in text(20),
-            ops in prop::collection::vec(
-                (
-                    any::<bool>(),
-                    any::<Index>(),
-                    any::<Index>(),
-                    text(5),
-                    any::<(Index, Index)>(),
-                    any::<Index>(),
-                    any::<(Index, Index)>(),
-                ),
-                0..30,
-            ),
+        fn offset_point_round_trip((table, model) in edited_table(), index in any::<Index>()) {
+            let offset = *index.get(&char_boundaries(&model));
+            // The model, computed straight from the String.
+            let before = &model[..offset];
+            let expected = Point::new(
+                before.matches('\n').count(),
+                offset - before.rfind('\n').map_or(0, |i| i + 1),
+            );
+            prop_assert_eq!(table.offset_to_point(offset), Ok(expected));
+            prop_assert_eq!(table.point_to_offset(expected), Ok(offset));
+        }
+
+        /// Walking char by char visits exactly the char boundaries,
+        /// forwards and backwards.
+        #[test]
+        fn char_walk_visits_every_boundary((table, model) in edited_table()) {
+            let boundaries = char_boundaries(&model);
+
+            let forward: Vec<usize> =
+                std::iter::successors(Some(0), |&o| table.next_char_boundary(o)).collect();
+            prop_assert_eq!(&forward, &boundaries);
+
+            let mut backward: Vec<usize> =
+                std::iter::successors(Some(table.len()), |&o| table.prev_char_boundary(o))
+                    .collect();
+            backward.reverse();
+            prop_assert_eq!(&backward, &boundaries);
+        }
+
+        #[test]
+        fn clip_snaps_to_the_nearest_boundary(
+            (table, model) in edited_table(),
+            index in any::<Index>(),
         ) {
-            let mut model = initial.clone();
-            let mut table = PieceTable::from_str(&initial);
+            // Any byte offset, valid or not, up to 2 past the end.
+            let offset = index.index(model.len() + 3);
+            prop_assert_eq!(table.is_char_boundary(offset), model.is_char_boundary(offset));
 
-            for (is_insert, a, b, text, slice_ends, raw_offset, raw_point) in ops {
-                // Pick valid char boundaries in the current document.
-                let boundaries = char_boundaries(&model);
-                let a = *a.get(&boundaries);
-                let b = *b.get(&boundaries);
+            let left = table.clip(offset, Bias::Left);
+            let right = table.clip(offset, Bias::Right);
+            let clamped = offset.min(model.len());
+            // Valid, and the closest boundary on its side.
+            prop_assert!(model.is_char_boundary(left) && model.is_char_boundary(right));
+            prop_assert!(left <= clamped && clamped <= right);
+            prop_assert!((left + 1..clamped).all(|i| !model.is_char_boundary(i)));
+            prop_assert!((clamped + 1..right).all(|i| !model.is_char_boundary(i)));
+        }
 
-                if is_insert {
-                    model.insert_str(a, &text);
-                    table.insert(a, &text).unwrap();
-                } else {
-                    let range = a.min(b)..a.max(b);
-                    model.replace_range(range.clone(), "");
-                    table.delete(range).unwrap();
+        #[test]
+        fn clip_point_gives_valid_points(
+            (table, _) in edited_table(),
+            raw in any::<(Index, Index)>(),
+        ) {
+            // Any point, valid or not: up to 2 lines below the last one,
+            // columns up to 40 bytes.
+            let line_count = table.line_count();
+            let point = Point::new(raw.0.index(line_count + 2), raw.1.index(41));
+            for bias in [Bias::Left, Bias::Right] {
+                let clipped = table.clip_point(point, bias);
+                prop_assert!(table.point_to_offset(clipped).is_ok(), "{clipped:?} invalid");
+                if point.line < line_count {
+                    prop_assert_eq!(clipped.line, point.line);
                 }
-
-                table.check_invariants();
-                prop_assert_eq!(table.len(), model.len());
-                prop_assert_eq!(table.to_string(), model.clone());
-                prop_assert_eq!(table.line_count(), model.matches('\n').count() + 1);
-
-                // A random slice of the new document.
-                let boundaries = char_boundaries(&model);
-                let (c, d) = (*slice_ends.0.get(&boundaries), *slice_ends.1.get(&boundaries));
-                let range = c.min(d)..c.max(d);
-                let chunks: Vec<&str> = table.chunks_in(range.clone()).unwrap().collect();
-                prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
-                prop_assert_eq!(chunks.concat(), &model[range]);
-
-                // offset → point → offset, with the model computed
-                // straight from the String.
-                let before = &model[..c];
-                let expected = Point::new(
-                    before.matches('\n').count(),
-                    c - before.rfind('\n').map_or(0, |i| i + 1),
-                );
-                prop_assert_eq!(table.offset_to_point(c), Ok(expected));
-                prop_assert_eq!(table.point_to_offset(expected), Ok(c));
-
-                // Walking char by char visits exactly the char
-                // boundaries, forwards and backwards.
-                let forward: Vec<usize> =
-                    std::iter::successors(Some(0), |&o| table.next_char_boundary(o)).collect();
-                prop_assert_eq!(&forward, &boundaries);
-                let mut backward: Vec<usize> =
-                    std::iter::successors(Some(table.len()), |&o| table.prev_char_boundary(o))
-                        .collect();
-                backward.reverse();
-                prop_assert_eq!(&backward, &boundaries);
-
-                // Any byte offset, valid or not, up to 2 past the end.
-                let o = raw_offset.index(model.len() + 3);
-                prop_assert_eq!(table.is_char_boundary(o), model.is_char_boundary(o));
-                let left = table.clip(o, Bias::Left);
-                let right = table.clip(o, Bias::Right);
-                let clamped = o.min(model.len());
-                // Valid, and the closest boundary on its side.
-                prop_assert!(model.is_char_boundary(left) && model.is_char_boundary(right));
-                prop_assert!(left <= clamped && clamped <= right);
-                prop_assert!((left + 1..clamped).all(|i| !model.is_char_boundary(i)));
-                prop_assert!((clamped + 1..right).all(|i| !model.is_char_boundary(i)));
-
-                // Any point, valid or not: up to 2 lines below the
-                // last one, columns up to 40 bytes.
-                let line_count = table.line_count();
-                let point = Point::new(raw_point.0.index(line_count + 2), raw_point.1.index(41));
-                for bias in [Bias::Left, Bias::Right] {
-                    let clipped = table.clip_point(point, bias);
-                    prop_assert!(table.point_to_offset(clipped).is_ok(), "{clipped:?} invalid");
-                    if point.line < line_count {
-                        prop_assert_eq!(clipped.line, point.line);
-                    }
-                    if table.point_to_offset(point).is_ok() {
-                        prop_assert_eq!(clipped, point);
-                    }
+                if table.point_to_offset(point).is_ok() {
+                    prop_assert_eq!(clipped, point);
                 }
             }
         }
