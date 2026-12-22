@@ -1250,6 +1250,74 @@ mod tests {
         assert_eq!(chunks(&table), ["é!"]);
     }
 
+    // ---- multi-cursor fragmentation ----
+
+    use crate::change::Assoc;
+
+    /// Simulate `cursors` cursors typing "a" `keystrokes` times, the way
+    /// an editor would: one `Changes` per keystroke, then move every
+    /// cursor past its own "a" with `map_pos`.
+    ///
+    /// The document is "line\n" per cursor, each cursor before a `\n`.
+    fn type_with_cursors(cursors: usize, keystrokes: usize) -> PieceTable {
+        let mut table = PieceTable::from_str(&"line\n".repeat(cursors));
+        let mut positions: Vec<usize> = (0..cursors).map(|i| i * 5 + 4).collect();
+
+        for _ in 0..keystrokes {
+            let doc = table.to_string();
+            let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
+            let changes = Changes::from_edits(&doc, edits).unwrap();
+            table.apply(&changes).unwrap();
+            positions = positions
+                .iter()
+                .map(|&p| changes.map_pos(p, Assoc::After).unwrap())
+                .collect();
+        }
+
+        let typed = "a".repeat(keystrokes);
+        assert_eq!(table.to_string(), format!("line{typed}\n").repeat(cursors));
+        table.check_invariants();
+        table
+    }
+
+    #[test]
+    fn one_cursor_typing_stays_compact() {
+        // [line] [aaaa…] [\n]: the typing optimization extends one piece.
+        for keystrokes in [1, 10, 100] {
+            assert_eq!(type_with_cursors(1, keystrokes).pieces.len(), 3);
+        }
+    }
+
+    #[test]
+    fn multi_cursor_typing_fragments() {
+        // Current behaviour, with one add buffer. The first keystroke
+        // splits the original piece around every cursor: 2N + 1 pieces.
+        // After that, every keystroke adds N pieces, because each
+        // cursor's "a" lands in the add buffer behind the other
+        // cursors' text, so no piece can be extended:
+        //
+        //   add buffer: a₁ a₂ a₃ | b₁ b₂ b₃ | …
+        //
+        // Total: 2N + 1 + (K - 1)·N = N·(K + 1) + 1.
+        // With lanes (see PLAN.md) this would stay at 2N + 1.
+        let (n, k) = (3, 4);
+        assert_eq!(type_with_cursors(n, k).pieces.len(), n * (k + 1) + 1);
+    }
+
+    /// Prints piece counts for bigger numbers. Not a check, a measurement:
+    /// `cargo test fragmentation_table -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn fragmentation_table() {
+        println!("{:>8} {:>11} {:>8}", "cursors", "keystrokes", "pieces");
+        for cursors in [1, 10, 100] {
+            for keystrokes in [10, 100] {
+                let pieces = type_with_cursors(cursors, keystrokes).pieces.len();
+                println!("{cursors:>8} {keystrokes:>11} {pieces:>8}");
+            }
+        }
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
