@@ -1,96 +1,11 @@
-//! Text storage over append-only UTF-8 buffers.
-//!
-//! For now a piece *table*: a `Vec` of pieces. Later a piece *tree*
-//! with byte and line-break metrics for O(log n) lookups, behind the
-//! same API.
-//!
-//! ```text
-//! buffers:  [0] "hello world"          (original, never changes)
-//!           [1] ","                    (add buffer of lane 0, only appended to)
-//!
-//! pieces:   (buf 0, 0..5)              → "hello"
-//!           (buf 1, 0..1)              → ","
-//!           (buf 0, 5..11)             → " world"
-//! ```
+//! The piece table: a document as a `Vec` of pieces.
 
 use std::fmt;
 use std::ops::Range;
 
+use super::buffer::{Buffer, BufferId};
+use super::position::{Bias, Point, PositionError};
 use crate::change::{ApplyError, Changes, Operation};
-
-/// Index of a buffer in `PieceTable::buffers`.
-///
-/// `u32` rather than `usize`: four billion buffers is plenty, and it
-/// keeps the door open to packing pieces smaller later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct BufferId(u32);
-
-/// Append-only text storage. Pieces refer to byte offsets in it, so
-/// existing bytes must never change: only appending is allowed. (The
-/// `String` may reallocate while growing; that's fine, because pieces
-/// store offsets, not pointers.)
-#[derive(Debug)]
-struct Buffer {
-    text: String,
-    /// Byte offsets of every `\n` in `text`, ascending. Kept in step with
-    /// `text` by `append`, so counting line breaks in any part of the
-    /// buffer is a binary search instead of a scan.
-    newlines: Vec<usize>,
-}
-
-impl Buffer {
-    fn new(text: &str) -> Self {
-        let mut buffer = Buffer {
-            text: String::new(),
-            newlines: Vec::new(),
-        };
-        buffer.append(text);
-        buffer
-    }
-
-    /// Append `text` and return the offset where it starts. The only way
-    /// to change a buffer, which keeps it append-only.
-    fn append(&mut self, text: &str) -> usize {
-        let start = self.text.len();
-        self.newlines
-            .extend(text.match_indices('\n').map(|(i, _)| start + i));
-        self.text.push_str(text);
-        start
-    }
-
-    /// Offsets of the `\n`s inside `range` of the text, ascending.
-    /// O(log n): the result borrows a part of `newlines`.
-    fn newlines_in(&self, range: Range<usize>) -> &[usize] {
-        // How many newlines lie before `pos`?
-        let before = |pos: usize| self.newlines.partition_point(|&n| n < pos);
-        &self.newlines[before(range.start)..before(range.end)]
-    }
-}
-
-/// Which way `clip` snaps a position that falls inside a char.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Bias {
-    /// Snap to the start of the char.
-    Left,
-    /// Snap to the end of the char.
-    Right,
-}
-
-/// A position as line and column, both 0-based.
-///
-/// The column is in **bytes** from the line start. Ordering compares
-/// the line first, then the column.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Point {
-    pub line: usize,
-    pub byte_col: usize,
-}
-
-impl Point {
-    pub fn new(line: usize, byte_col: usize) -> Self {
-        Self { line, byte_col }
-    }
-}
 
 /// A run of text: `len` bytes of buffer `buffer`, starting at `start`.
 ///
@@ -736,45 +651,6 @@ impl fmt::Display for PieceTable {
         Ok(())
     }
 }
-
-/// An invalid byte offset or range in a `PieceTable`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PositionError {
-    /// The offset is past the end of the document.
-    OutOfBounds { offset: usize, len: usize },
-    /// The offset falls inside a UTF-8 character.
-    NotCharBoundary(usize),
-    /// The range ends before it starts, e.g. `5..3`.
-    ReversedRange { start: usize, end: usize },
-    /// The document has no such line.
-    LineOutOfBounds { line: usize, line_count: usize },
-    /// The column is past the end of its line.
-    ColumnOutOfBounds { line: usize, byte_col: usize },
-}
-
-impl fmt::Display for PositionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::OutOfBounds { offset, len } => {
-                write!(f, "offset {offset} is past the document end ({len})")
-            }
-            Self::NotCharBoundary(offset) => {
-                write!(f, "byte offset {offset} is not a char boundary")
-            }
-            Self::ReversedRange { start, end } => {
-                write!(f, "range {start}..{end} ends before it starts")
-            }
-            Self::LineOutOfBounds { line, line_count } => {
-                write!(f, "line {line} doesn't exist (document has {line_count})")
-            }
-            Self::ColumnOutOfBounds { line, byte_col } => {
-                write!(f, "byte column {byte_col} is past the end of line {line}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for PositionError {}
 
 #[cfg(test)]
 mod tests {
