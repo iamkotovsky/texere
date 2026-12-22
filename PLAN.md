@@ -26,10 +26,27 @@ project and the foundation for my own editor.
 ```
 edbuff
 ├── change/      Edit, Changes: build, apply, map_pos, invert, compose
-├── text/        PieceTree, buffers, metrics, chunk iterators
+├── text/        PieceTable (later PieceTree), buffers, positions
 ├── selection/   Selection { anchor, head }, SelectionSet
 ├── history/     Transaction, undo/redo, grouping
 └── document/    Document = text + selections + history (editor-facing API)
+```
+
+File layout: a module with tests is a folder, `mod.rs` for the code and
+`tests.rs` for its tests (`src/change/`, `src/text/table/`). Helpers
+shared by several modules' tests live in `src/testing.rs`.
+
+```
+src/
+├── lib.rs
+├── testing.rs            proptest strategies, make_edits (#[cfg(test)])
+├── change/{mod,tests}.rs
+├── text/
+│   ├── mod.rs            re-exports: PieceTable, Point, Bias, PositionError
+│   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
+│   ├── position.rs       Point, Bias, PositionError (shared with the tree)
+│   └── table/{mod,tests}.rs
+└── selection.rs, history.rs, document.rs   (stubs)
 ```
 
 Only `document` knows about all the others. The shared currency between
@@ -54,7 +71,10 @@ Start as one crate with modules; split into a workspace only if needed.
 - All core positions are **byte offsets**. `Point { line, byte_col }`
   for 2D positions.
 - Every offset passed in is checked with a char-boundary check (O(1)
-  after locating the piece). Errors: `OutOfBounds`, `NotCharBoundary`.
+  after locating the piece). Errors: `PositionError::{OutOfBounds,
+  NotCharBoundary, ReversedRange, LineOutOfBounds, ColumnOutOfBounds}`.
+- A `\n` belongs to the line it ends: valid columns run up to the `\n`
+  (or the document end on the last line).
 - Char and UTF-16 columns (UTF-16 needed for LSP) are computed by
   scanning a single line. If global char/UTF-16 offsets ever need to be
   fast, add them as extra node metrics.
@@ -72,8 +92,13 @@ all speak bytes. Instead, positions are split by origin:
   by construction, never fail. Cursors never compute `offset + 1`; they
   ask `next_char_boundary` / `prev_char_boundary` (later grapheme
   versions, in `document`, via `unicode-segmentation`).
-- Planned: `clip(offset, Bias)` snaps an outside position to the nearest
-  boundary instead of failing (Zed's approach), for UI code.
+- **Snapping instead of failing** (Zed's approach), for outside
+  positions that are imprecise rather than wrong, e.g. mouse clicks:
+  `clip(offset, Bias)` and `clip_point(point, Bias)`. Below the last
+  line → document end; past a line end → before its `\n`; inside a
+  char → its start or end. `Bias` is separate from `change::Assoc` on
+  purpose (different meaning, and `text` doesn't depend on `change`
+  for it).
 
 ### UTF-8 invariant
 
@@ -85,9 +110,9 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
 
 ### Line breaks
 
-- Only `\n` is a line break. A `\r` before `\n` is line content;
-  `line(n)` strips a trailing `\r`. This avoids the `\r\n`-split-across-
-  pieces problem entirely.
+- Only `\n` is a line break. A `\r` before `\n` is line content; a
+  future `line(n)` getter strips a trailing `\r`. This avoids the
+  `\r\n`-split-across-pieces problem entirely.
 - Each buffer keeps `newlines: Vec<usize>`, the offsets of its `\n`s
   (not VS Code's `line_starts`: same information shifted by one, but
   "newlines in a range" needs no ±1). `Buffer::append` extends it, and
@@ -100,41 +125,41 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
 
 ### Buffers
 
-- Append-only, never mutated: original buffer(s) + add buffer(s).
-- Pieces reference `BufferId(u32)` into a `Vec<Buffer>`, not a
-  hardcoded original/add pair. Enables chunked loading, chunked add
-  buffers, and later per-cursor append targets.
-- Start with one active add buffer.
-- Optimization: inserting at the end of a piece that ends at the end of
-  the add buffer extends that piece instead of creating a new one.
+- Append-only, never mutated: `Buffer::append` is the only way to
+  change one. (A `String` may reallocate while growing; fine, pieces
+  store offsets, not pointers.)
+- Pieces reference a `BufferId` into a `Vec<Buffer>`: buffer 0 is the
+  original, then one add buffer per lane (below). `BufferId::new` /
+  `index` keep the `u32` private and fail loudly past `u32::MAX`.
+- Deleted text stays in its buffer; only pieces stop pointing at it.
+- Typing optimization: inserting at the end of a piece that ends at the
+  tail of the insert's buffer extends that piece instead of adding one.
 
-### Multi-cursor fragmentation (open question)
+### Multi-cursor fragmentation (solved: lanes)
 
-Interleaved appends from N cursors defeat the "extend last piece"
-optimization: every keystroke creates N pieces. The table must be
-updated on every keystroke (the user sees each char), so composing
-changes in history doesn't prevent it. Candidates:
+With one shared add buffer, N cursors' text interleaves (`a₁ a₂ a₃ b₁
+b₂ b₃ …`), no piece can be extended, and every keystroke adds N pieces:
+N·(K+1)+1 after K keystrokes (measured: 100 cursors × 100 keys ≈ 10k
+pieces). Composing changes in history doesn't help, because the table
+is updated on every keystroke.
 
-1. **Do nothing.** With the tree, 100k pieces is ~17 levels; may be
-   fine. Measure first.
-2. **Lanes** (preferred so far): the k-th insert of a `Changes` goes to
-   add buffer k. Multi-cursor typing produces the same number of
-   inserts in the same order every keystroke, so each cursor's text
-   stays contiguous in its own buffer, without `text` knowing about
-   cursors. Adding/removing cursors costs a few extra pieces once.
-   Buffers = max simultaneous inserts.
-3. **Compaction from the composed group**: when a history group
-   closes, its composed `Changes` holds each cursor's typed text as one
-   `Insert`; `text::compact(&Changes)` re-appends it contiguously and
-   replaces the fragmented pieces. One add buffer; copies typed text
-   once per group; `document` must trigger it.
+**Lanes** (implemented): `PieceTable::apply` sends the k-th insert of a
+`Changes` to add buffer k, created on demand; plain `insert` uses lane
+0. Multi-cursor typing produces the same number of inserts in the same
+order every keystroke, so each cursor's text stays contiguous in its
+own buffer, without `text` knowing about cursors. Result: 2N+1 pieces
+for any K. Adding/removing cursors shifts lanes and costs one
+keystroke's worth of extra pieces. Buffers = 1 + max simultaneous
+inserts. Tested in `table/tests.rs` (`type_with_cursors`); the
+`#[ignore]`d `fragmentation_table` prints the numbers.
 
-Steps: `apply(&Changes)` with one add buffer → a test counting pieces
-for N cursors × K keystrokes → decide with the benchmark.
+Alternative kept in mind: **compaction from the composed group** (when
+a history group closes, re-append each cursor's typed text, which the
+composed `Changes` already holds, and replace the fragmented pieces).
 
-Unrelated to cursors, `Vec<Buffer>` is also for capping buffer size
-(a huge `String` reallocating copies everything; VS Code caps add
-buffers) and for chunked loading of big files.
+Later uses of `Vec<Buffer>`: capping buffer size (a huge `String`
+reallocating copies everything; VS Code caps add buffers) and chunked
+loading of big files.
 
 ### Errors: panic vs. Result
 
@@ -147,7 +172,7 @@ buffers) and for chunked loading of big files.
   can return (`EditError` for building, `ApplyError` for applying).
 - `Option` where there is exactly one way to fail (`map_pos`).
 
-### Changes (done: `src/change.rs`)
+### Changes (done: `src/change/`)
 
 - **Input format: edit list.** `Edit { range, text }`, offsets in the
   OLD document. Insert = empty range, delete = empty text.
@@ -174,8 +199,8 @@ buffers) and for chunked loading of big files.
 - Operations:
   - `apply(&str) -> Result<String, ApplyError>`: reference
     implementation and test oracle. `ApplyError`: `LengthMismatch`,
-    `NotCharBoundary`. The piece tree gets its own in-place
-    `PieceTree::apply(&mut self, &Changes)`.
+    `NotCharBoundary`. The text structures have their own in-place
+    `apply(&mut self, &Changes)`.
   - `invert(&old_doc) -> Result<Changes, ApplyError>`: needs the old
     document to re-insert deleted text.
   - `map_pos(pos, Assoc) -> Option<usize>`. `Assoc::{Before, After}`
@@ -187,6 +212,26 @@ buffers) and for chunked loading of big files.
     consumes a's output. Undo of "a then b" is `inv_b.compose(&inv_a)`.
 - `pub type Text = String;` — swap for `compact_str::CompactString`
   (small-string optimization) later if benchmarks justify it.
+
+### Piece table (done: `src/text/table/`)
+
+`Vec<Piece>` with `Piece { buffer, start, len }`; O(pieces) lookups
+(`locate`), which the tree will make O(log n). Invariants (checked by
+`check_invariants` in tests): no empty pieces, pieces inside their
+buffer and on char boundaries, cached `len` correct, `newlines` in sync.
+
+- Edit: `insert(offset, &str)`, `delete(range)`,
+  `apply(&Changes)` (validates everything first, then edits, so an
+  error leaves the table untouched; sends inserts to lanes).
+- Read: `len`, `chunks()`, `chunks_in(range)` (borrowed `&str`, no
+  empty chunks), `slice(range)`, `Display` / `to_string`.
+- Lines: `line_count`, `offset_to_point`, `point_to_offset`.
+- Positions: `is_char_boundary`, `next_char_boundary`,
+  `prev_char_boundary` (defined for any offset, never fail), `clip`,
+  `clip_point`.
+- Internals: a boundary offset belongs to the piece that *starts*
+  there (`locate` → `inner == 0` means "at a boundary"); `Span` +
+  `touched()` locate a range's pieces for `delete` and `chunks_in`.
 
 ### Open questions
 
@@ -227,9 +272,10 @@ buffers) and for chunked loading of big files.
    `String` reference model.
 2. ✅ **change** — `Changes` (ops storage, built from edit list),
    `apply`, `map_pos`, `invert`, `compose`; tested against `String`s.
-3. **text, part 1: piece table** ← next — `Vec<Piece>`, insert / delete /
-   slice / len / line counts, `BufferId`. Lock in correctness.
-4. **text, part 2: piece tree** — balanced tree (red-black) with
+3. ✅ **text, part 1: piece table** — `Vec<Piece>`, insert / delete /
+   slice / len / line counts, `BufferId`, offset ↔ point, char-boundary
+   navigation, clip, `apply(&Changes)`, multi-cursor lanes.
+4. **text, part 2: piece tree** ← next — balanced tree (red-black) with
    `Metrics` aggregates, same API, tested against the model and the
    piece table. Line API: `line_count`, `offset_to_point`,
    `point_to_offset`, `line(n)`, chunk iterator.
@@ -239,7 +285,8 @@ buffers) and for chunked loading of big files.
    `insert_at_cursors`, `delete_backward`, `undo`, `redo`.
 8. **Conversions** — char and UTF-16 columns.
 9. **Benchmarks** (`criterion`) — large file load, random edits,
-   100 cursors typing; decide fragmentation strategy and `Text` type.
+   100 cursors typing; check lanes, `memchr`, the `Text` type, the
+   double allocation of edit text in `from_edits`.
 10. **Later** — mmap loading of big files, persistent tree snapshots,
     undo tree, grapheme helpers.
 
@@ -249,7 +296,13 @@ buffers) and for chunked loading of big files.
   `String` for text, `Vec<usize>` for positions.
 - Generate *valid* input directly instead of filtering random input:
   random `Index` seeds become positions once the document is known
-  (`raw_edits` + `make_edits` in `change.rs`).
+  (`raw_edits` + `make_edits` in `src/testing.rs`).
+- One property per feature. Build shared random state with a strategy
+  (`edited_table()`: a table cut up by random inserts/deletes plus its
+  `String` model) instead of one big property checking everything: a
+  failure then names the feature, and shrinking has less to do.
+- Assert piece *layout* (`chunks()`), not only text, where structure
+  matters (typing optimization, lanes).
 - Prefer properties that tie operations together (`invert` undoes
   `apply`, `compose` equals applying in sequence, `map_pos` keeps the
   char under the cursor) over re-implementing each operation.

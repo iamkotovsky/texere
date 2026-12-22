@@ -603,7 +603,7 @@ fn fragmentation_table() {
 
 mod props {
     use super::*;
-    use crate::test_util::{char_boundaries, make_edits, raw_edits, text};
+    use crate::testing::{char_boundaries, make_edits, raw_edits, text};
     use proptest::prelude::*;
     use proptest::sample::Index;
 

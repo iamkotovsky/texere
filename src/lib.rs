@@ -16,4 +16,4 @@ pub mod selection;
 pub mod text;
 
 #[cfg(test)]
-mod test_util;
+mod testing;
