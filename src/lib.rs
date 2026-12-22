@@ -14,3 +14,6 @@ pub mod document;
 pub mod history;
 pub mod selection;
 pub mod text;
+
+#[cfg(test)]
+mod test_util;

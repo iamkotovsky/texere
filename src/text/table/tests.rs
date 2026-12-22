@@ -603,33 +603,9 @@ fn fragmentation_table() {
 
 mod props {
     use super::*;
+    use crate::test_util::{char_boundaries, make_edits, raw_edits, text};
     use proptest::prelude::*;
     use proptest::sample::Index;
-
-    fn char_boundaries(s: &str) -> Vec<usize> {
-        s.char_indices().map(|(i, _)| i).chain([s.len()]).collect()
-    }
-
-    /// Valid sorted edits for `doc` from random seeds: sorted pairs of
-    /// random char boundaries are non-overlapping ranges. (Same idea
-    /// as `make_edits` in the `change` tests.)
-    fn make_edits(doc: &str, raw: Vec<(Index, Index, String)>) -> Vec<Edit> {
-        let boundaries = char_boundaries(doc);
-        let mut points: Vec<usize> = raw
-            .iter()
-            .flat_map(|(a, b, _)| [*a.get(&boundaries), *b.get(&boundaries)])
-            .collect();
-        points.sort();
-        points
-            .chunks(2)
-            .zip(raw)
-            .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
-            .collect()
-    }
-
-    fn text(max: usize) -> impl Strategy<Value = String> {
-        prop::collection::vec(any::<char>(), 0..=max).prop_map(String::from_iter)
-    }
 
     proptest! {
         #[test]
@@ -637,10 +613,7 @@ mod props {
             initial in text(20),
             // Inserts first, so the table is cut into many pieces.
             pre_inserts in prop::collection::vec((any::<Index>(), text(3)), 0..8),
-            raw_changes in prop::collection::vec(
-                prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6),
-                1..4,
-            ),
+            raw_changes in prop::collection::vec(raw_edits(), 1..4),
         ) {
             let mut table = PieceTable::from_str(&initial);
             for (index, text) in pre_inserts {

@@ -811,21 +811,11 @@ mod tests {
 
     mod props {
         use super::*;
+        use crate::test_util::{char_boundaries, make_edits, raw_edits, text};
         use proptest::prelude::*;
-        use proptest::sample::Index;
         use proptest::test_runner::TestCaseError;
 
-        /// Random text of up to `max` chars: any Unicode, including
-        /// `\n`, `\r` and multibyte chars.
-        fn text(max: usize) -> impl Strategy<Value = String> {
-            prop::collection::vec(any::<char>(), 0..=max).prop_map(String::from_iter)
-        }
-
         /// A random document and a *valid* edit list for it.
-        ///
-        /// Trick: pick 2 random char boundaries per edit, sort all of
-        /// them, and pair them up. Sorted pairs are automatically
-        /// ordered, non-overlapping ranges (possibly empty or touching).
         fn doc_and_edits() -> impl Strategy<Value = (String, Vec<Edit>)> {
             (text(40), raw_edits()).prop_map(|(doc, raw)| {
                 let edits = make_edits(&doc, raw);
@@ -842,33 +832,6 @@ mod tests {
                 let b = Changes::from_edits(&doc1, make_edits(&doc1, raw_b)).unwrap();
                 (doc, a, b)
             })
-        }
-
-        /// Random edit "seeds": two positions and a replacement text each.
-        /// They only become real edits once a document is known.
-        fn raw_edits() -> impl Strategy<Value = Vec<(Index, Index, String)>> {
-            prop::collection::vec((any::<Index>(), any::<Index>(), text(5)), 0..6)
-        }
-
-        fn make_edits(doc: &str, raw: Vec<(Index, Index, String)>) -> Vec<Edit> {
-            let boundaries: Vec<usize> = char_boundaries(doc).collect();
-
-            let mut points: Vec<usize> = raw
-                .iter()
-                .flat_map(|(a, b, _)| [*a.get(&boundaries), *b.get(&boundaries)])
-                .collect();
-            points.sort();
-
-            points
-                .chunks(2)
-                .zip(raw)
-                .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
-                .collect()
-        }
-
-        /// All char boundaries of `doc`, including `doc.len()`.
-        fn char_boundaries(doc: &str) -> impl Iterator<Item = usize> + '_ {
-            doc.char_indices().map(|(i, _)| i).chain([doc.len()])
         }
 
         /// The model: apply edits straight to a `String`, last edit
@@ -939,6 +902,7 @@ mod tests {
 
                 for assoc in [Before, After] {
                     let mapped: Vec<usize> = char_boundaries(&doc)
+                        .into_iter()
                         .map(|p| cs.map_pos(p, assoc).unwrap())
                         .collect();
                     for &m in &mapped {
