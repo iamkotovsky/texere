@@ -18,6 +18,13 @@ struct Piece {
     len: usize,
 }
 
+impl Piece {
+    /// Offset in the buffer just past the piece.
+    fn end(&self) -> usize {
+        self.start + self.len
+    }
+}
+
 /// A range located in the piece list: the start is `start_inner` bytes
 /// into piece `first`, the end is `end_inner` bytes into piece `last`
 /// (as returned by `PieceTable::locate`).
@@ -78,7 +85,7 @@ impl PieceTable {
             Vec::new() // no empty pieces
         } else {
             vec![Piece {
-                buffer: BufferId(0),
+                buffer: BufferId::new(0),
                 start: 0,
                 len: text.len(),
             }]
@@ -88,7 +95,7 @@ impl PieceTable {
             buffers: vec![original, add],
             pieces,
             len: text.len(),
-            lanes: vec![BufferId(1)],
+            lanes: vec![BufferId::new(1)],
         }
     }
 
@@ -320,8 +327,8 @@ impl PieceTable {
 
     /// Buffer offsets of the `\n`s in the first `upto` bytes of `piece`.
     fn piece_newlines(&self, piece: &Piece, upto: usize) -> &[usize] {
-        let buffer = &self.buffers[piece.buffer.0 as usize];
-        buffer.newlines_in(piece.start..piece.start + upto)
+        self.buffer(piece.buffer)
+            .newlines_in(piece.start..piece.start + upto)
     }
 
     /// The document's text as `&str` chunks, one per piece, in order.
@@ -360,7 +367,7 @@ impl PieceTable {
         }
 
         let buffer = self.lane_buffer(lane);
-        let start = self.buffers[buffer.0 as usize].append(text);
+        let start = self.buffers[buffer.index()].append(text);
         let new = Piece {
             buffer,
             start,
@@ -374,7 +381,7 @@ impl PieceTable {
             // typing), just make it longer instead of adding a piece.
             if index > 0 {
                 let prev = &mut self.pieces[index - 1];
-                if prev.buffer == buffer && prev.start + prev.len == start {
+                if prev.buffer == buffer && prev.end() == start {
                     prev.len += text.len();
                     return Ok(());
                 }
@@ -399,7 +406,7 @@ impl PieceTable {
     /// The add buffer of `lane`, creating lanes up to it if needed.
     fn lane_buffer(&mut self, lane: usize) -> BufferId {
         while self.lanes.len() <= lane {
-            let id = BufferId(self.buffers.len() as u32);
+            let id = BufferId::new(self.buffers.len());
             self.buffers.push(Buffer::new(""));
             self.lanes.push(id);
         }
@@ -602,17 +609,20 @@ impl PieceTable {
             // Piece boundaries are always char boundaries (invariant),
             // so only offsets inside a piece need checking.
             let piece = &self.pieces[index];
-            let buffer = &self.buffers[piece.buffer.0 as usize].text;
-            if !buffer.is_char_boundary(piece.start + inner) {
+            let text = &self.buffer(piece.buffer).text;
+            if !text.is_char_boundary(piece.start + inner) {
                 return Err(PositionError::NotCharBoundary(offset));
             }
         }
         Ok((index, inner))
     }
 
+    fn buffer(&self, id: BufferId) -> &Buffer {
+        &self.buffers[id.index()]
+    }
+
     fn piece_text(&self, piece: &Piece) -> &str {
-        let buffer = &self.buffers[piece.buffer.0 as usize];
-        &buffer.text[piece.start..piece.start + piece.len]
+        &self.buffer(piece.buffer).text[piece.start..piece.end()]
     }
 
     /// Panics if an invariant is broken. For tests.
@@ -625,11 +635,10 @@ impl PieceTable {
         let mut total = 0;
         for piece in &self.pieces {
             assert!(piece.len > 0, "empty piece {piece:?}");
-            let buffer = &self.buffers[piece.buffer.0 as usize].text;
-            let end = piece.start + piece.len;
-            assert!(end <= buffer.len(), "piece {piece:?} past buffer end");
-            assert!(buffer.is_char_boundary(piece.start), "{piece:?} start");
-            assert!(buffer.is_char_boundary(end), "{piece:?} end");
+            let text = &self.buffer(piece.buffer).text;
+            assert!(piece.end() <= text.len(), "piece {piece:?} past buffer end");
+            assert!(text.is_char_boundary(piece.start), "{piece:?} start");
+            assert!(text.is_char_boundary(piece.end()), "{piece:?} end");
             total += piece.len;
         }
         assert_eq!(total, self.len, "len out of sync with pieces");

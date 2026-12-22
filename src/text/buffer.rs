@@ -7,7 +7,19 @@ use std::ops::Range;
 /// `u32` rather than `usize`: four billion buffers is plenty, and it
 /// keeps the door open to packing pieces smaller later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct BufferId(pub(super) u32);
+pub(super) struct BufferId(u32);
+
+impl BufferId {
+    /// The id of the buffer at `index` in a buffer list.
+    pub(super) fn new(index: usize) -> Self {
+        Self(u32::try_from(index).expect("more than u32::MAX buffers"))
+    }
+
+    /// The position of this buffer in its buffer list.
+    pub(super) fn index(self) -> usize {
+        self.0 as usize
+    }
+}
 
 /// Append-only text storage. Pieces refer to byte offsets in it, so
 /// existing bytes must never change: only appending is allowed. (The
