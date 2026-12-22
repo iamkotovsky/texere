@@ -21,10 +21,14 @@ use std::ops::Range;
 /// small-string type without touching the rest of the code.
 pub type Text = String;
 
+/// One step of a `Changes`, walking the old document from start to end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
+    /// Copy the next `n` bytes of the old document unchanged.
     Retain(usize),
+    /// Skip the next `n` bytes of the old document: they are removed.
     Delete(usize),
+    /// Write this text into the new document; consumes nothing of the old.
     Insert(Text),
 }
 
@@ -148,6 +152,7 @@ impl Changes {
         self.len_after
     }
 
+    /// The operations, in canonical form (see [`Changes`]).
     pub fn ops(&self) -> &[Operation] {
         &self.ops
     }
@@ -322,14 +327,14 @@ impl Changes {
     ///   `other.len_before()`.
     /// - [`ApplyError::NotCharBoundary`] if `other` splits text inserted by
     ///   `self` inside a UTF-8 character. The offset is in doc1.
-    pub fn compose(&self, other: &Changes) -> Result<Changes, ApplyError> {
+    pub fn compose(&self, other: &Self) -> Result<Self, ApplyError> {
         if self.len_after != other.len_before {
             return Err(ApplyError::LengthMismatch {
                 expected: other.len_before,
                 actual: self.len_after,
             });
         }
-        let mut out = Changes::new();
+        let mut out = Self::new();
         let mut a_ops = self.ops.iter().map(Part::from_op);
         let mut b_ops = other.ops.iter().map(Part::from_op);
         let mut a = a_ops.next();
@@ -429,8 +434,8 @@ impl<'a> Part<'a> {
 }
 
 /// Returns `pos` if it is a char boundary in `doc`, an error otherwise.
-/// `pos` never exceeds `doc.len()` here: the length check in `apply`
-/// guarantees the operations cover exactly the document.
+/// `pos` never exceeds `doc.len()` here: callers check the length first
+/// (`check_len`), so the operations cover exactly the document.
 fn char_boundary(doc: &str, pos: usize) -> Result<usize, ApplyError> {
     if doc.is_char_boundary(pos) {
         Ok(pos)
@@ -439,7 +444,9 @@ fn char_boundary(doc: &str, pos: usize) -> Result<usize, ApplyError> {
     }
 }
 
-/// Why `Changes::apply` refused to apply a change.
+/// A change doesn't fit what it is used with: the document it is applied
+/// to or inverted against, or the change it is composed with. Returned
+/// by `Changes::apply`, `invert`, `compose` and `PieceTable::apply`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyError {
     /// The document length differs from `Changes::len_before`.
