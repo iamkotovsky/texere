@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! buffers:  [0] "hello world"          (original, never changes)
-//!           [1] ","                    (add buffer, only appended to)
+//!           [1] ","                    (add buffer of lane 0, only appended to)
 //!
 //! pieces:   (buf 0, 0..5)              → "hello"
 //!           (buf 1, 0..1)              → ","
@@ -141,8 +141,12 @@ pub struct PieceTable {
     buffers: Vec<Buffer>,
     pieces: Vec<Piece>,
     len: usize,
-    /// The buffer that inserted text is appended to.
-    add: BufferId,
+    /// Add buffers, one per lane: lane k is the buffer for the k-th
+    /// insert of a `Changes`. With N cursors typing, every keystroke
+    /// has N inserts in the same order, so each cursor's text stays
+    /// contiguous in its own buffer. Created on demand; a plain
+    /// `insert` uses lane 0. Never empty.
+    lanes: Vec<BufferId>,
 }
 
 impl PieceTable {
@@ -169,7 +173,7 @@ impl PieceTable {
             buffers: vec![original, add],
             pieces,
             len: text.len(),
-            add: BufferId(1),
+            lanes: vec![BufferId(1)],
         }
     }
 
@@ -412,7 +416,7 @@ impl PieceTable {
 
     /// Insert `text` at byte `offset`.
     ///
-    /// The text is appended to the add buffer and a piece pointing to it
+    /// The text is appended to an add buffer and a piece pointing to it
     /// is placed at `offset`, splitting the piece there if needed:
     ///
     /// ```text
@@ -425,14 +429,25 @@ impl PieceTable {
     ///
     /// See [`PositionError`]. On error nothing changes.
     pub fn insert(&mut self, offset: usize, text: &str) -> Result<(), PositionError> {
+        self.insert_in_lane(offset, text, 0)
+    }
+
+    /// `insert`, appending the text to the add buffer of `lane`.
+    fn insert_in_lane(
+        &mut self,
+        offset: usize,
+        text: &str,
+        lane: usize,
+    ) -> Result<(), PositionError> {
         let (index, inner) = self.check_position(offset)?;
         if text.is_empty() {
             return Ok(());
         }
 
-        let start = self.buffers[self.add.0 as usize].append(text);
+        let buffer = self.lane_buffer(lane);
+        let start = self.buffers[buffer.0 as usize].append(text);
         let new = Piece {
-            buffer: self.add,
+            buffer,
             start,
             len: text.len(),
         };
@@ -440,11 +455,11 @@ impl PieceTable {
 
         if inner == 0 {
             // At a piece boundary. If the piece before ends exactly where
-            // the new text landed in the add buffer (typical when typing),
-            // just make it longer instead of adding a piece.
+            // the new text landed in this lane's buffer (typical when
+            // typing), just make it longer instead of adding a piece.
             if index > 0 {
                 let prev = &mut self.pieces[index - 1];
-                if prev.buffer == self.add && prev.start + prev.len == start {
+                if prev.buffer == buffer && prev.start + prev.len == start {
                     prev.len += text.len();
                     return Ok(());
                 }
@@ -464,6 +479,16 @@ impl PieceTable {
             self.pieces.insert(index + 2, right);
         }
         Ok(())
+    }
+
+    /// The add buffer of `lane`, creating lanes up to it if needed.
+    fn lane_buffer(&mut self, lane: usize) -> BufferId {
+        while self.lanes.len() <= lane {
+            let id = BufferId(self.buffers.len() as u32);
+            self.buffers.push(Buffer::new(""));
+            self.lanes.push(id);
+        }
+        self.lanes[lane]
     }
 
     /// Delete the bytes in `range`.
@@ -582,10 +607,17 @@ impl PieceTable {
     /// The same as [`Changes::apply`]: the change must be made for this
     /// document. Everything is checked before anything is modified, so
     /// on error nothing changes.
+    ///
+    /// # Lanes
+    ///
+    /// The k-th insert goes to the add buffer of lane k. With N cursors
+    /// typing, each cursor then appends to its own buffer and its piece
+    /// keeps growing, instead of N new pieces per keystroke.
     pub fn apply(&mut self, changes: &Changes) -> Result<(), ApplyError> {
         self.check_changes(changes)?;
 
         let mut pos = 0;
+        let mut lane = 0;
         for op in changes.ops() {
             match op {
                 Operation::Retain(n) => pos += n,
@@ -593,8 +625,10 @@ impl PieceTable {
                     self.delete(pos..pos + n).expect("checked by check_changes");
                 }
                 Operation::Insert(text) => {
-                    self.insert(pos, text).expect("checked by check_changes");
+                    self.insert_in_lane(pos, text, lane)
+                        .expect("checked by check_changes");
                     pos += text.len();
+                    lane += 1;
                 }
             }
         }
@@ -1264,20 +1298,24 @@ mod tests {
         let mut positions: Vec<usize> = (0..cursors).map(|i| i * 5 + 4).collect();
 
         for _ in 0..keystrokes {
-            let doc = table.to_string();
-            let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
-            let changes = Changes::from_edits(&doc, edits).unwrap();
-            table.apply(&changes).unwrap();
-            positions = positions
-                .iter()
-                .map(|&p| changes.map_pos(p, Assoc::After).unwrap())
-                .collect();
+            keystroke(&mut table, &mut positions);
         }
 
         let typed = "a".repeat(keystrokes);
         assert_eq!(table.to_string(), format!("line{typed}\n").repeat(cursors));
         table.check_invariants();
         table
+    }
+
+    /// One keystroke: type "a" at every cursor, then move the cursors.
+    fn keystroke(table: &mut PieceTable, positions: &mut [usize]) {
+        let doc = table.to_string();
+        let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
+        let changes = Changes::from_edits(&doc, edits).unwrap();
+        table.apply(&changes).unwrap();
+        for p in positions.iter_mut() {
+            *p = changes.map_pos(*p, Assoc::After).unwrap();
+        }
     }
 
     #[test]
@@ -1289,19 +1327,42 @@ mod tests {
     }
 
     #[test]
-    fn multi_cursor_typing_fragments() {
-        // Current behaviour, with one add buffer. The first keystroke
-        // splits the original piece around every cursor: 2N + 1 pieces.
-        // After that, every keystroke adds N pieces, because each
-        // cursor's "a" lands in the add buffer behind the other
-        // cursors' text, so no piece can be extended:
+    fn multi_cursor_typing_stays_compact() {
+        // The first keystroke splits the original piece around every
+        // cursor: 2N + 1 pieces. With lanes, every later keystroke
+        // extends each cursor's piece in its own buffer:
         //
-        //   add buffer: a₁ a₂ a₃ | b₁ b₂ b₃ | …
+        //   lane 0: a₁ b₁ c₁ …    lane 1: a₂ b₂ c₂ …    lane 2: a₃ b₃ c₃ …
         //
-        // Total: 2N + 1 + (K - 1)·N = N·(K + 1) + 1.
-        // With lanes (see PLAN.md) this would stay at 2N + 1.
-        let (n, k) = (3, 4);
-        assert_eq!(type_with_cursors(n, k).pieces.len(), n * (k + 1) + 1);
+        // (With one shared add buffer it was N·(K + 1) + 1.)
+        let n = 3;
+        for k in [1, 4, 50] {
+            let table = type_with_cursors(n, k);
+            assert_eq!(table.pieces.len(), 2 * n + 1, "{k} keystrokes");
+            assert_eq!(table.buffers.len(), 1 + n); // original + one per lane
+        }
+    }
+
+    #[test]
+    fn removing_a_cursor_costs_one_keystroke_of_pieces() {
+        let mut table = PieceTable::from_str(&"line\n".repeat(3));
+        let mut positions = vec![4, 9, 14];
+        keystroke(&mut table, &mut positions);
+        keystroke(&mut table, &mut positions);
+        assert_eq!(table.pieces.len(), 7);
+
+        // Drop the first cursor: the others shift down one lane, into
+        // buffers whose tails belong to someone else, so each of them
+        // gets a new piece once...
+        positions.remove(0);
+        keystroke(&mut table, &mut positions);
+        assert_eq!(table.pieces.len(), 9);
+
+        // ...and from then on they extend those new pieces again.
+        keystroke(&mut table, &mut positions);
+        keystroke(&mut table, &mut positions);
+        assert_eq!(table.pieces.len(), 9);
+        assert_eq!(table.to_string(), "lineaa\nlineaaaaa\nlineaaaaa\n");
     }
 
     /// Prints piece counts for bigger numbers. Not a check, a measurement:
