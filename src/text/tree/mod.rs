@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
+use super::position::{Bias, PositionError};
 use metrics::Metrics;
 
 /// The most entries a node holds: pieces in a leaf, children in an
@@ -58,6 +59,69 @@ enum Node {
     Internal(Vec<Child>),
 }
 
+impl Node {
+    /// Put the piece `new` at `offset` (relative to this node), and add
+    /// `added` (the new text's metrics) to every child on the way down.
+    ///
+    /// Boundaries go left (`Bias::Left`): at the end of a piece, the walk
+    /// goes into that piece, not into the one after it, possibly in
+    /// another leaf. So the piece before the insert point is always at
+    /// hand, and typing can extend it instead of adding a piece. The
+    /// only offset that lands at the *start* of a piece is 0.
+    ///
+    /// ```text
+    /// at the end of a piece:   [ab] + "c", extends if "c" follows "ab" in its buffer:
+    ///                          [abc]      otherwise:  [ab] [c]
+    /// inside a piece:          [abcd], insert "x" at 2:  [ab] [x] [cd]
+    /// at offset 0:             [ab], insert "x":         [x] [ab]
+    /// ```
+    ///
+    /// `Arc::make_mut` gives a mutable child, copying it first only if
+    /// another tree still shares it.
+    fn insert(&mut self, offset: usize, new: Piece, added: Metrics) {
+        match self {
+            Node::Internal(children) => {
+                let (index, inner) =
+                    find_entry(children, offset, |c| c.metrics.bytes, Bias::Left);
+                let child = &mut children[index];
+                child.metrics += added;
+                Arc::make_mut(&mut child.node).insert(inner, new, added);
+            }
+            Node::Leaf(pieces) if pieces.is_empty() => {
+                pieces.push(new); // only the root of an empty document
+            }
+            Node::Leaf(pieces) => {
+                let (index, inner) = find_entry(pieces, offset, |p| p.len, Bias::Left);
+                let piece = pieces[index];
+                if inner == piece.len {
+                    // At the end of `piece`: extend it if the new text
+                    // was appended right after it in the same buffer.
+                    if piece.buffer == new.buffer && piece.end() == new.start {
+                        pieces[index].len += new.len;
+                    } else {
+                        pieces.insert(index + 1, new);
+                    }
+                } else if inner == 0 {
+                    pieces.insert(index, new); // offset 0
+                } else {
+                    // Inside `piece`: split it into left + new + right.
+                    let left = Piece { len: inner, ..piece };
+                    let right = Piece {
+                        start: piece.start + inner,
+                        len: piece.len - inner,
+                        ..piece
+                    };
+                    pieces[index] = left;
+                    pieces.insert(index + 1, new);
+                    pieces.insert(index + 2, right);
+                }
+                // TODO(next step): split the leaf if it now has more
+                // than MAX_ENTRIES pieces.
+            }
+        }
+    }
+}
+
 /// An internal node's link to one child, with the child's metrics.
 ///
 /// `Arc` so that nodes can be shared between versions of the tree:
@@ -81,6 +145,10 @@ pub struct PieceTree {
     /// The root's metrics: the whole document's. The root has no parent
     /// `Child` to keep them in, so the tree keeps them.
     metrics: Metrics,
+    /// Add buffers, one per lane, as in the table: lane k is the buffer
+    /// for the k-th insert of a `Changes`, so each cursor's typing stays
+    /// contiguous. Created on demand; a plain `insert` uses lane 0.
+    lanes: Vec<BufferId>,
 }
 
 impl PieceTree {
@@ -98,6 +166,7 @@ impl PieceTree {
             buffers: vec![Buffer::new(text)],
             root: Arc::new(Node::Leaf(Vec::new())),
             metrics: Metrics::default(),
+            lanes: Vec::new(),
         };
         if !text.is_empty() {
             // no empty pieces
@@ -158,16 +227,81 @@ impl PieceTree {
         loop {
             match node {
                 Node::Internal(children) => {
-                    let (index, inner) = find_entry(children, offset, |c| c.metrics.bytes);
+                    let (index, inner) =
+                        find_entry(children, offset, |c| c.metrics.bytes, Bias::Right);
                     node = &children[index].node;
                     offset = inner;
                 }
                 Node::Leaf(pieces) => {
-                    let (index, inner) = find_entry(pieces, offset, |p| p.len);
+                    let (index, inner) = find_entry(pieces, offset, |p| p.len, Bias::Right);
                     return Some((pieces[index], inner));
                 }
             }
         }
+    }
+
+    /// Insert `text` at byte `offset`.
+    ///
+    /// The text is appended to the add buffer of lane 0, and a piece for
+    /// it goes into the leaf at `offset` (see `Node::insert`). Every node
+    /// on the way down grows by exactly the new text's metrics, so the
+    /// summaries are updated on the way without recounting anything.
+    ///
+    /// Not finished: a leaf may end up with more than `MAX_ENTRIES`
+    /// pieces. Splitting it comes next.
+    ///
+    /// # Errors
+    ///
+    /// `OutOfBounds` or `NotCharBoundary` for an invalid offset; the
+    /// tree is unchanged then.
+    pub fn insert(&mut self, offset: usize, text: &str) -> Result<(), PositionError> {
+        self.check_position(offset)?;
+        if text.is_empty() {
+            return Ok(());
+        }
+        let buffer = self.lane_buffer(0);
+        let start = self.buffers[buffer.index()].append(text);
+        let new = Piece {
+            buffer,
+            start,
+            len: text.len(),
+        };
+        let added = self.piece_metrics(&new);
+        self.metrics += added;
+        Arc::make_mut(&mut self.root).insert(offset, new, added);
+        Ok(())
+    }
+
+    /// The add buffer of `lane`, creating lanes up to it if needed.
+    fn lane_buffer(&mut self, lane: usize) -> BufferId {
+        while self.lanes.len() <= lane {
+            let id = BufferId::new(self.buffers.len());
+            self.buffers.push(Buffer::new(""));
+            self.lanes.push(id);
+        }
+        self.lanes[lane]
+    }
+
+    /// Check that `offset` is in bounds and on a char boundary.
+    ///
+    /// Piece boundaries are always char boundaries (invariant), so only
+    /// an offset inside a piece needs looking at its text.
+    fn check_position(&self, offset: usize) -> Result<(), PositionError> {
+        if offset > self.len() {
+            return Err(PositionError::OutOfBounds {
+                offset,
+                len: self.len(),
+            });
+        }
+        if let Some((piece, inner)) = self.locate(offset)
+            && inner != 0
+            && !self.buffers[piece.buffer.index()]
+                .text
+                .is_char_boundary(piece.start + inner)
+        {
+            return Err(PositionError::NotCharBoundary(offset));
+        }
+        Ok(())
     }
 
     /// The text a piece points to.
@@ -190,20 +324,30 @@ impl PieceTree {
 /// says how much of the offset each entry covers. Returns the entry's
 /// index and the offset inside it.
 ///
-/// An offset on a boundary belongs to the entry that starts there
-/// (`offset < size`, not `<=`). The same scan works for children
-/// (`size` = their bytes, or later their line breaks) and pieces.
+/// `bias` says where an offset on a boundary between two entries goes:
+/// - `Right`: to the entry that starts there (`offset < size`). For
+///   reading: the piece at the offset. Requires `offset` < total size.
+/// - `Left`: to the entry that ends there (`offset <= size`), so the
+///   inner offset equals that entry's size. For inserting: the piece
+///   before the offset, which typing can extend. Requires `offset` <=
+///   total size and at least one entry.
 ///
-/// Requires `offset` < total size: the caller checks the bounds, and an
+/// The same scan works for children (`size` = their bytes, or later
+/// their line breaks) and pieces. The caller checks the bounds; an
 /// offset past the end is a bug.
 fn find_entry<T>(
     entries: &[T],
     mut offset: usize,
     size: impl Fn(&T) -> usize,
+    bias: Bias,
 ) -> (usize, usize) {
     for (index, entry) in entries.iter().enumerate() {
         let size = size(entry);
-        if offset < size {
+        let inside = match bias {
+            Bias::Left => offset <= size,
+            Bias::Right => offset < size,
+        };
+        if inside {
             return (index, offset);
         }
         offset -= size;

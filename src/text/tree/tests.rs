@@ -159,3 +159,98 @@ fn locate_in_a_deep_tree() {
         assert_eq!((piece.start, piece.len, inner), (offset, 1, 0));
     }
 }
+
+/// Panics unless every stored metrics equals the metrics recomputed
+/// from the pieces below it. Returns the node's metrics.
+fn check_metrics(tree: &PieceTree, node: &Node) -> Metrics {
+    match node {
+        Node::Leaf(pieces) => pieces.iter().map(|p| tree.piece_metrics(p)).sum(),
+        Node::Internal(children) => children
+            .iter()
+            .map(|child| {
+                let actual = check_metrics(tree, &child.node);
+                assert_eq!(child.metrics, actual, "stale child metrics");
+                actual
+            })
+            .sum(),
+    }
+}
+
+/// `check_metrics` from the root, including the tree's own metrics.
+fn check_tree_metrics(tree: &PieceTree) {
+    assert_eq!(tree.metrics, check_metrics(tree, &tree.root), "stale root metrics");
+}
+
+#[test]
+fn insert_into_an_empty_tree() {
+    let mut tree = PieceTree::new();
+    tree.insert(0, "hi\n").unwrap();
+    assert_eq!(tree.to_string(), "hi\n");
+    assert_eq!(tree.line_count(), 2);
+    check_tree_metrics(&tree);
+}
+
+#[test]
+fn insert_at_start_middle_and_end() {
+    let mut tree = PieceTree::from_str("hello world");
+    tree.insert(5, ",").unwrap();
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["hello", ",", " world"]);
+    tree.insert(0, "> ").unwrap();
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["> ", "hello", ",", " world"]);
+    tree.insert(tree.len(), "!").unwrap();
+    assert_eq!(tree.to_string(), "> hello, world!");
+    check_tree_metrics(&tree);
+}
+
+#[test]
+fn typing_extends_the_last_piece() {
+    let mut tree = PieceTree::from_str("ab");
+    for (i, c) in ["x", "y", "z"].into_iter().enumerate() {
+        tree.insert(1 + i, c).unwrap();
+    }
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["a", "xyz", "b"]);
+}
+
+#[test]
+fn insert_in_a_deep_tree_updates_every_level() {
+    let (mut text, mut tree) = one_piece_per_char(70);
+    // Offsets on leaf and node boundaries (4, 16, 64 with MAX_ENTRIES 4)
+    // and inside them; plus newlines, to check the line-break sums.
+    for offset in [0, 4, 16, 17, 64, 33, 70] {
+        tree.insert(offset, "<\n>").unwrap();
+        text.insert_str(offset, "<\n>");
+        assert_eq!(tree.to_string(), text);
+        check_tree_metrics(&tree);
+    }
+    assert_eq!(tree.line_count(), 8);
+}
+
+#[test]
+fn insert_at_a_boundary_extends_the_piece_before_it() {
+    // Typing at the end of a leaf, right before the next leaf: Bias::Left
+    // walks into the leaf that ends there, so the typed piece is found.
+    let (_, mut tree) = one_piece_per_char(20);
+    tree.insert(4, "x").unwrap();
+    tree.insert(5, "y").unwrap();
+    let chunks: Vec<&str> = tree.chunks().collect();
+    assert_eq!(&chunks[3..6], ["d", "xy", "e"]);
+}
+
+#[test]
+fn insert_rejects_bad_offsets() {
+    let mut tree = PieceTree::from_str("héllo");
+    assert_eq!(tree.insert(2, "x"), Err(PositionError::NotCharBoundary(2)));
+    assert_eq!(
+        tree.insert(7, "x"),
+        Err(PositionError::OutOfBounds { offset: 7, len: 6 })
+    );
+    assert_eq!(tree.to_string(), "héllo");
+}
+
+#[test]
+fn inserting_nothing_changes_nothing() {
+    let mut tree = PieceTree::from_str("abc");
+    tree.insert(1, "").unwrap();
+    assert_eq!(tree.chunks().count(), 1);
+    assert_eq!(tree.lanes.len(), 0, "no add buffer created");
+}
