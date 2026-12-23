@@ -14,6 +14,7 @@
 //! ```
 
 mod buffer;
+mod piece;
 mod position;
 mod table;
 mod tree;

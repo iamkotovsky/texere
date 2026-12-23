@@ -4,26 +4,9 @@ use std::fmt;
 use std::ops::Range;
 
 use super::buffer::{Buffer, BufferId};
+use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
 use crate::change::{ApplyError, Changes, Operation};
-
-/// A run of text: `len` bytes of buffer `buffer`, starting at `start`.
-///
-/// `start` and `len` instead of a `Range<usize>`, because `Range` is
-/// not `Copy`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Piece {
-    buffer: BufferId,
-    start: usize,
-    len: usize,
-}
-
-impl Piece {
-    /// Offset in the buffer just past the piece.
-    fn end(&self) -> usize {
-        self.start + self.len
-    }
-}
 
 /// A range located in the piece list: the start is `start_inner` bytes
 /// into piece `first`, the end is `end_inner` bytes into piece `last`
