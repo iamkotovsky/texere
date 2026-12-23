@@ -24,6 +24,7 @@ use std::sync::Arc;
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
+use crate::change::{ApplyError, Changes, Operation};
 use metrics::Metrics;
 
 /// The most entries a node holds: pieces in a leaf, children in an
@@ -701,10 +702,11 @@ impl PieceTree {
 
     /// Insert `text` at byte `offset`.
     ///
-    /// The text is appended to the add buffer of lane 0, and a piece for
-    /// it goes into the leaf at `offset` (see `Node::insert`). Every node
-    /// on the way down grows by exactly the new text's metrics, so the
-    /// summaries are updated on the way without recounting anything.
+    /// The text is appended to the add buffer of lane 0 (see `apply` for
+    /// lanes), and a piece for it goes into the leaf at `offset` (see
+    /// `Node::insert`). Every node on the way down grows by exactly the
+    /// new text's metrics, so the summaries are updated on the way
+    /// without recounting anything.
     ///
     /// A node that gets too many entries splits, and its parent takes the
     /// new sibling, which may make the parent split in turn, up to the
@@ -718,11 +720,21 @@ impl PieceTree {
     /// `OutOfBounds` or `NotCharBoundary` for an invalid offset; the
     /// tree is unchanged then.
     pub fn insert(&mut self, offset: usize, text: &str) -> Result<(), PositionError> {
+        self.insert_in_lane(offset, text, 0)
+    }
+
+    /// `insert`, appending the text to the add buffer of `lane`.
+    fn insert_in_lane(
+        &mut self,
+        offset: usize,
+        text: &str,
+        lane: usize,
+    ) -> Result<(), PositionError> {
         self.check_position(offset)?;
         if text.is_empty() {
             return Ok(());
         }
-        let buffer = self.lane_buffer(0);
+        let buffer = self.lane_buffer(lane);
         let start = self.buffers[buffer.index()].append(text);
         let new = Piece {
             buffer,
@@ -753,6 +765,77 @@ impl PieceTree {
             node: std::mem::replace(&mut self.root, Arc::new(Node::Leaf(Vec::new()))),
         };
         self.root = Arc::new(Node::Internal(vec![left, sibling]));
+    }
+
+    /// Apply `changes` to this document, in place.
+    ///
+    /// Walks the operations front to back with `pos`, a position in the
+    /// document *as edited so far*: everything before `pos` already
+    /// matches the new document, everything after it is still old.
+    ///
+    /// ```text
+    /// "hello world", Retain(5) Insert("!") Retain(6) Insert("!"):
+    ///   Retain(5)    pos 0 → 5
+    ///   Insert("!")  insert at 5, pos → 6     "hello! world"
+    ///   Retain(6)    pos → 12
+    ///   Insert("!")  insert at 12, pos → 13   "hello! world!"
+    /// ```
+    ///
+    /// Each operation is one `insert` or `delete`, O(log n), so a change
+    /// with k operations costs O(k · log n), not O(n) as rebuilding would.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Changes::apply`]: the change must be made for this
+    /// document. Everything is checked before anything is modified, so
+    /// on error nothing changes.
+    ///
+    /// # Lanes
+    ///
+    /// The k-th insert goes to the add buffer of lane k. With N cursors
+    /// typing, each cursor then appends to its own buffer and its piece
+    /// keeps growing, instead of N new pieces per keystroke.
+    pub fn apply(&mut self, changes: &Changes) -> Result<(), ApplyError> {
+        self.check_changes(changes)?;
+
+        let mut pos = 0;
+        let mut lane = 0;
+        for op in changes.ops() {
+            match op {
+                Operation::Retain(n) => pos += n,
+                Operation::Delete(n) => {
+                    self.delete(pos..pos + n).expect("checked by check_changes");
+                }
+                Operation::Insert(text) => {
+                    self.insert_in_lane(pos, text, lane)
+                        .expect("checked by check_changes");
+                    pos += text.len();
+                    lane += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check that `changes` fits this document: the right length, and
+    /// every Retain/Delete ends on a char boundary (in the old document).
+    fn check_changes(&self, changes: &Changes) -> Result<(), ApplyError> {
+        if changes.len_before() != self.len() {
+            return Err(ApplyError::LengthMismatch {
+                expected: changes.len_before(),
+                actual: self.len(),
+            });
+        }
+        let mut old = 0; // position in the old document
+        for op in changes.ops() {
+            if let Operation::Retain(n) | Operation::Delete(n) = op {
+                old += n;
+                if !self.is_char_boundary(old) {
+                    return Err(ApplyError::NotCharBoundary(old));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The add buffer of `lane`, creating lanes up to it if needed.

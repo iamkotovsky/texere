@@ -95,7 +95,9 @@ fn depth(node: &Node) -> usize {
 /// "abcdefg…" cut after every char: one piece per char, so 20 chars
 /// give 20 pieces, 5 leaves, 2 internal nodes and a root (depth 3).
 fn one_piece_per_char(len: usize) -> (String, PieceTree) {
-    let text: String = (0..len).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+    let text: String = (0..len)
+        .map(|i| char::from(b'a' + (i % 26) as u8))
+        .collect();
     let cuts: Vec<usize> = (1..len).collect();
     let tree = tree_with_cuts(&text, &cuts);
     (text, tree)
@@ -149,7 +151,10 @@ fn chunks_follow_the_pieces_in_order() {
     let tree = tree_with_cuts(text, &[2, 6, 11, 12, 14, 16, 19]);
     assert_eq!(depth(&tree.root), 2);
     let chunks: Vec<&str> = tree.chunks().collect();
-    assert_eq!(chunks, ["He", "llo ", "world", "\n", "fo", "o\n", "bar", "\nbaz"]);
+    assert_eq!(
+        chunks,
+        ["He", "llo ", "world", "\n", "fo", "o\n", "bar", "\nbaz"]
+    );
     assert_eq!(tree.to_string(), text);
 }
 
@@ -189,7 +194,10 @@ fn insert_at_start_middle_and_end() {
     tree.insert(5, ",").unwrap();
     assert_eq!(tree.chunks().collect::<Vec<_>>(), ["hello", ",", " world"]);
     tree.insert(0, "> ").unwrap();
-    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["> ", "hello", ",", " world"]);
+    assert_eq!(
+        tree.chunks().collect::<Vec<_>>(),
+        ["> ", "hello", ",", " world"]
+    );
     tree.insert(tree.len(), "!").unwrap();
     assert_eq!(tree.to_string(), "> hello, world!");
     tree.check_invariants();
@@ -279,7 +287,9 @@ fn a_leaf_under_a_root_splits_into_the_root() {
     tree.insert(3, "y").unwrap(); // root with two leaves
     tree.insert(9, "z").unwrap(); // splits [cdefgh] in the right leaf
     tree.insert(11, "w").unwrap(); // right leaf overflows
-    let Node::Internal(children) = &*tree.root else { panic!("expected a root") };
+    let Node::Internal(children) = &*tree.root else {
+        panic!("expected a root")
+    };
     assert_eq!(children.len(), 3);
     assert_eq!(tree.to_string(), "axbycdefgzhw");
     tree.check_invariants();
@@ -299,7 +309,10 @@ fn many_inserts_keep_text_metrics_and_shape_right() {
     assert_eq!(tree.to_string(), text);
     assert_eq!(tree.line_count(), 41);
     tree.check_invariants();
-    assert!(depth(&tree.root) >= 4, "deep enough to split internal nodes");
+    assert!(
+        depth(&tree.root) >= 4,
+        "deep enough to split internal nodes"
+    );
 }
 
 #[test]
@@ -310,7 +323,8 @@ fn internal_nodes_split_and_the_tree_keeps_growing() {
     let mut tree = PieceTree::from_str("end");
     let mut depths = Vec::new();
     for i in 0..100 {
-        tree.insert(0, if i % 2 == 0 { "a" } else { "b\n" }).unwrap();
+        tree.insert(0, if i % 2 == 0 { "a" } else { "b\n" })
+            .unwrap();
         tree.check_invariants();
         depths.push(depth(&tree.root));
     }
@@ -348,7 +362,9 @@ fn checker_catches_stale_metrics() {
     let children = vec![leaf_child(&tree, 0..3), leaf_child(&tree, 3..6)];
     tree.root = Arc::new(Node::Internal(children));
     tree.check_invariants(); // fine so far
-    let Node::Internal(children) = Arc::make_mut(&mut tree.root) else { unreachable!() };
+    let Node::Internal(children) = Arc::make_mut(&mut tree.root) else {
+        unreachable!()
+    };
     children[0].metrics.bytes += 1;
     children[1].metrics.bytes -= 1; // the total still matches
     tree.check_invariants();
@@ -378,7 +394,6 @@ fn checker_catches_uneven_leaves() {
     tree.root = Arc::new(Node::Internal(vec![leaf_child(&tree, 0..2), deep]));
     tree.check_invariants();
 }
-
 
 #[test]
 fn delete_inside_one_piece_cuts_it_in_two() {
@@ -440,9 +455,12 @@ fn an_underfull_leaf_borrows_from_its_neighbour() {
     let mut tree = tree_with_cuts(text, &[2, 6, 11, 12, 14, 16, 19]);
     // [He llo  world \n] [fo o\n bar \nbaz]
     tree.delete(0..11).unwrap(); // the left leaf keeps only [\n]
-    // 1 + 4 pieces don't fit in one leaf: split evenly, 3 + 2.
+                                 // 1 + 4 pieces don't fit in one leaf: split evenly, 3 + 2.
     assert_eq!(root_child_sizes(&tree), [3, 2]);
-    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["\n", "fo", "o\n", "bar", "\nbaz"]);
+    assert_eq!(
+        tree.chunks().collect::<Vec<_>>(),
+        ["\n", "fo", "o\n", "bar", "\nbaz"]
+    );
     tree.check_invariants();
 }
 
@@ -504,7 +522,10 @@ fn a_cut_inside_a_piece_can_split_the_root_leaf() {
     let mut tree = tree_with_cuts("abcdefgh", &[1, 2, 3]); // [a] [b] [c] [defgh]
     tree.delete(4..6).unwrap(); // [a] [b] [c] [d] [gh]: 5 pieces
     assert_eq!(depth(&tree.root), 2);
-    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["a", "b", "c", "d", "gh"]);
+    assert_eq!(
+        tree.chunks().collect::<Vec<_>>(),
+        ["a", "b", "c", "d", "gh"]
+    );
     tree.check_invariants(); // no node got too small, so this holds
 }
 
@@ -513,7 +534,9 @@ fn a_cut_inside_a_piece_can_split_a_leaf_into_its_parent() {
     let text = "Hello world\nfoo\nbar\nbaz";
     let mut tree = tree_with_cuts(text, &[2, 6, 11, 12, 14, 16, 19]); // [4] [4]
     tree.delete(21..22).unwrap(); // "\nbaz" → "\nb" "z": the right leaf has 5
-    let Node::Internal(children) = &*tree.root else { panic!("expected a root") };
+    let Node::Internal(children) = &*tree.root else {
+        panic!("expected a root")
+    };
     assert_eq!(children.len(), 3);
     assert_eq!(tree.to_string(), "Hello world\nfoo\nbar\nbz");
     tree.check_invariants();
@@ -590,17 +613,26 @@ fn point_to_offset_errors() {
     let tree = PieceTree::from_str("ab\né");
     assert_eq!(
         tree.point_to_offset(Point::new(2, 0)),
-        Err(PositionError::LineOutOfBounds { line: 2, line_count: 2 })
+        Err(PositionError::LineOutOfBounds {
+            line: 2,
+            line_count: 2
+        })
     );
     // One past the \n would be on the next line.
     assert_eq!(
         tree.point_to_offset(Point::new(0, 3)),
-        Err(PositionError::ColumnOutOfBounds { line: 0, byte_col: 3 })
+        Err(PositionError::ColumnOutOfBounds {
+            line: 0,
+            byte_col: 3
+        })
     );
     // Past the end of the document on the last line.
     assert_eq!(
         tree.point_to_offset(Point::new(1, 3)),
-        Err(PositionError::ColumnOutOfBounds { line: 1, byte_col: 3 })
+        Err(PositionError::ColumnOutOfBounds {
+            line: 1,
+            byte_col: 3
+        })
     );
     // Inside é.
     assert_eq!(
@@ -610,7 +642,10 @@ fn point_to_offset_errors() {
     // No overflow panic for absurd columns.
     assert_eq!(
         tree.point_to_offset(Point::new(1, usize::MAX)),
-        Err(PositionError::ColumnOutOfBounds { line: 1, byte_col: usize::MAX })
+        Err(PositionError::ColumnOutOfBounds {
+            line: 1,
+            byte_col: usize::MAX
+        })
     );
 }
 
@@ -621,9 +656,11 @@ fn offset_to_point_errors() {
         tree.offset_to_point(3),
         Err(PositionError::OutOfBounds { offset: 3, len: 2 })
     );
-    assert_eq!(tree.offset_to_point(1), Err(PositionError::NotCharBoundary(1)));
+    assert_eq!(
+        tree.offset_to_point(1),
+        Err(PositionError::NotCharBoundary(1))
+    );
 }
-
 
 #[test]
 fn points_in_a_deep_tree() {
@@ -638,8 +675,16 @@ fn points_in_a_deep_tree() {
             before.matches('\n').count(),
             offset - before.rfind('\n').map_or(0, |i| i + 1),
         );
-        assert_eq!(tree.offset_to_point(offset), Ok(expected), "offset {offset}");
-        assert_eq!(tree.point_to_offset(expected), Ok(offset), "offset {offset}");
+        assert_eq!(
+            tree.offset_to_point(offset),
+            Ok(expected),
+            "offset {offset}"
+        );
+        assert_eq!(
+            tree.point_to_offset(expected),
+            Ok(offset),
+            "offset {offset}"
+        );
     }
     assert_eq!(tree.line_start(7), Some(text.len())); // 7 newlines: the empty line 7
     assert_eq!(tree.line_start(8), None);
@@ -730,21 +775,39 @@ fn clip_point_past_line_end() {
 #[test]
 fn clip_point_inside_a_char() {
     let tree = PieceTree::from_str("ab\né");
-    assert_eq!(tree.clip_point(Point::new(1, 1), Bias::Left), Point::new(1, 0));
-    assert_eq!(tree.clip_point(Point::new(1, 1), Bias::Right), Point::new(1, 2));
+    assert_eq!(
+        tree.clip_point(Point::new(1, 1), Bias::Left),
+        Point::new(1, 0)
+    );
+    assert_eq!(
+        tree.clip_point(Point::new(1, 1), Bias::Right),
+        Point::new(1, 2)
+    );
 }
 
 #[test]
 fn clip_point_below_last_line() {
     let tree = PieceTree::from_str("ab\ncd");
-    assert_eq!(tree.clip_point(Point::new(7, 0), Bias::Left), Point::new(1, 2));
+    assert_eq!(
+        tree.clip_point(Point::new(7, 0), Bias::Left),
+        Point::new(1, 2)
+    );
 
     let tree = PieceTree::from_str("a\n"); // line 1 exists, empty
-    assert_eq!(tree.clip_point(Point::new(1, 5), Bias::Left), Point::new(1, 0));
-    assert_eq!(tree.clip_point(Point::new(2, 0), Bias::Left), Point::new(1, 0));
+    assert_eq!(
+        tree.clip_point(Point::new(1, 5), Bias::Left),
+        Point::new(1, 0)
+    );
+    assert_eq!(
+        tree.clip_point(Point::new(2, 0), Bias::Left),
+        Point::new(1, 0)
+    );
 
     let empty = PieceTree::new();
-    assert_eq!(empty.clip_point(Point::new(3, 3), Bias::Right), Point::new(0, 0));
+    assert_eq!(
+        empty.clip_point(Point::new(3, 3), Bias::Right),
+        Point::new(0, 0)
+    );
 }
 
 #[test]
@@ -850,9 +913,152 @@ fn every_range_of_a_deep_tree() {
     }
 }
 
+// ---- apply and lanes (the same expectations as the table's) ----
+
+use crate::change::Edit;
+
+#[test]
+fn apply_multi_cursor_insert() {
+    let mut tree = PieceTree::from_str("hello world");
+    let changes = Changes::from_edits(
+        "hello world",
+        [Edit::new(5..5, "!"), Edit::new(11..11, "!")],
+    )
+    .unwrap();
+    tree.apply(&changes).unwrap();
+    assert_eq!(chunks(&tree), ["hello", "!", " world", "!"]);
+}
+
+#[test]
+fn apply_replace_and_delete() {
+    let doc = "foo bar baz";
+    let mut tree = PieceTree::from_str(doc);
+    let changes = Changes::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(8..11, "")]).unwrap();
+    tree.apply(&changes).unwrap();
+    assert_eq!(tree.to_string(), "foo qux ");
+}
+
+#[test]
+fn apply_length_mismatch_changes_nothing() {
+    let mut tree = PieceTree::from_str("abc");
+    let changes = Changes::from_edits("ab", [Edit::new(0..0, "x")]).unwrap();
+    assert_eq!(
+        tree.apply(&changes),
+        Err(ApplyError::LengthMismatch {
+            expected: 2,
+            actual: 3
+        })
+    );
+    assert_eq!(chunks(&tree), ["abc"]);
+}
+
+#[test]
+fn apply_bad_boundary_changes_nothing() {
+    // Made for "ab!" (3 bytes), applied to "é!" (also 3 bytes): the
+    // insert at 0 would be fine, but the delete ends inside é.
+    let mut tree = PieceTree::from_str("é!");
+    let changes = Changes::from_edits("ab!", [Edit::new(0..0, "x"), Edit::new(0..1, "")]).unwrap();
+    assert_eq!(tree.apply(&changes), Err(ApplyError::NotCharBoundary(1)));
+    assert_eq!(chunks(&tree), ["é!"]);
+}
+
+// ---- multi-cursor fragmentation ----
+
+use crate::change::Assoc;
+
+/// Simulate `cursors` cursors typing "a" `keystrokes` times, the way
+/// an editor would: one `Changes` per keystroke, then move every
+/// cursor past its own "a" with `map_pos`.
+///
+/// The document is "line\n" per cursor, each cursor before a `\n`.
+fn type_with_cursors(cursors: usize, keystrokes: usize) -> PieceTree {
+    let mut tree = PieceTree::from_str(&"line\n".repeat(cursors));
+    let mut positions: Vec<usize> = (0..cursors).map(|i| i * 5 + 4).collect();
+
+    for _ in 0..keystrokes {
+        keystroke(&mut tree, &mut positions);
+    }
+
+    let typed = "a".repeat(keystrokes);
+    assert_eq!(tree.to_string(), format!("line{typed}\n").repeat(cursors));
+    tree.check_invariants();
+    tree
+}
+
+/// One keystroke: type "a" at every cursor, then move the cursors.
+fn keystroke(tree: &mut PieceTree, positions: &mut [usize]) {
+    let doc = tree.to_string();
+    let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
+    let changes = Changes::from_edits(&doc, edits).unwrap();
+    tree.apply(&changes).unwrap();
+    for p in positions.iter_mut() {
+        *p = changes.map_pos(*p, Assoc::After).unwrap();
+    }
+}
+
+#[test]
+fn one_cursor_typing_stays_compact() {
+    // [line] [aaaa…] [\n]: the typing optimization extends one piece.
+    for keystrokes in [1, 10, 100] {
+        assert_eq!(type_with_cursors(1, keystrokes).pieces().count(), 3);
+    }
+}
+
+#[test]
+fn multi_cursor_typing_stays_compact() {
+    // The first keystroke splits the original piece around every
+    // cursor: 2N + 1 pieces. With lanes, every later keystroke
+    // extends each cursor's piece in its own buffer:
+    //
+    //   lane 0: a₁ b₁ c₁ …    lane 1: a₂ b₂ c₂ …    lane 2: a₃ b₃ c₃ …
+    //
+    // (With one shared add buffer it was N·(K + 1) + 1.)
+    let n = 3;
+    for k in [1, 4, 50] {
+        let tree = type_with_cursors(n, k);
+        assert_eq!(tree.pieces().count(), 2 * n + 1, "{k} keystrokes");
+        assert_eq!(tree.buffers.len(), 1 + n); // original + one per lane
+    }
+}
+
+#[test]
+fn removing_a_cursor_costs_one_keystroke_of_pieces() {
+    let mut tree = PieceTree::from_str(&"line\n".repeat(3));
+    let mut positions = vec![4, 9, 14];
+    keystroke(&mut tree, &mut positions);
+    keystroke(&mut tree, &mut positions);
+    assert_eq!(tree.pieces().count(), 7);
+
+    // Drop the first cursor: the others shift down one lane, into
+    // buffers whose tails belong to someone else, so each of them
+    // gets a new piece once...
+    positions.remove(0);
+    keystroke(&mut tree, &mut positions);
+    assert_eq!(tree.pieces().count(), 9);
+
+    // ...and from then on they extend those new pieces again.
+    keystroke(&mut tree, &mut positions);
+    keystroke(&mut tree, &mut positions);
+    assert_eq!(tree.pieces().count(), 9);
+    assert_eq!(tree.to_string(), "lineaa\nlineaaaaa\nlineaaaaa\n");
+}
+
+#[test]
+fn many_cursors_typing_in_a_deep_tree() {
+    // Enough cursors that the 2N + 1 pieces fill a deep tree, so every
+    // keystroke extends pieces in many different leaves.
+    let n = 20;
+    let tree = type_with_cursors(n, 30);
+    assert!(depth(&tree.root) >= 3);
+    assert_eq!(tree.pieces().count(), 2 * n + 1);
+    assert_eq!(tree.buffers.len(), 1 + n);
+}
+
 mod props {
     use super::*;
-    use crate::testing::{char_boundaries, text};
+    use crate::testing::{char_boundaries, make_edits, text};
+    // `raw_edits` here makes this module's RawEdits; these seed a `Changes`.
+    use crate::testing::raw_edits as raw_change_edits;
     use crate::text::PieceTable;
     use proptest::prelude::*;
     use proptest::sample::Index;
@@ -924,8 +1130,9 @@ mod props {
         }
     }
 
-    /// A tree shaped by random edits, and the `String` it should equal.
-    fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
+    /// A tree and a table shaped by the same random edits, and the
+    /// `String` both should equal.
+    fn edited() -> impl Strategy<Value = (PieceTree, PieceTable, String)> {
         (text(20), raw_edits()).prop_map(|(initial, edits)| {
             let mut model = initial.clone();
             let mut table = PieceTable::from_str(&initial);
@@ -934,8 +1141,13 @@ mod props {
             for edit in edits {
                 cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
             }
-            (tree, model)
+            (tree, table, model)
         })
+    }
+
+    /// `edited` without the table.
+    fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
+        edited().prop_map(|(tree, _, model)| (tree, model))
     }
 
     proptest! {
@@ -1053,6 +1265,30 @@ mod props {
             let chunks: Vec<&str> = tree.chunks_in(range.clone()).unwrap().collect();
             prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
             prop_assert_eq!(chunks.concat(), &model[range]);
+        }
+
+        /// `apply` gives the text `Changes::apply` gives, and exactly the
+        /// table's pieces: inserts go to the same lanes, deletes cut the
+        /// same way. Several changes in a row, each made for the current
+        /// text, so lanes are reused across changes.
+        #[test]
+        fn apply_matches_the_table(
+            (mut tree, mut table, _) in edited(),
+            raw_changes in prop::collection::vec(raw_change_edits(), 1..4),
+        ) {
+            for raw in raw_changes {
+                let doc = tree.to_string();
+                let changes = Changes::from_edits(&doc, make_edits(&doc, raw)).unwrap();
+                let expected = changes.apply(&doc).unwrap();
+
+                tree.apply(&changes).unwrap();
+                table.apply(&changes).unwrap();
+                tree.check_invariants();
+                prop_assert_eq!(tree.to_string(), expected);
+                let tree_chunks: Vec<&str> = tree.chunks().collect();
+                let table_chunks: Vec<&str> = table.chunks().collect();
+                prop_assert_eq!(tree_chunks, table_chunks);
+            }
         }
 
         /// `locate` finds, for every byte offset, the piece the walk over
