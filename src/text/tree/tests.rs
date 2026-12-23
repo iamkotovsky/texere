@@ -31,12 +31,11 @@ fn from_str_is_one_leaf_with_one_piece() {
     assert!(matches!(&*PieceTree::new().root, Node::Leaf(p) if p.is_empty()));
 }
 
-/// A tree over `text`: the original buffer cut into pieces at `cuts`
-/// (ascending char boundaries), `MAX_ENTRIES` pieces per leaf, then
-/// `MAX_ENTRIES` nodes per parent, level by level, until one root is
-/// left. Builds by hand what inserts will build later, so reading can
-/// be tested before editing exists. (The last node of a level may be
-/// below `MIN_ENTRIES`; reading doesn't care.)
+/// A valid tree over `text`: the original buffer cut into pieces at
+/// `cuts` (ascending char boundaries), grouped into leaves, then into
+/// parents level by level until one root is left (see `even_groups`).
+/// Builds by hand what inserts will build later, so reading can be
+/// tested before editing exists.
 fn tree_with_cuts(text: &str, cuts: &[usize]) -> PieceTree {
     let mut tree = PieceTree::from_str(text);
     let mut bounds = vec![0];
@@ -50,24 +49,38 @@ fn tree_with_cuts(text: &str, cuts: &[usize]) -> PieceTree {
             len: w[1] - w[0],
         })
         .collect();
-    let mut level: Vec<Child> = pieces
-        .chunks(MAX_ENTRIES)
+    let mut level: Vec<Child> = even_groups(&pieces)
+        .into_iter()
         .map(|leaf| Child {
             metrics: leaf.iter().map(|p| tree.piece_metrics(p)).sum(),
-            node: Arc::new(Node::Leaf(leaf.to_vec())),
+            node: Arc::new(Node::Leaf(leaf)),
         })
         .collect();
     while level.len() > 1 {
-        level = level
-            .chunks(MAX_ENTRIES)
+        level = even_groups(&level)
+            .into_iter()
             .map(|children| Child {
                 metrics: children.iter().map(|c| c.metrics).sum(),
-                node: Arc::new(Node::Internal(children.to_vec())),
+                node: Arc::new(Node::Internal(children)),
             })
             .collect();
     }
     tree.root = level.pop().expect("at least one leaf").node;
+    tree.check_invariants();
     tree
+}
+
+/// Split `items` into the fewest groups of at most `MAX_ENTRIES`, with
+/// sizes differing by at most one. Plain `chunks(MAX_ENTRIES)` could
+/// leave a last group below `MIN_ENTRIES` (5 items → 4 + 1); spread
+/// evenly they can't be (5 → 3 + 2), as long as there are at least
+/// `MIN_ENTRIES` items in all.
+fn even_groups<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+    let n = items.len();
+    let groups = n.div_ceil(MAX_ENTRIES);
+    (0..groups)
+        .map(|g| items[g * n / groups..(g + 1) * n / groups].to_vec())
+        .collect()
 }
 
 /// Depth of the leftmost path: 1 for a lone leaf.
@@ -160,34 +173,13 @@ fn locate_in_a_deep_tree() {
     }
 }
 
-/// Panics unless every stored metrics equals the metrics recomputed
-/// from the pieces below it. Returns the node's metrics.
-fn check_metrics(tree: &PieceTree, node: &Node) -> Metrics {
-    match node {
-        Node::Leaf(pieces) => pieces.iter().map(|p| tree.piece_metrics(p)).sum(),
-        Node::Internal(children) => children
-            .iter()
-            .map(|child| {
-                let actual = check_metrics(tree, &child.node);
-                assert_eq!(child.metrics, actual, "stale child metrics");
-                actual
-            })
-            .sum(),
-    }
-}
-
-/// `check_metrics` from the root, including the tree's own metrics.
-fn check_tree_metrics(tree: &PieceTree) {
-    assert_eq!(tree.metrics, check_metrics(tree, &tree.root), "stale root metrics");
-}
-
 #[test]
 fn insert_into_an_empty_tree() {
     let mut tree = PieceTree::new();
     tree.insert(0, "hi\n").unwrap();
     assert_eq!(tree.to_string(), "hi\n");
     assert_eq!(tree.line_count(), 2);
-    check_tree_metrics(&tree);
+    tree.check_invariants();
 }
 
 #[test]
@@ -199,7 +191,7 @@ fn insert_at_start_middle_and_end() {
     assert_eq!(tree.chunks().collect::<Vec<_>>(), ["> ", "hello", ",", " world"]);
     tree.insert(tree.len(), "!").unwrap();
     assert_eq!(tree.to_string(), "> hello, world!");
-    check_tree_metrics(&tree);
+    tree.check_invariants();
 }
 
 #[test]
@@ -220,7 +212,7 @@ fn insert_in_a_deep_tree_updates_every_level() {
         tree.insert(offset, "<\n>").unwrap();
         text.insert_str(offset, "<\n>");
         assert_eq!(tree.to_string(), text);
-        check_tree_metrics(&tree);
+        tree.check_invariants();
     }
     assert_eq!(tree.line_count(), 8);
 }
@@ -255,43 +247,6 @@ fn inserting_nothing_changes_nothing() {
     assert_eq!(tree.lanes.len(), 0, "no add buffer created");
 }
 
-/// Panics unless the tree has a valid B-tree shape:
-/// - all leaves are at the same depth,
-/// - every node but the root holds `MIN_ENTRIES..=MAX_ENTRIES` entries,
-/// - a root leaf holds at most `MAX_ENTRIES` pieces, a root internal
-///   node `2..=MAX_ENTRIES` children.
-fn check_shape(tree: &PieceTree) {
-    fn walk(node: &Node, depth: usize, is_root: bool, leaf_depths: &mut Vec<usize>) {
-        let entries = match node {
-            Node::Leaf(pieces) => pieces.len(),
-            Node::Internal(children) => children.len(),
-        };
-        let allowed = match (node, is_root) {
-            (_, false) => MIN_ENTRIES..=MAX_ENTRIES,
-            (Node::Leaf(_), true) => 0..=MAX_ENTRIES,
-            (Node::Internal(_), true) => 2..=MAX_ENTRIES,
-        };
-        assert!(
-            allowed.contains(&entries),
-            "node with {entries} entries at depth {depth} (root: {is_root})"
-        );
-        match node {
-            Node::Leaf(_) => leaf_depths.push(depth),
-            Node::Internal(children) => {
-                for child in children {
-                    walk(&child.node, depth + 1, false, leaf_depths);
-                }
-            }
-        }
-    }
-    let mut leaf_depths = Vec::new();
-    walk(&tree.root, 1, true, &mut leaf_depths);
-    assert!(
-        leaf_depths.windows(2).all(|w| w[0] == w[1]),
-        "leaves at different depths: {leaf_depths:?}"
-    );
-}
-
 #[test]
 fn an_overfull_root_leaf_splits_and_grows_a_root() {
     let mut tree = PieceTree::from_str("abcdefgh");
@@ -313,8 +268,7 @@ fn an_overfull_root_leaf_splits_and_grows_a_root() {
         Node::Leaf(_) => panic!("expected a new root"),
     }
     assert_eq!(tree.to_string(), "axbycdefgh");
-    check_tree_metrics(&tree);
-    check_shape(&tree);
+    tree.check_invariants();
 }
 
 #[test]
@@ -327,8 +281,7 @@ fn a_leaf_under_a_root_splits_into_the_root() {
     let Node::Internal(children) = &*tree.root else { panic!("expected a root") };
     assert_eq!(children.len(), 3);
     assert_eq!(tree.to_string(), "axbycdefgzhw");
-    check_tree_metrics(&tree);
-    check_shape(&tree);
+    tree.check_invariants();
 }
 
 #[test]
@@ -344,8 +297,7 @@ fn many_inserts_keep_text_metrics_and_shape_right() {
     }
     assert_eq!(tree.to_string(), text);
     assert_eq!(tree.line_count(), 41);
-    check_tree_metrics(&tree);
-    check_shape(&tree);
+    tree.check_invariants();
     assert!(depth(&tree.root) >= 4, "deep enough to split internal nodes");
 }
 
@@ -358,12 +310,70 @@ fn internal_nodes_split_and_the_tree_keeps_growing() {
     let mut depths = Vec::new();
     for i in 0..100 {
         tree.insert(0, if i % 2 == 0 { "a" } else { "b\n" }).unwrap();
-        check_shape(&tree);
-        check_tree_metrics(&tree);
+        tree.check_invariants();
         depths.push(depth(&tree.root));
     }
     assert_eq!(tree.chunks().count(), 101);
     assert!(depths.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1));
     assert!(depths[99] >= 4, "depth {}", depths[99]);
     assert_eq!(tree.line_count(), 51);
+}
+
+#[test]
+fn fresh_trees_pass_the_checker() {
+    PieceTree::new().check_invariants();
+    PieceTree::from_str("héllo\nwörld").check_invariants();
+}
+
+/// A child holding a leaf of one-byte pieces over `range` of buffer 0.
+fn leaf_child(tree: &PieceTree, range: std::ops::Range<usize>) -> Child {
+    let pieces: Vec<Piece> = range
+        .map(|start| Piece {
+            buffer: BufferId::new(0),
+            start,
+            len: 1,
+        })
+        .collect();
+    Child {
+        metrics: pieces.iter().map(|p| tree.piece_metrics(p)).sum(),
+        node: Arc::new(Node::Leaf(pieces)),
+    }
+}
+
+#[test]
+#[should_panic(expected = "child metrics out of sync")]
+fn checker_catches_stale_metrics() {
+    let mut tree = PieceTree::from_str("abcdef");
+    let children = vec![leaf_child(&tree, 0..3), leaf_child(&tree, 3..6)];
+    tree.root = Arc::new(Node::Internal(children));
+    tree.check_invariants(); // fine so far
+    let Node::Internal(children) = Arc::make_mut(&mut tree.root) else { unreachable!() };
+    children[0].metrics.bytes += 1;
+    children[1].metrics.bytes -= 1; // the total still matches
+    tree.check_invariants();
+}
+
+#[test]
+#[should_panic(expected = "node with 1 entries")]
+fn checker_catches_an_underfull_node() {
+    let mut tree = PieceTree::from_str("abcd");
+    let children = vec![leaf_child(&tree, 0..3), leaf_child(&tree, 3..4)];
+    tree.root = Arc::new(Node::Internal(children));
+    tree.check_invariants();
+}
+
+#[test]
+#[should_panic(expected = "leaves at different depths")]
+fn checker_catches_uneven_leaves() {
+    // root ─┬─ leaf "ab"              (depth 2)
+    //       └─ node ─┬─ leaf "cd"     (depth 3)
+    //                └─ leaf "ef"
+    let mut tree = PieceTree::from_str("abcdef");
+    let inner = vec![leaf_child(&tree, 2..4), leaf_child(&tree, 4..6)];
+    let deep = Child {
+        metrics: inner.iter().map(|c| c.metrics).sum(),
+        node: Arc::new(Node::Internal(inner)),
+    };
+    tree.root = Arc::new(Node::Internal(vec![leaf_child(&tree, 0..2), deep]));
+    tree.check_invariants();
 }
