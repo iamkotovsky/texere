@@ -377,3 +377,86 @@ fn checker_catches_uneven_leaves() {
     tree.root = Arc::new(Node::Internal(vec![leaf_child(&tree, 0..2), deep]));
     tree.check_invariants();
 }
+
+mod props {
+    use super::*;
+    use crate::testing::{char_boundaries, text};
+    use crate::text::PieceTable;
+    use proptest::prelude::*;
+    use proptest::sample::Index;
+
+    /// The seed of one insert: where, and what. `None` means "right after
+    /// the previous insert", like typing, so runs of inserts that extend
+    /// a piece happen often instead of almost never.
+    type RawInsert = (Option<Index>, String);
+
+    /// Enough inserts to build trees of depth 3–4 with `MAX_ENTRIES` 4.
+    fn raw_inserts() -> impl Strategy<Value = Vec<RawInsert>> {
+        prop::collection::vec((prop::option::of(any::<Index>()), text(4)), 0..80)
+    }
+
+    proptest! {
+        #[test]
+        fn from_str_round_trips(text in any::<String>()) {
+            let tree = PieceTree::from_str(&text);
+            tree.check_invariants();
+            prop_assert_eq!(tree.len(), text.len());
+            prop_assert_eq!(tree.to_string(), text);
+        }
+
+        /// The tree must behave exactly like the table: same text, and
+        /// the same pieces, because both use the same split and extend
+        /// rules. Checked after *every* insert, so a failure points at
+        /// the insert that broke it.
+        #[test]
+        fn inserts_match_the_table(initial in text(20), inserts in raw_inserts()) {
+            let mut model = initial.clone();
+            let mut table = PieceTable::from_str(&initial);
+            let mut tree = PieceTree::from_str(&initial);
+            let mut cursor = 0; // where typing would continue
+            for (at, text) in inserts {
+                let offset = match at {
+                    Some(index) => *index.get(&char_boundaries(&model)),
+                    None => cursor,
+                };
+                model.insert_str(offset, &text);
+                table.insert(offset, &text).unwrap();
+                tree.insert(offset, &text).unwrap();
+                cursor = offset + text.len();
+
+                tree.check_invariants();
+                prop_assert_eq!(tree.len(), model.len());
+                prop_assert_eq!(tree.line_count(), model.matches('\n').count() + 1);
+                prop_assert_eq!(tree.to_string(), model.clone());
+                let tree_chunks: Vec<&str> = tree.chunks().collect();
+                let table_chunks: Vec<&str> = table.chunks().collect();
+                prop_assert_eq!(tree_chunks, table_chunks);
+            }
+        }
+
+        /// `locate` finds, for every byte offset, the piece the walk over
+        /// all pieces says contains it, and the right offset inside it.
+        #[test]
+        fn locate_agrees_with_chunks(initial in text(20), inserts in raw_inserts()) {
+            let mut tree = PieceTree::from_str(&initial);
+            let mut cursor = 0;
+            for (at, text) in inserts {
+                let offset = match at {
+                    Some(index) => *index.get(&char_boundaries(&tree.to_string())),
+                    None => cursor,
+                };
+                tree.insert(offset, &text).unwrap();
+                cursor = offset + text.len();
+            }
+            let mut piece_start = 0;
+            for piece in tree.pieces() {
+                for inner in 0..piece.len {
+                    let found = tree.locate(piece_start + inner).unwrap();
+                    prop_assert_eq!(found, (*piece, inner));
+                }
+                piece_start += piece.len;
+            }
+            prop_assert_eq!(tree.locate(tree.len()), None);
+        }
+    }
+}
