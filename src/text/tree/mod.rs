@@ -100,9 +100,17 @@ impl Node {
                 // longer in the child.
                 child.metrics -= sibling.metrics;
                 children.insert(index + 1, sibling);
-                // TODO(next step): split this node if it now has more
-                // than MAX_ENTRIES children.
-                None
+                // An internal node gains at most one child per insert, so
+                // it overflows to MAX_ENTRIES + 1 and splits into halves
+                // of at least MIN_ENTRIES. The sibling's metrics are the
+                // sum of its children's: no buffers needed.
+                (children.len() > MAX_ENTRIES).then(|| {
+                    let right = children.split_off(children.len().div_ceil(2));
+                    Child {
+                        metrics: right.iter().map(|c| c.metrics).sum(),
+                        node: Arc::new(Node::Internal(right)),
+                    }
+                })
             }
             Node::Leaf(pieces) if pieces.is_empty() => {
                 pieces.push(new); // only the root of an empty document
@@ -274,14 +282,12 @@ impl PieceTree {
     /// on the way down grows by exactly the new text's metrics, so the
     /// summaries are updated on the way without recounting anything.
     ///
-    /// A leaf that gets too many pieces splits, and its parent takes the
-    /// new sibling. If the root splits, the tree grows a level: a new
+    /// A node that gets too many entries splits, and its parent takes the
+    /// new sibling, which may make the parent split in turn, up to the
+    /// root. If the root splits, the tree grows a level: a new
     /// root above the old root and its sibling. This is the only way
     /// the tree gets deeper, and it adds a level above *all* leaves at
     /// once, so they stay at the same depth.
-    ///
-    /// Not finished: internal nodes don't split yet, so they may end up
-    /// with more than `MAX_ENTRIES` children.
     ///
     /// # Errors
     ///

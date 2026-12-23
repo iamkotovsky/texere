@@ -255,22 +255,28 @@ fn inserting_nothing_changes_nothing() {
     assert_eq!(tree.lanes.len(), 0, "no add buffer created");
 }
 
-/// Panics unless all leaves are at the same depth and every leaf but a
-/// root leaf holds `MIN_ENTRIES..=MAX_ENTRIES` pieces. (Internal nodes
-/// can't split yet, so their sizes aren't checked.)
-fn check_leaves(tree: &PieceTree) {
+/// Panics unless the tree has a valid B-tree shape:
+/// - all leaves are at the same depth,
+/// - every node but the root holds `MIN_ENTRIES..=MAX_ENTRIES` entries,
+/// - a root leaf holds at most `MAX_ENTRIES` pieces, a root internal
+///   node `2..=MAX_ENTRIES` children.
+fn check_shape(tree: &PieceTree) {
     fn walk(node: &Node, depth: usize, is_root: bool, leaf_depths: &mut Vec<usize>) {
+        let entries = match node {
+            Node::Leaf(pieces) => pieces.len(),
+            Node::Internal(children) => children.len(),
+        };
+        let allowed = match (node, is_root) {
+            (_, false) => MIN_ENTRIES..=MAX_ENTRIES,
+            (Node::Leaf(_), true) => 0..=MAX_ENTRIES,
+            (Node::Internal(_), true) => 2..=MAX_ENTRIES,
+        };
+        assert!(
+            allowed.contains(&entries),
+            "node with {entries} entries at depth {depth} (root: {is_root})"
+        );
         match node {
-            Node::Leaf(pieces) => {
-                if !is_root {
-                    assert!(
-                        (MIN_ENTRIES..=MAX_ENTRIES).contains(&pieces.len()),
-                        "leaf with {} pieces",
-                        pieces.len()
-                    );
-                }
-                leaf_depths.push(depth);
-            }
+            Node::Leaf(_) => leaf_depths.push(depth),
             Node::Internal(children) => {
                 for child in children {
                     walk(&child.node, depth + 1, false, leaf_depths);
@@ -308,7 +314,7 @@ fn an_overfull_root_leaf_splits_and_grows_a_root() {
     }
     assert_eq!(tree.to_string(), "axbycdefgh");
     check_tree_metrics(&tree);
-    check_leaves(&tree);
+    check_shape(&tree);
 }
 
 #[test]
@@ -322,11 +328,11 @@ fn a_leaf_under_a_root_splits_into_the_root() {
     assert_eq!(children.len(), 3);
     assert_eq!(tree.to_string(), "axbycdefgzhw");
     check_tree_metrics(&tree);
-    check_leaves(&tree);
+    check_shape(&tree);
 }
 
 #[test]
-fn many_inserts_keep_text_metrics_and_leaves_right() {
+fn many_inserts_keep_text_metrics_and_shape_right() {
     let mut text = String::from("0123456789");
     let mut tree = PieceTree::from_str(&text);
     for i in 0..200 {
@@ -339,6 +345,25 @@ fn many_inserts_keep_text_metrics_and_leaves_right() {
     assert_eq!(tree.to_string(), text);
     assert_eq!(tree.line_count(), 41);
     check_tree_metrics(&tree);
-    check_leaves(&tree);
-    assert!(depth(&tree.root) >= 2);
+    check_shape(&tree);
+    assert!(depth(&tree.root) >= 4, "deep enough to split internal nodes");
+}
+
+#[test]
+fn internal_nodes_split_and_the_tree_keeps_growing() {
+    // Inserting at 0 never extends a piece (there is none before it), so
+    // every insert adds one piece at the far left: leaves split there,
+    // then their parents, then the root, again and again.
+    let mut tree = PieceTree::from_str("end");
+    let mut depths = Vec::new();
+    for i in 0..100 {
+        tree.insert(0, if i % 2 == 0 { "a" } else { "b\n" }).unwrap();
+        check_shape(&tree);
+        check_tree_metrics(&tree);
+        depths.push(depth(&tree.root));
+    }
+    assert_eq!(tree.chunks().count(), 101);
+    assert!(depths.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1));
+    assert!(depths[99] >= 4, "depth {}", depths[99]);
+    assert_eq!(tree.line_count(), 51);
 }
