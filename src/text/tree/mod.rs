@@ -142,7 +142,9 @@ impl Node {
     /// A cut inside one piece leaves one piece more, so like `insert`
     /// this may split the leaf and return a sibling, all the way up.
     ///
-    /// Not finished: the leaf may end up with too few pieces (even none).
+    /// A leaf that ends up with too few pieces (even none) is fixed by
+    /// its parent, together with a neighbour (see `rebalance`); the
+    /// parent may then be too small in turn, and so on up.
     fn delete(
         &mut self,
         start: usize,
@@ -163,6 +165,8 @@ impl Node {
                 child.metrics -= removed;
                 if let Some(sibling) = sibling {
                     put_sibling(children, index, sibling);
+                } else if children[index].node.entry_count() < MIN_ENTRIES {
+                    rebalance(children, index, buffers);
                 }
                 removed
             }
@@ -207,6 +211,26 @@ impl Node {
             _ => None,
         }
     }
+
+    /// Number of entries: pieces in a leaf, children in an internal node.
+    fn entry_count(&self) -> usize {
+        match self {
+            Node::Leaf(pieces) => pieces.len(),
+            Node::Internal(children) => children.len(),
+        }
+    }
+
+    /// Move all of `other`'s entries to the end of this node's.
+    ///
+    /// Both must be the same kind of node, which siblings always are:
+    /// all leaves are at the same depth.
+    fn append(&mut self, other: Node) {
+        match (self, other) {
+            (Node::Leaf(pieces), Node::Leaf(more)) => pieces.extend(more),
+            (Node::Internal(children), Node::Internal(more)) => children.extend(more),
+            _ => unreachable!("siblings at different depths"),
+        }
+    }
 }
 
 /// Put `sibling`, which split off `children[index]`, right after it.
@@ -215,6 +239,50 @@ impl Node {
 fn put_sibling(children: &mut Vec<Child>, index: usize, sibling: Child) {
     children[index].metrics -= sibling.metrics;
     children.insert(index + 1, sibling);
+}
+
+/// Fix `children[index]`, which has fewer than `MIN_ENTRIES` entries,
+/// together with a neighbour: the next child, or the previous one for
+/// the last child. (A parent always has a second child: it had at least
+/// `MIN_ENTRIES` before this round, and merging only happens below.)
+///
+/// The two are merged into one node, then split in half again if that
+/// node is too big. Both textbook cases come out of this:
+///
+/// ```text
+/// merge:   [a] + [b c]        → [a b c]             (≤ MAX_ENTRIES: one node,
+///                                                    the parent loses a child)
+/// borrow:  [a] + [b c d e]    → [a b c] [d e]       (> MAX_ENTRIES: two nodes,
+///                                                    the neighbour lent one)
+/// ```
+///
+/// The neighbour has at least `MIN_ENTRIES`, so the merged node does
+/// too; and halves of more than `MAX_ENTRIES` have at least
+/// `MIN_ENTRIES` each. So both results are valid.
+fn rebalance(children: &mut Vec<Child>, index: usize, buffers: &[Buffer]) {
+    let left_index = if index + 1 < children.len() { index } else { index - 1 };
+    let right = children.remove(left_index + 1);
+    let left = children.remove(left_index);
+    let metrics = left.metrics + right.metrics;
+    // Own the nodes: moves them out of their `Arc` if nothing else
+    // shares them, clones them otherwise.
+    let mut merged = Arc::unwrap_or_clone(left.node);
+    merged.append(Arc::unwrap_or_clone(right.node));
+    let sibling = merged.split_if_overfull(buffers);
+    let merged_metrics = match &sibling {
+        Some(sibling) => metrics - sibling.metrics,
+        None => metrics,
+    };
+    children.insert(
+        left_index,
+        Child {
+            metrics: merged_metrics,
+            node: Arc::new(merged),
+        },
+    );
+    if let Some(sibling) = sibling {
+        children.insert(left_index + 1, sibling);
+    }
 }
 
 /// An internal node's link to one child, with the child's metrics.
@@ -409,7 +477,9 @@ impl PieceTree {
     /// a single leaf, which keeps fixing the tree's shape simple.
     /// O(k · log n) for a range over k leaves.
     ///
-    /// Not finished: nodes may end up too small.
+    /// Merges can leave the root with a single child; then that child
+    /// becomes the root (`shrink_root`), the only way the tree gets
+    /// shallower. Like growing, it changes the depth of all leaves at once.
     ///
     /// # Errors
     ///
@@ -425,9 +495,24 @@ impl PieceTree {
             end -= removed.bytes;
             if let Some(sibling) = sibling {
                 self.grow_root(sibling); // after the metrics update: it uses them
+            } else {
+                self.shrink_root();
             }
         }
         Ok(())
+    }
+
+    /// While the root is an internal node with a single child, make that
+    /// child the root. (Cloning the `Arc` is cheap; the old root is
+    /// dropped.)
+    fn shrink_root(&mut self) {
+        loop {
+            let only_child = match &*self.root {
+                Node::Internal(children) if children.len() == 1 => Arc::clone(&children[0].node),
+                _ => return,
+            };
+            self.root = only_child;
+        }
     }
 
     /// Check that `range` is ordered and both ends are valid positions.

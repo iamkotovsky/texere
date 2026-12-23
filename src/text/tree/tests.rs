@@ -378,8 +378,6 @@ fn checker_catches_uneven_leaves() {
     tree.check_invariants();
 }
 
-// Delete, part 1: no rebalancing yet, so these tests check text, length,
-// line count and pieces, not `check_invariants` (nodes may be too small).
 
 #[test]
 fn delete_inside_one_piece_cuts_it_in_two() {
@@ -387,6 +385,7 @@ fn delete_inside_one_piece_cuts_it_in_two() {
     tree.delete(2..4).unwrap();
     assert_eq!(tree.chunks().collect::<Vec<_>>(), ["ab", "ef"]);
     assert_eq!(tree.len(), 4);
+    tree.check_invariants();
 }
 
 #[test]
@@ -395,6 +394,7 @@ fn delete_across_pieces_keeps_the_outer_parts() {
     tree.insert(7, ",").unwrap(); // [> hello] [,] [ world!]
     tree.delete(3..10).unwrap(); // "ello, w"
     assert_eq!(tree.chunks().collect::<Vec<_>>(), ["> h", "orld!"]);
+    tree.check_invariants();
 }
 
 #[test]
@@ -406,6 +406,7 @@ fn delete_whole_pieces_and_everything() {
     tree.delete(0..tree.len()).unwrap();
     assert_eq!(tree.chunks().count(), 0);
     assert_eq!((tree.len(), tree.line_count()), (0, 1));
+    tree.check_invariants();
 }
 
 #[test]
@@ -420,6 +421,80 @@ fn delete_across_leaves_takes_several_rounds() {
         assert_eq!(tree.to_string(), text);
         assert_eq!(tree.len(), text.len());
         assert_eq!(tree.line_count(), text.matches('\n').count() + 1);
+        tree.check_invariants();
+    }
+}
+
+/// The number of entries in each of the root's children.
+fn root_child_sizes(tree: &PieceTree) -> Vec<usize> {
+    match &*tree.root {
+        Node::Internal(children) => children.iter().map(|c| c.node.entry_count()).collect(),
+        Node::Leaf(_) => panic!("expected an internal root"),
+    }
+}
+
+#[test]
+fn an_underfull_leaf_borrows_from_its_neighbour() {
+    let text = "Hello world\nfoo\nbar\nbaz";
+    let mut tree = tree_with_cuts(text, &[2, 6, 11, 12, 14, 16, 19]);
+    // [He llo  world \n] [fo o\n bar \nbaz]
+    tree.delete(0..11).unwrap(); // the left leaf keeps only [\n]
+    // 1 + 4 pieces don't fit in one leaf: split evenly, 3 + 2.
+    assert_eq!(root_child_sizes(&tree), [3, 2]);
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["\n", "fo", "o\n", "bar", "\nbaz"]);
+    tree.check_invariants();
+}
+
+#[test]
+fn an_underfull_leaf_merges_and_the_root_shrinks() {
+    let mut tree = tree_with_cuts("abcde", &[1, 2, 3, 4]); // [a b] [c d e]
+    assert_eq!(depth(&tree.root), 2);
+    tree.delete(0..2).unwrap(); // [] + [c d e] fit in one leaf
+    assert_eq!(depth(&tree.root), 1, "a root with one child is removed");
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["c", "d", "e"]);
+    tree.check_invariants();
+}
+
+#[test]
+fn the_last_child_rebalances_with_the_one_before_it() {
+    let mut tree = tree_with_cuts("abcde", &[1, 2, 3, 4]); // [a b] [c d e]
+    tree.delete(2..4).unwrap(); // the right leaf keeps only [e]
+    assert_eq!(depth(&tree.root), 1); // [a b] + [e] fit in one leaf
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["a", "b", "e"]);
+    tree.check_invariants();
+}
+
+#[test]
+fn deleting_everything_from_a_deep_tree_leaves_an_empty_leaf() {
+    let (_, mut tree) = one_piece_per_char(70);
+    assert_eq!(depth(&tree.root), 4);
+    tree.delete(0..70).unwrap();
+    assert_eq!(depth(&tree.root), 1);
+    assert_eq!(tree.len(), 0);
+    tree.check_invariants();
+    // And it still works.
+    tree.insert(0, "again").unwrap();
+    assert_eq!(tree.to_string(), "again");
+    tree.check_invariants();
+}
+
+#[test]
+fn deleting_char_by_char_keeps_the_tree_valid() {
+    // Many small rounds, from the front, the back and the middle: every
+    // kind of neighbour, borrow and merge, at every level.
+    let (mut text, mut tree) = one_piece_per_char(70);
+    let mut i = 0;
+    while !text.is_empty() {
+        let at = match i % 3 {
+            0 => 0,
+            1 => text.len() - 1,
+            _ => text.len() / 2,
+        };
+        tree.delete(at..at + 1).unwrap();
+        text.remove(at);
+        assert_eq!(tree.to_string(), text);
+        tree.check_invariants();
+        i += 1;
     }
 }
 
