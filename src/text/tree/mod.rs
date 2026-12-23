@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
-use super::position::{Bias, PositionError};
+use super::position::{Bias, Point, PositionError};
 use metrics::Metrics;
 
 /// The most entries a node holds: pieces in a leaf, children in an
@@ -360,6 +360,139 @@ impl PieceTree {
     /// 2 lines.
     pub fn line_count(&self) -> usize {
         self.metrics.line_breaks + 1
+    }
+
+    /// The line and column of byte `offset`.
+    ///
+    /// ```text
+    /// "ab\ncd":  offset 1 → (0, 1)   offset 2 → (0, 2)  (the \n itself)
+    ///            offset 3 → (1, 0)   offset 5 → (1, 2)  (end of document)
+    /// ```
+    ///
+    /// Two walks down the tree, O(log n): `line_of` for the line, then
+    /// `line_start` for where it starts.
+    ///
+    /// # Errors
+    ///
+    /// `OutOfBounds` or `NotCharBoundary` for an invalid offset.
+    pub fn offset_to_point(&self, offset: usize) -> Result<Point, PositionError> {
+        self.check_position(offset)?;
+        let line = self.line_of(offset);
+        let line_start = self.line_start(line).expect("the line of an offset exists");
+        Ok(Point::new(line, offset - line_start))
+    }
+
+    /// The byte offset of `point`.
+    ///
+    /// Valid columns go from 0 up to the end of the line: the position of
+    /// its `\n`, or the end of the document on the last line.
+    ///
+    /// # Errors
+    ///
+    /// - `LineOutOfBounds` if the line doesn't exist,
+    /// - `ColumnOutOfBounds` if the column is past the end of the line,
+    /// - `NotCharBoundary` if the column falls inside a character.
+    pub fn point_to_offset(&self, point: Point) -> Result<usize, PositionError> {
+        let line_start = self
+            .line_start(point.line)
+            .ok_or(PositionError::LineOutOfBounds {
+                line: point.line,
+                line_count: self.line_count(),
+            })?;
+        let column_error = PositionError::ColumnOutOfBounds {
+            line: point.line,
+            byte_col: point.byte_col,
+        };
+        let offset = line_start
+            .checked_add(point.byte_col)
+            .filter(|&offset| offset <= self.len())
+            .ok_or(column_error.clone())?;
+        self.check_position(offset)?;
+        // Past the end of the line, the offset lands on a later line.
+        if self.line_of(offset) != point.line {
+            return Err(column_error);
+        }
+        Ok(offset)
+    }
+
+    /// The line `offset` is on: the number of `\n` before it.
+    ///
+    /// Seeks by bytes and adds up line breaks: at each internal node, the
+    /// line breaks of the children it skips; in the leaf, the `\n`s in
+    /// the pieces (and the part of a piece) before the offset.
+    ///
+    /// Requires `offset <= len`. Boundaries go left, so that `len` itself
+    /// (the end of the last child) can be sought; at a boundary both
+    /// sides give the same count anyway.
+    fn line_of(&self, offset: usize) -> usize {
+        let mut node = &*self.root;
+        let mut offset = offset;
+        let mut line = 0;
+        loop {
+            match node {
+                Node::Internal(children) => {
+                    let (index, inner) =
+                        find_entry(children, offset, |c| c.metrics.bytes, Bias::Left);
+                    line += children[..index]
+                        .iter()
+                        .map(|c| c.metrics.line_breaks)
+                        .sum::<usize>();
+                    node = &children[index].node;
+                    offset = inner;
+                }
+                Node::Leaf(pieces) => {
+                    for piece in pieces {
+                        let upto = offset.min(piece.len);
+                        let buffer = &self.buffers[piece.buffer.index()];
+                        line += buffer.newlines_in(piece.start..piece.start + upto).len();
+                        offset -= upto;
+                    }
+                    return line;
+                }
+            }
+        }
+    }
+
+    /// The offset where `line` starts, or `None` if there is no such
+    /// line. Line `k` starts right after the `k`-th `\n` (counting from
+    /// 1), so this looks for `\n` number `k - 1` counting from 0.
+    ///
+    /// Seeks by line breaks and adds up bytes: the mirror of `line_of`.
+    /// `Bias::Right` because the wanted `\n` is *in* the entry, so
+    /// entries without line breaks are skipped.
+    fn line_start(&self, line: usize) -> Option<usize> {
+        if line == 0 {
+            return Some(0);
+        }
+        if line > self.metrics.line_breaks {
+            return None;
+        }
+        let mut node = &*self.root;
+        let mut newline = line - 1; // which `\n`, counting from 0
+        let mut offset = 0;
+        loop {
+            match node {
+                Node::Internal(children) => {
+                    let (index, inner) =
+                        find_entry(children, newline, |c| c.metrics.line_breaks, Bias::Right);
+                    offset += children[..index].iter().map(|c| c.metrics.bytes).sum::<usize>();
+                    node = &children[index].node;
+                    newline = inner;
+                }
+                Node::Leaf(pieces) => {
+                    for piece in pieces {
+                        let buffer = &self.buffers[piece.buffer.index()];
+                        let newlines = buffer.newlines_in(piece.start..piece.end());
+                        if let Some(&at) = newlines.get(newline) {
+                            return Some(offset + (at - piece.start) + 1);
+                        }
+                        newline -= newlines.len();
+                        offset += piece.len;
+                    }
+                    unreachable!("the metrics promised this newline");
+                }
+            }
+        }
     }
 
     /// The document's text as `&str` chunks, one per piece, in order.
