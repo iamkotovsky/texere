@@ -1,7 +1,7 @@
 //! The summary every tree node keeps about the text below it.
 
 use std::iter::Sum;
-use std::ops::{Add, AddAssign};
+use std::ops::{Add, AddAssign, Sub, SubAssign};
 
 /// How much text a piece, leaf or subtree holds: its length in bytes
 /// and the number of `\n` in it.
@@ -33,6 +33,25 @@ impl Add for Metrics {
 impl AddAssign for Metrics {
     fn add_assign(&mut self, other: Self) {
         *self = *self + other;
+    }
+}
+
+/// `a - b` where `b` is a part of `a`: what is left of a node after a
+/// part of it splits off. Panics (in debug builds) if `b` is bigger.
+impl Sub for Metrics {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self {
+            bytes: self.bytes - other.bytes,
+            line_breaks: self.line_breaks - other.line_breaks,
+        }
+    }
+}
+
+impl SubAssign for Metrics {
+    fn sub_assign(&mut self, other: Self) {
+        *self = *self - other;
     }
 }
 

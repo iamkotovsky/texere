@@ -76,19 +76,37 @@ impl Node {
     /// at offset 0:             [ab], insert "x":         [x] [ab]
     /// ```
     ///
+    /// If this node gets too many entries, it splits: it keeps the left
+    /// half and returns the right half as a new sibling, for the parent
+    /// to put next to it. (`buffers` is for that sibling's metrics.)
+    ///
     /// `Arc::make_mut` gives a mutable child, copying it first only if
     /// another tree still shares it.
-    fn insert(&mut self, offset: usize, new: Piece, added: Metrics) {
+    fn insert(
+        &mut self,
+        offset: usize,
+        new: Piece,
+        added: Metrics,
+        buffers: &[Buffer],
+    ) -> Option<Child> {
         match self {
             Node::Internal(children) => {
                 let (index, inner) =
                     find_entry(children, offset, |c| c.metrics.bytes, Bias::Left);
                 let child = &mut children[index];
                 child.metrics += added;
-                Arc::make_mut(&mut child.node).insert(inner, new, added);
+                let sibling = Arc::make_mut(&mut child.node).insert(inner, new, added, buffers)?;
+                // The child split: what moved into the sibling is no
+                // longer in the child.
+                child.metrics -= sibling.metrics;
+                children.insert(index + 1, sibling);
+                // TODO(next step): split this node if it now has more
+                // than MAX_ENTRIES children.
+                None
             }
             Node::Leaf(pieces) if pieces.is_empty() => {
                 pieces.push(new); // only the root of an empty document
+                None
             }
             Node::Leaf(pieces) => {
                 let (index, inner) = find_entry(pieces, offset, |p| p.len, Bias::Left);
@@ -115,8 +133,17 @@ impl Node {
                     pieces.insert(index + 1, new);
                     pieces.insert(index + 2, right);
                 }
-                // TODO(next step): split the leaf if it now has more
-                // than MAX_ENTRIES pieces.
+                (pieces.len() > MAX_ENTRIES).then(|| {
+                    // Splitting a piece adds two, so a leaf can reach
+                    // MAX_ENTRIES + 2. Either way both halves end up
+                    // with at least MIN_ENTRIES; the left one keeps the
+                    // extra piece of an odd count.
+                    let right = pieces.split_off(pieces.len().div_ceil(2));
+                    Child {
+                        metrics: right.iter().map(|p| piece_metrics(buffers, p)).sum(),
+                        node: Arc::new(Node::Leaf(right)),
+                    }
+                })
             }
         }
     }
@@ -247,8 +274,14 @@ impl PieceTree {
     /// on the way down grows by exactly the new text's metrics, so the
     /// summaries are updated on the way without recounting anything.
     ///
-    /// Not finished: a leaf may end up with more than `MAX_ENTRIES`
-    /// pieces. Splitting it comes next.
+    /// A leaf that gets too many pieces splits, and its parent takes the
+    /// new sibling. If the root splits, the tree grows a level: a new
+    /// root above the old root and its sibling. This is the only way
+    /// the tree gets deeper, and it adds a level above *all* leaves at
+    /// once, so they stay at the same depth.
+    ///
+    /// Not finished: internal nodes don't split yet, so they may end up
+    /// with more than `MAX_ENTRIES` children.
     ///
     /// # Errors
     ///
@@ -268,8 +301,28 @@ impl PieceTree {
         };
         let added = self.piece_metrics(&new);
         self.metrics += added;
-        Arc::make_mut(&mut self.root).insert(offset, new, added);
+        let root = Arc::make_mut(&mut self.root);
+        if let Some(sibling) = root.insert(offset, new, added, &self.buffers) {
+            self.grow_root(sibling);
+        }
         Ok(())
+    }
+
+    /// Put a new root above the old root and `sibling`, the right half
+    /// that split off it.
+    ///
+    /// ```text
+    /// before:  root ─ sibling        after:      new root
+    ///                                           /        \
+    ///                                        root      sibling
+    /// ```
+    fn grow_root(&mut self, sibling: Child) {
+        let left = Child {
+            metrics: self.metrics - sibling.metrics,
+            // Take the old root out, leaving a placeholder for a moment.
+            node: std::mem::replace(&mut self.root, Arc::new(Node::Leaf(Vec::new()))),
+        };
+        self.root = Arc::new(Node::Internal(vec![left, sibling]));
     }
 
     /// The add buffer of `lane`, creating lanes up to it if needed.
@@ -309,14 +362,23 @@ impl PieceTree {
         &self.buffers[piece.buffer.index()].text[piece.start..piece.end()]
     }
 
-    /// The metrics of one piece: its length, and the `\n`s in its part
-    /// of the buffer (a binary search in the buffer's newline list).
+    /// The metrics of one piece (see the free `piece_metrics`).
     fn piece_metrics(&self, piece: &Piece) -> Metrics {
-        let buffer = &self.buffers[piece.buffer.index()];
-        Metrics {
-            bytes: piece.len,
-            line_breaks: buffer.newlines_in(piece.start..piece.end()).len(),
-        }
+        piece_metrics(&self.buffers, piece)
+    }
+}
+
+/// The metrics of one piece: its length, and the `\n`s in its part of
+/// the buffer (a binary search in the buffer's newline list).
+///
+/// A free function taking the buffers rather than only a method, so
+/// that node code, which has a `&mut Node` borrowed out of the tree,
+/// can call it too.
+fn piece_metrics(buffers: &[Buffer], piece: &Piece) -> Metrics {
+    let buffer = &buffers[piece.buffer.index()];
+    Metrics {
+        bytes: piece.len,
+        line_breaks: buffer.newlines_in(piece.start..piece.end()).len(),
     }
 }
 

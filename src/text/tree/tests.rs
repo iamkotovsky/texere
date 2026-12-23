@@ -254,3 +254,91 @@ fn inserting_nothing_changes_nothing() {
     assert_eq!(tree.chunks().count(), 1);
     assert_eq!(tree.lanes.len(), 0, "no add buffer created");
 }
+
+/// Panics unless all leaves are at the same depth and every leaf but a
+/// root leaf holds `MIN_ENTRIES..=MAX_ENTRIES` pieces. (Internal nodes
+/// can't split yet, so their sizes aren't checked.)
+fn check_leaves(tree: &PieceTree) {
+    fn walk(node: &Node, depth: usize, is_root: bool, leaf_depths: &mut Vec<usize>) {
+        match node {
+            Node::Leaf(pieces) => {
+                if !is_root {
+                    assert!(
+                        (MIN_ENTRIES..=MAX_ENTRIES).contains(&pieces.len()),
+                        "leaf with {} pieces",
+                        pieces.len()
+                    );
+                }
+                leaf_depths.push(depth);
+            }
+            Node::Internal(children) => {
+                for child in children {
+                    walk(&child.node, depth + 1, false, leaf_depths);
+                }
+            }
+        }
+    }
+    let mut leaf_depths = Vec::new();
+    walk(&tree.root, 1, true, &mut leaf_depths);
+    assert!(
+        leaf_depths.windows(2).all(|w| w[0] == w[1]),
+        "leaves at different depths: {leaf_depths:?}"
+    );
+}
+
+#[test]
+fn an_overfull_root_leaf_splits_and_grows_a_root() {
+    let mut tree = PieceTree::from_str("abcdefgh");
+    tree.insert(1, "x").unwrap(); // [a] [x] [bcdefgh]
+    assert_eq!(depth(&tree.root), 1);
+    tree.insert(3, "y").unwrap(); // 5 pieces: [a] [x] [b] [y] [cdefgh]
+    assert_eq!(depth(&tree.root), 2);
+    match &*tree.root {
+        Node::Internal(children) => {
+            let sizes: Vec<usize> = children
+                .iter()
+                .map(|c| match &*c.node {
+                    Node::Leaf(pieces) => pieces.len(),
+                    Node::Internal(_) => panic!("expected leaves"),
+                })
+                .collect();
+            assert_eq!(sizes, [3, 2]); // the left half keeps the odd piece
+        }
+        Node::Leaf(_) => panic!("expected a new root"),
+    }
+    assert_eq!(tree.to_string(), "axbycdefgh");
+    check_tree_metrics(&tree);
+    check_leaves(&tree);
+}
+
+#[test]
+fn a_leaf_under_a_root_splits_into_the_root() {
+    let mut tree = PieceTree::from_str("abcdefgh");
+    tree.insert(1, "x").unwrap();
+    tree.insert(3, "y").unwrap(); // root with two leaves
+    tree.insert(9, "z").unwrap(); // splits [cdefgh] in the right leaf
+    tree.insert(11, "w").unwrap(); // right leaf overflows
+    let Node::Internal(children) = &*tree.root else { panic!("expected a root") };
+    assert_eq!(children.len(), 3);
+    assert_eq!(tree.to_string(), "axbycdefgzhw");
+    check_tree_metrics(&tree);
+    check_leaves(&tree);
+}
+
+#[test]
+fn many_inserts_keep_text_metrics_and_leaves_right() {
+    let mut text = String::from("0123456789");
+    let mut tree = PieceTree::from_str(&text);
+    for i in 0..200 {
+        // Spread over the document; ASCII, so every offset is a boundary.
+        let offset = (i * 7919) % (text.len() + 1);
+        let insert = if i % 5 == 0 { "\n" } else { "ab" };
+        tree.insert(offset, insert).unwrap();
+        text.insert_str(offset, insert);
+    }
+    assert_eq!(tree.to_string(), text);
+    assert_eq!(tree.line_count(), 41);
+    check_tree_metrics(&tree);
+    check_leaves(&tree);
+    assert!(depth(&tree.root) >= 2);
+}
