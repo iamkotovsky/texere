@@ -611,6 +611,58 @@ impl PieceTree {
         self.pieces().map(|piece| self.piece_text(piece))
     }
 
+    /// The text in `range` as `&str` chunks, in order, without copying.
+    /// Each chunk is (part of) one piece; there are no empty chunks.
+    ///
+    /// ```text
+    /// pieces:  [> ] [hello] [,] [ world] [!]
+    /// 3..10:          ello   ,   w          → "ello", ",", " w"
+    /// ```
+    ///
+    /// O(log n) to find the start, then O(1) per chunk (amortized: the
+    /// walk climbs the tree only between leaves).
+    ///
+    /// # Errors
+    ///
+    /// See [`PositionError`].
+    pub fn chunks_in(
+        &self,
+        range: Range<usize>,
+    ) -> Result<impl Iterator<Item = &str>, PositionError> {
+        self.check_range(&range)?;
+        let Range { start, end } = range;
+        // An empty range may sit at the document end, where there is no
+        // piece to start from.
+        let (pieces, mut skip) = if start < end {
+            Pieces::from_offset(&self.root, start)
+        } else {
+            (Pieces::empty(), 0)
+        };
+        let mut remaining = end - start;
+        Ok(pieces.map_while(move |piece| {
+            if remaining == 0 {
+                return None; // past the end of the range: stop the walk
+            }
+            // Cut the first piece at the start (`skip`), the last one at
+            // the end (`remaining`).
+            let text = self.piece_text(piece);
+            let to = (skip + remaining).min(text.len());
+            let chunk = &text[skip..to];
+            remaining -= chunk.len();
+            skip = 0;
+            Some(chunk)
+        }))
+    }
+
+    /// The text in `range`, copied into a `String`.
+    ///
+    /// # Errors
+    ///
+    /// See [`PositionError`].
+    pub fn slice(&self, range: Range<usize>) -> Result<String, PositionError> {
+        Ok(self.chunks_in(range)?.collect())
+    }
+
     /// All pieces in document order.
     fn pieces(&self) -> Pieces<'_> {
         Pieces::new(&self.root)
@@ -990,13 +1042,48 @@ struct Pieces<'a> {
 }
 
 impl<'a> Pieces<'a> {
+    /// All pieces, from the first one.
     fn new(root: &'a Node) -> Self {
-        let mut pieces = Self {
-            stack: Vec::new(),
-            leaf: [].iter(),
-        };
+        let mut pieces = Self::empty();
         pieces.descend(root);
         pieces
+    }
+
+    /// An iterator that yields nothing.
+    fn empty() -> Self {
+        Self {
+            stack: Vec::new(),
+            leaf: [].iter(),
+        }
+    }
+
+    /// The pieces from the one containing byte `offset` to the end, and
+    /// the offset inside that first piece. Requires `offset` < the
+    /// document length.
+    ///
+    /// Seeks like `PieceTree::locate`, but at each internal node pushes
+    /// the children to the *right* of the one it enters: exactly what is
+    /// left to visit after that child. From there `next` goes on as if
+    /// the walk had started at the first piece and come this far.
+    fn from_offset(root: &'a Node, mut offset: usize) -> (Self, usize) {
+        let mut pieces = Self::empty();
+        let mut node = root;
+        loop {
+            match node {
+                Node::Internal(children) => {
+                    let (index, inner) =
+                        find_entry(children, offset, |c| c.metrics.bytes, Bias::Right);
+                    pieces.stack.push(children[index + 1..].iter());
+                    node = &children[index].node;
+                    offset = inner;
+                }
+                Node::Leaf(leaf) => {
+                    let (index, inner) = find_entry(leaf, offset, |p| p.len, Bias::Right);
+                    pieces.leaf = leaf[index..].iter();
+                    return (pieces, inner);
+                }
+            }
+        }
     }
 
     /// Go down the leftmost path from `node` to a leaf, pushing the

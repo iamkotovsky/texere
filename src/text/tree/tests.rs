@@ -766,6 +766,90 @@ fn char_boundaries_across_leaves() {
     assert_eq!(backward, boundaries);
 }
 
+// ---- slicing (the same expectations as the table's) ----
+
+/// "> hello, world!" as [> ][hello][,][ world][!]
+fn five_pieces() -> PieceTree {
+    let mut tree = PieceTree::from_str("hello world");
+    tree.insert(5, ",").unwrap();
+    tree.insert(0, "> ").unwrap();
+    tree.insert(tree.len(), "!").unwrap();
+    assert_eq!(chunks(&tree), ["> ", "hello", ",", " world", "!"]);
+    tree
+}
+
+fn chunks(tree: &PieceTree) -> Vec<&str> {
+    tree.chunks().collect()
+}
+
+fn chunks_in(tree: &PieceTree, range: std::ops::Range<usize>) -> Vec<&str> {
+    tree.chunks_in(range).unwrap().collect()
+}
+
+#[test]
+fn chunks_in_cuts_first_and_last_piece() {
+    let tree = five_pieces();
+    assert_eq!(chunks_in(&tree, 3..10), ["ello", ",", " w"]);
+    assert_eq!(tree.slice(3..10), Ok("ello, w".to_string()));
+}
+
+#[test]
+fn chunks_in_inside_one_piece() {
+    let tree = five_pieces();
+    assert_eq!(chunks_in(&tree, 3..5), ["el"]);
+}
+
+#[test]
+fn chunks_in_on_piece_boundaries() {
+    let tree = five_pieces();
+    // 2..8 is exactly [hello][,]: no cutting, [ world] not touched.
+    assert_eq!(chunks_in(&tree, 2..8), ["hello", ","]);
+}
+
+#[test]
+fn chunks_in_whole_document() {
+    let tree = five_pieces();
+    assert_eq!(chunks_in(&tree, 0..tree.len()), chunks(&tree));
+}
+
+#[test]
+fn empty_ranges_have_no_chunks() {
+    let tree = five_pieces();
+    assert_eq!(chunks_in(&tree, 2..2), Vec::<&str>::new()); // at a boundary
+    assert_eq!(chunks_in(&tree, 4..4), Vec::<&str>::new()); // inside a piece
+    assert_eq!(tree.slice(4..4), Ok(String::new()));
+}
+
+#[test]
+#[allow(clippy::reversed_empty_ranges)]
+fn slice_errors() {
+    let tree = PieceTree::from_str("é!");
+    assert_eq!(
+        tree.slice(2..1),
+        Err(PositionError::ReversedRange { start: 2, end: 1 })
+    );
+    assert_eq!(
+        tree.slice(0..4),
+        Err(PositionError::OutOfBounds { offset: 4, len: 3 })
+    );
+    assert_eq!(tree.slice(1..3), Err(PositionError::NotCharBoundary(1)));
+}
+
+#[test]
+fn every_range_of_a_deep_tree() {
+    // Ranges starting and ending in different leaves and subtrees, so the
+    // walk starts in the middle of the tree and climbs to go on.
+    let (text, tree) = one_piece_per_char(40);
+    assert!(depth(&tree.root) >= 3);
+    for start in 0..=text.len() {
+        for end in start..=text.len() {
+            let chunks = chunks_in(&tree, start..end);
+            assert_eq!(chunks.len(), end - start, "one chunk per char-piece");
+            assert_eq!(chunks.concat(), &text[start..end]);
+        }
+    }
+}
+
 mod props {
     use super::*;
     use crate::testing::{char_boundaries, text};
@@ -958,6 +1042,17 @@ mod props {
                     prop_assert_eq!(clipped, point);
                 }
             }
+        }
+
+        #[test]
+        fn slices_match_string((tree, model) in edited_tree(), ends in any::<(Index, Index)>()) {
+            let boundaries = char_boundaries(&model);
+            let (a, b) = (*ends.0.get(&boundaries), *ends.1.get(&boundaries));
+            let range = a.min(b)..a.max(b);
+
+            let chunks: Vec<&str> = tree.chunks_in(range.clone()).unwrap().collect();
+            prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
+            prop_assert_eq!(chunks.concat(), &model[range]);
         }
 
         /// `locate` finds, for every byte offset, the piece the walk over
