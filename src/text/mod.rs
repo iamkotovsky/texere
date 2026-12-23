@@ -16,6 +16,7 @@
 mod buffer;
 mod position;
 mod table;
+mod tree;
 
 pub use position::{Bias, Point, PositionError};
 pub use table::PieceTable;
