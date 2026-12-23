@@ -16,6 +16,8 @@
 
 mod metrics;
 
+use std::fmt;
+use std::slice;
 use std::sync::Arc;
 
 use super::buffer::{Buffer, BufferId};
@@ -128,6 +130,16 @@ impl PieceTree {
         self.metrics.line_breaks + 1
     }
 
+    /// The document's text as `&str` chunks, one per piece, in order.
+    pub fn chunks(&self) -> impl Iterator<Item = &str> {
+        self.pieces().map(|piece| self.piece_text(piece))
+    }
+
+    /// All pieces in document order.
+    fn pieces(&self) -> Pieces<'_> {
+        Pieces::new(&self.root)
+    }
+
     /// Find the piece containing `offset`, and the offset inside it.
     /// `None` for `offset >= len` (there is no piece at the end).
     ///
@@ -156,6 +168,11 @@ impl PieceTree {
                 }
             }
         }
+    }
+
+    /// The text a piece points to.
+    fn piece_text(&self, piece: &Piece) -> &str {
+        &self.buffers[piece.buffer.index()].text[piece.start..piece.end()]
     }
 
     /// The metrics of one piece: its length, and the `\n`s in its part
@@ -192,6 +209,87 @@ fn find_entry<T>(
         offset -= size;
     }
     unreachable!("offset past the end of the node's entries");
+}
+
+/// Iterator over a tree's pieces in document order: a depth-first walk
+/// that keeps its position in an explicit stack instead of recursing,
+/// so it can stop after each piece and go on when asked.
+///
+/// ```text
+///          root            stack: [ root's children still to visit,
+///         /    \                    that child's children still to visit,
+///       n1      n2                  … one level per entry ]
+///      /  \    /  \        leaf:  the current leaf's pieces still to visit
+///     l1  l2  l3  l4
+/// ```
+///
+/// When the current leaf runs out, the deepest level with children left
+/// gives the next child, and the walk goes down its leftmost path to
+/// the next leaf. Levels with nothing left are popped. Memory: one
+/// slice iterator per level, O(depth); no allocation per piece.
+struct Pieces<'a> {
+    stack: Vec<slice::Iter<'a, Child>>,
+    leaf: slice::Iter<'a, Piece>,
+}
+
+impl<'a> Pieces<'a> {
+    fn new(root: &'a Node) -> Self {
+        let mut pieces = Self {
+            stack: Vec::new(),
+            leaf: [].iter(),
+        };
+        pieces.descend(root);
+        pieces
+    }
+
+    /// Go down the leftmost path from `node` to a leaf, pushing the
+    /// remaining children of every internal node on the way.
+    fn descend(&mut self, mut node: &'a Node) {
+        loop {
+            match node {
+                Node::Internal(children) => {
+                    let mut rest = children.iter();
+                    let first = rest.next().expect("internal nodes have children");
+                    self.stack.push(rest);
+                    node = &first.node;
+                }
+                Node::Leaf(pieces) => {
+                    self.leaf = pieces.iter();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+impl<'a> Iterator for Pieces<'a> {
+    type Item = &'a Piece;
+
+    fn next(&mut self) -> Option<&'a Piece> {
+        loop {
+            if let Some(piece) = self.leaf.next() {
+                return Some(piece);
+            }
+            // The leaf is done: move to the next child of the deepest
+            // level that has one. An empty stack means the walk is over.
+            let level = self.stack.last_mut()?;
+            match level.next() {
+                Some(child) => self.descend(&child.node),
+                None => {
+                    self.stack.pop();
+                }
+            }
+        }
+    }
+}
+
+impl fmt::Display for PieceTree {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for chunk in self.chunks() {
+            f.write_str(chunk)?;
+        }
+        Ok(())
+    }
 }
 
 impl Default for PieceTree {
