@@ -378,6 +378,75 @@ fn checker_catches_uneven_leaves() {
     tree.check_invariants();
 }
 
+// Delete, part 1: no rebalancing yet, so these tests check text, length,
+// line count and pieces, not `check_invariants` (nodes may be too small).
+
+#[test]
+fn delete_inside_one_piece_cuts_it_in_two() {
+    let mut tree = PieceTree::from_str("abcdef");
+    tree.delete(2..4).unwrap();
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["ab", "ef"]);
+    assert_eq!(tree.len(), 4);
+}
+
+#[test]
+fn delete_across_pieces_keeps_the_outer_parts() {
+    let mut tree = PieceTree::from_str("> hello world!");
+    tree.insert(7, ",").unwrap(); // [> hello] [,] [ world!]
+    tree.delete(3..10).unwrap(); // "ello, w"
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["> h", "orld!"]);
+}
+
+#[test]
+fn delete_whole_pieces_and_everything() {
+    let mut tree = PieceTree::from_str("ab\ncd");
+    tree.insert(2, "XY").unwrap(); // [ab] [XY] [\ncd]
+    tree.delete(2..4).unwrap();
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["ab", "\ncd"]);
+    tree.delete(0..tree.len()).unwrap();
+    assert_eq!(tree.chunks().count(), 0);
+    assert_eq!((tree.len(), tree.line_count()), (0, 1));
+}
+
+#[test]
+fn delete_across_leaves_takes_several_rounds() {
+    let (mut text, mut tree) = one_piece_per_char(70);
+    text.insert_str(10, "\n\n");
+    tree.insert(10, "\n\n").unwrap();
+    // 5..50 spans many leaves and the newlines; then smaller ranges.
+    for range in [5..50, 0..3, 10..20, 0..1] {
+        tree.delete(range.clone()).unwrap();
+        text.replace_range(range, "");
+        assert_eq!(tree.to_string(), text);
+        assert_eq!(tree.len(), text.len());
+        assert_eq!(tree.line_count(), text.matches('\n').count() + 1);
+    }
+}
+
+#[test]
+fn deleting_nothing_changes_nothing() {
+    let mut tree = PieceTree::from_str("abc");
+    tree.delete(1..1).unwrap();
+    assert_eq!(tree.chunks().count(), 1);
+}
+
+#[test]
+fn delete_rejects_bad_ranges() {
+    let mut tree = PieceTree::from_str("héllo");
+    #[allow(clippy::reversed_empty_ranges)]
+    let reversed = 3..1;
+    assert_eq!(
+        tree.delete(reversed),
+        Err(PositionError::ReversedRange { start: 3, end: 1 })
+    );
+    assert_eq!(tree.delete(0..2), Err(PositionError::NotCharBoundary(2)));
+    assert_eq!(
+        tree.delete(0..9),
+        Err(PositionError::OutOfBounds { offset: 9, len: 6 })
+    );
+    assert_eq!(tree.to_string(), "héllo");
+}
+
 mod props {
     use super::*;
     use crate::testing::{char_boundaries, text};

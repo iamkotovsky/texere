@@ -17,6 +17,7 @@
 mod metrics;
 
 use std::fmt;
+use std::ops::Range;
 use std::slice;
 use std::sync::Arc;
 
@@ -152,6 +153,41 @@ impl Node {
                         node: Arc::new(Node::Leaf(right)),
                     }
                 })
+            }
+        }
+    }
+
+    /// One round of `PieceTree::delete`: remove the bytes from `start`
+    /// up to `end` (relative to this node) that lie in the leaf holding
+    /// `start`, and return the metrics of what was removed. Every child
+    /// on the way down shrinks by exactly that.
+    ///
+    /// Requires `start < end` and `start` < this node's bytes. `end` may
+    /// lie past this node; the part beyond it is left for later rounds.
+    ///
+    /// Not finished: the leaf may end up with too few pieces (even none)
+    /// or, when the cut is inside one piece, one too many.
+    fn delete(&mut self, start: usize, end: usize, buffers: &[Buffer]) -> Metrics {
+        match self {
+            Node::Internal(children) => {
+                // `start` goes right: the child holding the first byte
+                // to delete, not the one ending there.
+                let (index, inner) =
+                    find_entry(children, start, |c| c.metrics.bytes, Bias::Right);
+                let child = &mut children[index];
+                // Only what lies in this child; later rounds do the rest.
+                let inner_end = (inner + (end - start)).min(child.metrics.bytes);
+                let removed = Arc::make_mut(&mut child.node).delete(inner, inner_end, buffers);
+                child.metrics -= removed;
+                removed
+            }
+            Node::Leaf(pieces) => {
+                let metrics = |pieces: &[Piece]| -> Metrics {
+                    pieces.iter().map(|p| piece_metrics(buffers, p)).sum()
+                };
+                let before = metrics(pieces);
+                cut(pieces, start, end.min(before.bytes));
+                before - metrics(pieces)
             }
         }
     }
@@ -341,6 +377,42 @@ impl PieceTree {
         self.lanes[lane]
     }
 
+    /// Delete the bytes in `range`.
+    ///
+    /// Works in rounds: each round removes the part of the range that
+    /// lies in one leaf (the leaf holding `range.start`), then the range
+    /// shrinks by what was removed, until it is empty. Each round changes
+    /// a single leaf, which keeps fixing the tree's shape simple.
+    /// O(k · log n) for a range over k leaves.
+    ///
+    /// Not finished: nodes may end up too small or too big.
+    ///
+    /// # Errors
+    ///
+    /// `ReversedRange`, `OutOfBounds` or `NotCharBoundary`; the tree is
+    /// unchanged then.
+    pub fn delete(&mut self, range: Range<usize>) -> Result<(), PositionError> {
+        self.check_range(&range)?;
+        let Range { start, mut end } = range;
+        while start < end {
+            let root = Arc::make_mut(&mut self.root);
+            let removed = root.delete(start, end, &self.buffers);
+            self.metrics -= removed;
+            end -= removed.bytes;
+        }
+        Ok(())
+    }
+
+    /// Check that `range` is ordered and both ends are valid positions.
+    fn check_range(&self, range: &Range<usize>) -> Result<(), PositionError> {
+        let &Range { start, end } = range;
+        if start > end {
+            return Err(PositionError::ReversedRange { start, end });
+        }
+        self.check_position(start)?;
+        self.check_position(end)
+    }
+
     /// Check that `offset` is in bounds and on a char boundary.
     ///
     /// Piece boundaries are always char boundaries (invariant), so only
@@ -450,6 +522,45 @@ impl PieceTree {
         }
         metrics
     }
+}
+
+/// Remove bytes `start..end` (relative to the leaf) from a leaf's
+/// pieces. Each piece keeps what lies outside the range: all of it, a
+/// left part, a right part, both (a cut inside one piece), or nothing.
+///
+/// ```text
+/// [ab] [cdef] [gh], cut 3..7:   [ab] [c] [h]
+/// [abcdef],         cut 2..4:   [ab] [ef]     (one piece more)
+/// ```
+///
+/// Requires `start < end`: an empty cut inside a piece would split it
+/// for nothing.
+fn cut(pieces: &mut Vec<Piece>, start: usize, end: usize) {
+    debug_assert!(start < end);
+    let mut kept = Vec::with_capacity(pieces.len() + 1);
+    let mut piece_start = 0;
+    for &piece in pieces.iter() {
+        let piece_end = piece_start + piece.len;
+        if piece_end <= start || piece_start >= end {
+            kept.push(piece); // outside the range
+        } else {
+            if piece_start < start {
+                kept.push(Piece {
+                    len: start - piece_start,
+                    ..piece
+                });
+            }
+            if piece_end > end {
+                kept.push(Piece {
+                    start: piece.start + (end - piece_start),
+                    len: piece_end - end,
+                    ..piece
+                });
+            }
+        }
+        piece_start = piece_end;
+    }
+    *pieces = kept;
 }
 
 /// The metrics of one piece: its length, and the `\n`s in its part of
