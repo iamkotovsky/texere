@@ -10,10 +10,15 @@
 //!   [ "Hello " "world\n" "fo" ]        [ "o\nbar" "\n" "baz" ]
 //! ```
 
+// The tree is built up step by step and isn't used outside its tests
+// until it replaces the table; until then its unused parts would warn.
+#![cfg_attr(not(test), allow(dead_code))]
+
 mod metrics;
 
 use std::sync::Arc;
 
+use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use metrics::Metrics;
 
@@ -62,3 +67,83 @@ struct Child {
     metrics: Metrics,
     node: Arc<Node>,
 }
+
+/// A document as a B-tree of pieces.
+///
+/// Same buffers as the table: buffer 0 holds the original text, the
+/// others are append-only add buffers.
+#[derive(Debug)]
+pub struct PieceTree {
+    buffers: Vec<Buffer>,
+    root: Arc<Node>,
+    /// The root's metrics: the whole document's. The root has no parent
+    /// `Child` to keep them in, so the tree keeps them.
+    metrics: Metrics,
+}
+
+impl PieceTree {
+    /// An empty document.
+    pub fn new() -> Self {
+        Self::from_str("")
+    }
+
+    /// A document holding `text`, which becomes the original buffer.
+    ///
+    /// The whole text is one piece, so the tree starts as a single leaf.
+    #[allow(clippy::should_implement_trait)] // FromStr can fail; this can't
+    pub fn from_str(text: &str) -> Self {
+        let mut tree = Self {
+            buffers: vec![Buffer::new(text)],
+            root: Arc::new(Node::Leaf(Vec::new())),
+            metrics: Metrics::default(),
+        };
+        if !text.is_empty() {
+            // no empty pieces
+            let piece = Piece {
+                buffer: BufferId::new(0),
+                start: 0,
+                len: text.len(),
+            };
+            tree.metrics = tree.piece_metrics(&piece);
+            tree.root = Arc::new(Node::Leaf(vec![piece]));
+        }
+        tree
+    }
+
+    /// Length of the document in bytes. O(1).
+    pub fn len(&self) -> usize {
+        self.metrics.bytes
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Number of lines: line breaks + 1. O(1).
+    ///
+    /// Only `\n` counts as a line break. An empty document has one empty
+    /// line, and a trailing `\n` starts an empty last line: `"a\n"` has
+    /// 2 lines.
+    pub fn line_count(&self) -> usize {
+        self.metrics.line_breaks + 1
+    }
+
+    /// The metrics of one piece: its length, and the `\n`s in its part
+    /// of the buffer (a binary search in the buffer's newline list).
+    fn piece_metrics(&self, piece: &Piece) -> Metrics {
+        let buffer = &self.buffers[piece.buffer.index()];
+        Metrics {
+            bytes: piece.len,
+            line_breaks: buffer.newlines_in(piece.start..piece.end()).len(),
+        }
+    }
+}
+
+impl Default for PieceTree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests;
