@@ -77,9 +77,8 @@ impl Node {
     /// at offset 0:             [ab], insert "x":         [x] [ab]
     /// ```
     ///
-    /// If this node gets too many entries, it splits: it keeps the left
-    /// half and returns the right half as a new sibling, for the parent
-    /// to put next to it. (`buffers` is for that sibling's metrics.)
+    /// Returns the sibling this node split off if it got too many
+    /// entries (see `split_if_overfull`). `buffers` is for its metrics.
     ///
     /// `Arc::make_mut` gives a mutable child, copying it first only if
     /// another tree still shares it.
@@ -97,25 +96,10 @@ impl Node {
                 let child = &mut children[index];
                 child.metrics += added;
                 let sibling = Arc::make_mut(&mut child.node).insert(inner, new, added, buffers)?;
-                // The child split: what moved into the sibling is no
-                // longer in the child.
-                child.metrics -= sibling.metrics;
-                children.insert(index + 1, sibling);
-                // An internal node gains at most one child per insert, so
-                // it overflows to MAX_ENTRIES + 1 and splits into halves
-                // of at least MIN_ENTRIES. The sibling's metrics are the
-                // sum of its children's: no buffers needed.
-                (children.len() > MAX_ENTRIES).then(|| {
-                    let right = children.split_off(children.len().div_ceil(2));
-                    Child {
-                        metrics: right.iter().map(|c| c.metrics).sum(),
-                        node: Arc::new(Node::Internal(right)),
-                    }
-                })
+                put_sibling(children, index, sibling);
             }
             Node::Leaf(pieces) if pieces.is_empty() => {
                 pieces.push(new); // only the root of an empty document
-                None
             }
             Node::Leaf(pieces) => {
                 let (index, inner) = find_entry(pieces, offset, |p| p.len, Bias::Left);
@@ -142,19 +126,9 @@ impl Node {
                     pieces.insert(index + 1, new);
                     pieces.insert(index + 2, right);
                 }
-                (pieces.len() > MAX_ENTRIES).then(|| {
-                    // Splitting a piece adds two, so a leaf can reach
-                    // MAX_ENTRIES + 2. Either way both halves end up
-                    // with at least MIN_ENTRIES; the left one keeps the
-                    // extra piece of an odd count.
-                    let right = pieces.split_off(pieces.len().div_ceil(2));
-                    Child {
-                        metrics: right.iter().map(|p| piece_metrics(buffers, p)).sum(),
-                        node: Arc::new(Node::Leaf(right)),
-                    }
-                })
             }
         }
+        self.split_if_overfull(buffers)
     }
 
     /// One round of `PieceTree::delete`: remove the bytes from `start`
@@ -165,10 +139,17 @@ impl Node {
     /// Requires `start < end` and `start` < this node's bytes. `end` may
     /// lie past this node; the part beyond it is left for later rounds.
     ///
-    /// Not finished: the leaf may end up with too few pieces (even none)
-    /// or, when the cut is inside one piece, one too many.
-    fn delete(&mut self, start: usize, end: usize, buffers: &[Buffer]) -> Metrics {
-        match self {
+    /// A cut inside one piece leaves one piece more, so like `insert`
+    /// this may split the leaf and return a sibling, all the way up.
+    ///
+    /// Not finished: the leaf may end up with too few pieces (even none).
+    fn delete(
+        &mut self,
+        start: usize,
+        end: usize,
+        buffers: &[Buffer],
+    ) -> (Metrics, Option<Child>) {
+        let removed = match self {
             Node::Internal(children) => {
                 // `start` goes right: the child holding the first byte
                 // to delete, not the one ending there.
@@ -177,8 +158,12 @@ impl Node {
                 let child = &mut children[index];
                 // Only what lies in this child; later rounds do the rest.
                 let inner_end = (inner + (end - start)).min(child.metrics.bytes);
-                let removed = Arc::make_mut(&mut child.node).delete(inner, inner_end, buffers);
+                let (removed, sibling) =
+                    Arc::make_mut(&mut child.node).delete(inner, inner_end, buffers);
                 child.metrics -= removed;
+                if let Some(sibling) = sibling {
+                    put_sibling(children, index, sibling);
+                }
                 removed
             }
             Node::Leaf(pieces) => {
@@ -189,8 +174,47 @@ impl Node {
                 cut(pieces, start, end.min(before.bytes));
                 before - metrics(pieces)
             }
+        };
+        (removed, self.split_if_overfull(buffers))
+    }
+
+    /// If this node has more than `MAX_ENTRIES` entries, keep the left
+    /// half and return the right half as a new sibling, for the parent
+    /// to put next to it (see `put_sibling`).
+    ///
+    /// How far over can a node be? A leaf gains up to two pieces from an
+    /// insert (left + new + right) and one from a delete (a cut inside a
+    /// piece); an internal node gains one child. Halving 5 or 6 entries
+    /// gives halves of at least `MIN_ENTRIES`; the left one keeps the
+    /// extra entry of an odd count.
+    fn split_if_overfull(&mut self, buffers: &[Buffer]) -> Option<Child> {
+        match self {
+            Node::Leaf(pieces) if pieces.len() > MAX_ENTRIES => {
+                let right = pieces.split_off(pieces.len().div_ceil(2));
+                Some(Child {
+                    metrics: right.iter().map(|p| piece_metrics(buffers, p)).sum(),
+                    node: Arc::new(Node::Leaf(right)),
+                })
+            }
+            Node::Internal(children) if children.len() > MAX_ENTRIES => {
+                let right = children.split_off(children.len().div_ceil(2));
+                Some(Child {
+                    // The sum of what the children already store.
+                    metrics: right.iter().map(|c| c.metrics).sum(),
+                    node: Arc::new(Node::Internal(right)),
+                })
+            }
+            _ => None,
         }
     }
+}
+
+/// Put `sibling`, which split off `children[index]`, right after it.
+/// What moved into the sibling is no longer in the child, so the
+/// child's metrics shrink by the sibling's.
+fn put_sibling(children: &mut Vec<Child>, index: usize, sibling: Child) {
+    children[index].metrics -= sibling.metrics;
+    children.insert(index + 1, sibling);
 }
 
 /// An internal node's link to one child, with the child's metrics.
@@ -385,7 +409,7 @@ impl PieceTree {
     /// a single leaf, which keeps fixing the tree's shape simple.
     /// O(k · log n) for a range over k leaves.
     ///
-    /// Not finished: nodes may end up too small or too big.
+    /// Not finished: nodes may end up too small.
     ///
     /// # Errors
     ///
@@ -396,9 +420,12 @@ impl PieceTree {
         let Range { start, mut end } = range;
         while start < end {
             let root = Arc::make_mut(&mut self.root);
-            let removed = root.delete(start, end, &self.buffers);
+            let (removed, sibling) = root.delete(start, end, &self.buffers);
             self.metrics -= removed;
             end -= removed.bytes;
+            if let Some(sibling) = sibling {
+                self.grow_root(sibling); // after the metrics update: it uses them
+            }
         }
         Ok(())
     }

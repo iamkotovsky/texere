@@ -424,6 +424,26 @@ fn delete_across_leaves_takes_several_rounds() {
 }
 
 #[test]
+fn a_cut_inside_a_piece_can_split_the_root_leaf() {
+    let mut tree = tree_with_cuts("abcdefgh", &[1, 2, 3]); // [a] [b] [c] [defgh]
+    tree.delete(4..6).unwrap(); // [a] [b] [c] [d] [gh]: 5 pieces
+    assert_eq!(depth(&tree.root), 2);
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["a", "b", "c", "d", "gh"]);
+    tree.check_invariants(); // no node got too small, so this holds
+}
+
+#[test]
+fn a_cut_inside_a_piece_can_split_a_leaf_into_its_parent() {
+    let text = "Hello world\nfoo\nbar\nbaz";
+    let mut tree = tree_with_cuts(text, &[2, 6, 11, 12, 14, 16, 19]); // [4] [4]
+    tree.delete(21..22).unwrap(); // "\nbaz" → "\nb" "z": the right leaf has 5
+    let Node::Internal(children) = &*tree.root else { panic!("expected a root") };
+    assert_eq!(children.len(), 3);
+    assert_eq!(tree.to_string(), "Hello world\nfoo\nbar\nbz");
+    tree.check_invariants();
+}
+
+#[test]
 fn deleting_nothing_changes_nothing() {
     let mut tree = PieceTree::from_str("abc");
     tree.delete(1..1).unwrap();
