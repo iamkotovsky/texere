@@ -549,14 +549,85 @@ mod props {
     use proptest::prelude::*;
     use proptest::sample::Index;
 
-    /// The seed of one insert: where, and what. `None` means "right after
-    /// the previous insert", like typing, so runs of inserts that extend
-    /// a piece happen often instead of almost never.
-    type RawInsert = (Option<Index>, String);
+    /// The seed of one edit. Positions are `Index` seeds that become char
+    /// boundaries once the text is known; `None` means "at the cursor",
+    /// where the previous edit ended. That makes typing runs (which
+    /// extend a piece) and backspacing common instead of almost never.
+    #[derive(Debug, Clone)]
+    enum RawEdit {
+        Insert(Option<Index>, String),
+        /// Delete the range between two random positions.
+        Delete(Index, Index),
+        /// Delete the char before the cursor, if there is one.
+        Backspace,
+    }
 
-    /// Enough inserts to build trees of depth 3–4 with `MAX_ENTRIES` 4.
-    fn raw_inserts() -> impl Strategy<Value = Vec<RawInsert>> {
-        prop::collection::vec((prop::option::of(any::<Index>()), text(4)), 0..80)
+    /// Mostly inserts, so trees still grow to depth 3–4 with
+    /// `MAX_ENTRIES` 4, but with enough deletes to shrink them again.
+    fn raw_edits() -> impl Strategy<Value = Vec<RawEdit>> {
+        let edit = prop_oneof![
+            6 => (prop::option::of(any::<Index>()), text(4))
+                .prop_map(|(at, text)| RawEdit::Insert(at, text)),
+            1 => (any::<Index>(), any::<Index>()).prop_map(|(a, b)| RawEdit::Delete(a, b)),
+            2 => Just(RawEdit::Backspace),
+        ];
+        prop::collection::vec(edit, 0..100)
+    }
+
+    /// The same edit on the model, the table and the tree. Returns the
+    /// new cursor.
+    fn apply_edit(
+        model: &mut String,
+        table: &mut PieceTable,
+        tree: &mut PieceTree,
+        cursor: usize,
+        edit: RawEdit,
+    ) -> usize {
+        let range = match edit {
+            RawEdit::Insert(at, text) => {
+                let offset = match at {
+                    Some(index) => *index.get(&char_boundaries(model)),
+                    None => cursor,
+                };
+                model.insert_str(offset, &text);
+                table.insert(offset, &text).unwrap();
+                tree.insert(offset, &text).unwrap();
+                return offset + text.len();
+            }
+            RawEdit::Delete(a, b) => {
+                let boundaries = char_boundaries(model);
+                let (a, b) = (*a.get(&boundaries), *b.get(&boundaries));
+                a.min(b)..a.max(b)
+            }
+            RawEdit::Backspace => match model[..cursor].chars().next_back() {
+                Some(c) => cursor - c.len_utf8()..cursor,
+                None => cursor..cursor,
+            },
+        };
+        model.replace_range(range.clone(), "");
+        table.delete(range.clone()).unwrap();
+        tree.delete(range.clone()).unwrap();
+        // The cursor stays at the same text: before the range, it doesn't
+        // move; inside, it goes to the start; after, it moves left.
+        if cursor <= range.start {
+            cursor
+        } else {
+            range.start + cursor.saturating_sub(range.end)
+        }
+    }
+
+    /// A tree shaped by random edits, and the `String` it should equal.
+    fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
+        (text(20), raw_edits()).prop_map(|(initial, edits)| {
+            let mut model = initial.clone();
+            let mut table = PieceTable::from_str(&initial);
+            let mut tree = PieceTree::from_str(&initial);
+            let mut cursor = 0;
+            for edit in edits {
+                cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
+            }
+            (tree, model)
+        })
     }
 
     proptest! {
@@ -569,24 +640,18 @@ mod props {
         }
 
         /// The tree must behave exactly like the table: same text, and
-        /// the same pieces, because both use the same split and extend
-        /// rules. Checked after *every* insert, so a failure points at
-        /// the insert that broke it.
+        /// the same pieces, because both cut and extend pieces by the
+        /// same rules (rebalancing moves pieces between nodes, it never
+        /// joins them). Checked after *every* edit, so a failure points
+        /// at the edit that broke it.
         #[test]
-        fn inserts_match_the_table(initial in text(20), inserts in raw_inserts()) {
+        fn edits_match_the_table(initial in text(20), edits in raw_edits()) {
             let mut model = initial.clone();
             let mut table = PieceTable::from_str(&initial);
             let mut tree = PieceTree::from_str(&initial);
-            let mut cursor = 0; // where typing would continue
-            for (at, text) in inserts {
-                let offset = match at {
-                    Some(index) => *index.get(&char_boundaries(&model)),
-                    None => cursor,
-                };
-                model.insert_str(offset, &text);
-                table.insert(offset, &text).unwrap();
-                tree.insert(offset, &text).unwrap();
-                cursor = offset + text.len();
+            let mut cursor = 0;
+            for edit in edits {
+                cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
 
                 tree.check_invariants();
                 prop_assert_eq!(tree.len(), model.len());
@@ -601,17 +666,7 @@ mod props {
         /// `locate` finds, for every byte offset, the piece the walk over
         /// all pieces says contains it, and the right offset inside it.
         #[test]
-        fn locate_agrees_with_chunks(initial in text(20), inserts in raw_inserts()) {
-            let mut tree = PieceTree::from_str(&initial);
-            let mut cursor = 0;
-            for (at, text) in inserts {
-                let offset = match at {
-                    Some(index) => *index.get(&char_boundaries(&tree.to_string())),
-                    None => cursor,
-                };
-                tree.insert(offset, &text).unwrap();
-                cursor = offset + text.len();
-            }
+        fn locate_agrees_with_pieces((tree, _) in edited_tree()) {
             let mut piece_start = 0;
             for piece in tree.pieces() {
                 for inner in 0..piece.len {
