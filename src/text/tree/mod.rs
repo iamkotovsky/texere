@@ -495,6 +495,117 @@ impl PieceTree {
         }
     }
 
+    /// Is `offset` a valid position: inside the document and not inside
+    /// a char? Like `str::is_char_boundary`.
+    pub fn is_char_boundary(&self, offset: usize) -> bool {
+        match self.locate(offset) {
+            // Piece starts are always boundaries (invariant).
+            Some((piece, inner)) => inner == 0 || self.piece_text(&piece).is_char_boundary(inner),
+            None => offset == self.len(),
+        }
+    }
+
+    /// The smallest char boundary after `offset`: where the cursor goes
+    /// when it moves one char right. `None` at or past the document end.
+    ///
+    /// Works for *any* offset, even one inside a char, so it never
+    /// fails: its result is always a valid position.
+    ///
+    /// ```text
+    /// "aé🦀":  boundaries 0, 1, 3, 7
+    /// next(0) = 1   next(1) = 3   next(2) = 3 (inside é)   next(7) = None
+    /// ```
+    pub fn next_char_boundary(&self, offset: usize) -> Option<usize> {
+        let (piece, inner) = self.locate(offset)?;
+        let text = self.piece_text(&piece);
+        // The piece ends on a boundary, so this always finds one.
+        let next = (inner + 1..=text.len()).find(|&i| text.is_char_boundary(i))?;
+        Some(offset - inner + next)
+    }
+
+    /// The largest char boundary before `offset`: where the cursor goes
+    /// when it moves one char left. `None` at the document start.
+    ///
+    /// Like `next_char_boundary`, it works for any offset and never
+    /// fails. (Past the document end that is the document end.)
+    ///
+    /// ```text
+    /// "aé🦀":  boundaries 0, 1, 3, 7
+    /// prev(7) = 3   prev(3) = 1   prev(2) = 1 (inside é)   prev(0) = None
+    /// ```
+    pub fn prev_char_boundary(&self, offset: usize) -> Option<usize> {
+        if offset == 0 {
+            return None;
+        }
+        if offset > self.len() {
+            return Some(self.len());
+        }
+        // Locate the byte just before `offset`: that char may start in the
+        // previous piece (even the previous leaf) when `offset` is on a
+        // piece boundary.
+        let (piece, inner) = self.locate(offset - 1)?;
+        let text = self.piece_text(&piece);
+        // Offset 0 of the piece is a boundary, so this always finds one.
+        let prev = (0..=inner).rev().find(|&i| text.is_char_boundary(i))?;
+        Some(offset - 1 - inner + prev)
+    }
+
+    /// Snap `offset` to the nearest valid position instead of failing.
+    ///
+    /// - past the document end → the document end,
+    /// - inside a char → its start (`Bias::Left`) or end (`Bias::Right`),
+    /// - already valid → unchanged.
+    ///
+    /// For positions from outside that should be fixed rather than
+    /// rejected, e.g. a mouse click mapped into the middle of a char.
+    ///
+    /// ```text
+    /// "aé🦀":  clip(2, Left) = 1   clip(2, Right) = 3   clip(99, _) = 7
+    /// ```
+    pub fn clip(&self, offset: usize, bias: Bias) -> usize {
+        if offset >= self.len() {
+            return self.len();
+        }
+        if self.is_char_boundary(offset) {
+            return offset;
+        }
+        let snapped = match bias {
+            Bias::Left => self.prev_char_boundary(offset),
+            Bias::Right => self.next_char_boundary(offset),
+        };
+        snapped.expect("inside a char there is a boundary on both sides")
+    }
+
+    /// Snap `point` to the nearest valid position instead of failing.
+    ///
+    /// - below the last line → the document end,
+    /// - past the end of its line → the line end (before its `\n`),
+    /// - inside a char → its start (`Bias::Left`) or end (`Bias::Right`),
+    /// - already valid → unchanged.
+    ///
+    /// For clicks past the end of a line or below the last line.
+    ///
+    /// ```text
+    /// "ab\né":  (0, 9) → (0, 2)    (1, 1) Left → (1, 0)    (5, 0) → (1, 2)
+    /// ```
+    pub fn clip_point(&self, point: Point, bias: Bias) -> Point {
+        let Some(line_start) = self.line_start(point.line) else {
+            return self
+                .offset_to_point(self.len())
+                .expect("the document end is a valid position");
+        };
+        // The line ends at its `\n` (one before the next line's start),
+        // or at the document end on the last line.
+        let line_end = self
+            .line_start(point.line + 1)
+            .map_or(self.len(), |next_start| next_start - 1);
+        let offset = line_start.saturating_add(point.byte_col).min(line_end);
+        // Line starts and ends are char boundaries, so snapping stays
+        // on the same line.
+        let offset = self.clip(offset, bias);
+        Point::new(point.line, offset - line_start)
+    }
+
     /// The document's text as `&str` chunks, one per piece, in order.
     pub fn chunks(&self) -> impl Iterator<Item = &str> {
         self.pieces().map(|piece| self.piece_text(piece))
