@@ -128,6 +128,36 @@ impl PieceTree {
         self.metrics.line_breaks + 1
     }
 
+    /// Find the piece containing `offset`, and the offset inside it.
+    /// `None` for `offset >= len` (there is no piece at the end).
+    ///
+    /// Walks from the root down to a leaf. At each internal node it
+    /// subtracts the bytes of the children it skips, so the offset
+    /// becomes relative to the child it enters. O(depth · MAX_ENTRIES).
+    ///
+    /// Same rule as the table: an offset on a boundary belongs to the
+    /// piece that starts there, so `inner == 0` means "at a boundary".
+    fn locate(&self, offset: usize) -> Option<(Piece, usize)> {
+        if offset >= self.len() {
+            return None;
+        }
+        let mut node = &*self.root;
+        let mut offset = offset;
+        loop {
+            match node {
+                Node::Internal(children) => {
+                    let (index, inner) = find_entry(children, offset, |c| c.metrics.bytes);
+                    node = &children[index].node;
+                    offset = inner;
+                }
+                Node::Leaf(pieces) => {
+                    let (index, inner) = find_entry(pieces, offset, |p| p.len);
+                    return Some((pieces[index], inner));
+                }
+            }
+        }
+    }
+
     /// The metrics of one piece: its length, and the `\n`s in its part
     /// of the buffer (a binary search in the buffer's newline list).
     fn piece_metrics(&self, piece: &Piece) -> Metrics {
@@ -137,6 +167,31 @@ impl PieceTree {
             line_breaks: buffer.newlines_in(piece.start..piece.end()).len(),
         }
     }
+}
+
+/// Find the entry containing `offset` in a node's entries, where `size`
+/// says how much of the offset each entry covers. Returns the entry's
+/// index and the offset inside it.
+///
+/// An offset on a boundary belongs to the entry that starts there
+/// (`offset < size`, not `<=`). The same scan works for children
+/// (`size` = their bytes, or later their line breaks) and pieces.
+///
+/// Requires `offset` < total size: the caller checks the bounds, and an
+/// offset past the end is a bug.
+fn find_entry<T>(
+    entries: &[T],
+    mut offset: usize,
+    size: impl Fn(&T) -> usize,
+) -> (usize, usize) {
+    for (index, entry) in entries.iter().enumerate() {
+        let size = size(entry);
+        if offset < size {
+            return (index, offset);
+        }
+        offset -= size;
+    }
+    unreachable!("offset past the end of the node's entries");
 }
 
 impl Default for PieceTree {
