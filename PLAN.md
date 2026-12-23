@@ -1,4 +1,4 @@
-# edbuff — plan
+# texere — plan
 
 A small framework for text editors: a piece-tree text buffer with
 first-class multi-cursor selections and undo history. Both a learning
@@ -24,7 +24,7 @@ project and the foundation for my own editor.
 ## Architecture
 
 ```
-edbuff
+texere
 ├── change/      Edit, Changes: build, apply, map_pos, invert, compose
 ├── text/        PieceTable (later PieceTree), buffers, positions
 ├── selection/   Selection { anchor, head }, SelectionSet
@@ -167,7 +167,7 @@ loading of big files.
   stale input is normal (LSP edits or formatter output computed for an
   older version), and a panic would lose unsaved work.
 - `panic!` / `unreachable!` only for broken internal invariants, i.e.
-  bugs in edbuff itself.
+  bugs in texere itself.
 - One error enum per kind of failure, listing only what that function
   can return (`EditError` for building, `ApplyError` for applying).
 - `Option` where there is exactly one way to fail (`map_pos`).

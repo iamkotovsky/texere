@@ -1,4 +1,8 @@
-//! edbuff — an editor buffer framework.
+//! texere — the core of a text editor: text storage, edits, selections
+//! and history.
+//!
+//! The name is Latin for "to weave", the root of the word *text*: a
+//! document here is woven together from pieces of text.
 //!
 //! Layers (see `PLAN.md`):
 //!

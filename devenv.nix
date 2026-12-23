@@ -14,7 +14,7 @@
   ];
 
   enterShell = ''
-    echo "edbuff dev shell: $(rustc --version)"
+    echo "texere dev shell: $(rustc --version)"
   '';
 
   enterTest = ''
