@@ -9,3 +9,10 @@ license = "MIT OR Apache-2.0"
 
 [dev-dependencies]
 proptest = "1"
+criterion = "0.8"
+
+# A benchmark file in benches/. `harness = false`: criterion brings its
+# own `main` (criterion_main!) instead of the built-in test runner.
+[[bench]]
+name = "text"
+harness = false
