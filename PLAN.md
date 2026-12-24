@@ -174,8 +174,10 @@ loading of big files.
 
 ### Changes (done: `src/change/`)
 
-- **Input format: edit list.** `Edit { range, text }`, offsets in the
-  OLD document. Insert = empty range, delete = empty text.
+- **Input format: edit list.** `Edit<'a> { range, text: Cow<'a, str> }`,
+  offsets in the OLD document; the text is borrowed when possible, so N
+  cursors typing the same `"a"` allocate nothing. Insert = empty range,
+  delete = empty text.
   `Changes::from_edits(doc, edits)` validates against `doc` and returns
   `EditError`: `ReversedRange`, `OutOfBounds`, `Overlap` (overlapping or
   unsorted), `NotCharBoundary`. Edits must be sorted; sorting is the
@@ -184,13 +186,18 @@ loading of big files.
 - **Storage format: operation sequence** (as in Helix / CodeMirror 6):
 
   ```rust
-  enum Operation { Retain(usize), Delete(usize), Insert(Text) }
-  struct Changes { ops: Vec<Operation>, len_before: usize, len_after: usize }
+  enum Op { Retain(usize), Delete(usize), Insert(usize) }   // private
+  struct Changes { ops: Vec<Op>, text: String, len_before, len_after }
+  enum Operation<'a> { Retain(usize), Delete(usize), Insert(&'a str) }
   ```
 
   Covers the whole document; invariants:
   `Σ Retain + Σ Delete == len_before`, `Σ Retain + Σ Insert.len == len_after`.
   Stored lengths catch applying `Changes` to the wrong document.
+  All inserted text lives in one `String` in op order; an `Insert`
+  stores only its length. One allocation per `Changes` instead of one
+  per insert. `ops()` hands out `Operation<'_>` values borrowing their
+  text.
 - **Canonical form**, kept by the builder (`retain` / `delete` /
   `insert`): no empty ops, no same-kind neighbours, `Insert` before an
   adjacent `Delete`. Makes the *representation* unique so `==` works.
@@ -210,8 +217,6 @@ loading of big files.
     Keeps sorted positions sorted.
   - `compose(&b) -> Result<Changes, ApplyError>`: two-pointer walk, b
     consumes a's output. Undo of "a then b" is `inv_b.compose(&inv_a)`.
-- `pub type Text = String;` — swap for `compact_str::CompactString`
-  (small-string optimization) later if benchmarks justify it.
 
 ### Piece table (done: `src/text/table/`)
 
@@ -285,8 +290,8 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
    `insert_at_cursors`, `delete_backward`, `undo`, `redo`.
 8. **Conversions** — char and UTF-16 columns.
 9. **Benchmarks** (`criterion`) — large file load, random edits,
-   100 cursors typing; check lanes, `memchr`, the `Text` type, the
-   double allocation of edit text in `from_edits`.
+   100 cursors typing (see the Benchmarks section); still to check:
+   `memchr` for loading.
 10. **Later** — mmap loading of big files, persistent tree snapshots,
     undo tree, grapheme helpers.
 
