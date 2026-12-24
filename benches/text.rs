@@ -77,6 +77,15 @@ fn scattered_edits(count: usize, len: usize) -> Vec<(usize, &'static str)> {
     edits
 }
 
+/// `count` random offsets in a document of `len` bytes, always the same
+/// ones. Querying many places averages over the paths through the tree
+/// and the pieces the offsets land in, where a single place is a sample
+/// of one.
+fn random_offsets(count: usize, len: usize) -> Vec<usize> {
+    let mut rng = Rng::new(7);
+    (0..count).map(|_| rng.below(len + 1)).collect()
+}
+
 /// The 1 MiB document after `edits` scattered inserts, as a table and
 /// a tree with the same pieces.
 fn fragmented(edits: usize) -> (PieceTable, PieceTree) {
@@ -125,22 +134,33 @@ fn insert_middle(c: &mut Criterion) {
     group.finish();
 }
 
-/// Finding the line and column of an offset in the middle of the
-/// document: the search alone, without changing anything. Compare it
-/// with `insert_middle`, which searches and then changes the structure.
+/// Finding the line and column of 100 random offsets: the search alone,
+/// without changing anything. Compare it with `insert_middle`, which
+/// searches and then changes the structure.
 fn offset_to_point(c: &mut Criterion) {
+    const QUERIES: usize = 100;
     let mut group = c.benchmark_group("offset_to_point");
     group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+    // One iteration does 100 queries; also report queries per second.
+    group.throughput(Throughput::Elements(QUERIES as u64));
 
     for edits in [100, 1_000, 10_000, 100_000] {
         let (table, tree) = fragmented(edits);
-        let middle = table.len() / 2;
+        let offsets = random_offsets(QUERIES, table.len());
 
         group.bench_function(BenchmarkId::new("table", edits), |b| {
-            b.iter(|| table.offset_to_point(black_box(middle)).unwrap())
+            b.iter(|| {
+                for &offset in &offsets {
+                    black_box(table.offset_to_point(black_box(offset)).unwrap());
+                }
+            })
         });
         group.bench_function(BenchmarkId::new("tree", edits), |b| {
-            b.iter(|| tree.offset_to_point(black_box(middle)).unwrap())
+            b.iter(|| {
+                for &offset in &offsets {
+                    black_box(tree.offset_to_point(black_box(offset)).unwrap());
+                }
+            })
         });
     }
     group.finish();
