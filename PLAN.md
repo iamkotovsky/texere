@@ -326,6 +326,14 @@ To investigate later:
   insert, metrics on every level, rebalancing). Tune `MAX_ENTRIES`
   (4 in tests, try 8–32 in release) and compare with criterion
   baselines.
+- **Reading the whole tree is slow on fragmented documents**
+  (`read_all`): 5 ns per piece at 200 pieces, 72 ns at 200k, where
+  the table stays at ~2.2 ns (13.8 ms vs 0.49 ms for 1 MiB).
+  Hypothesis: leaves are allocated in random order by the scattered
+  inserts, so walking them in document order misses the cache, twice
+  per leaf (`Arc<Node>` → `Vec` buffer); ~70k leaves × 2 × ~100 ns
+  matches. Fixes, cheapest first: larger `MAX_ENTRIES`, entries
+  stored inline in nodes (fixed-capacity arrays), compacting rebuild.
 - **Tree `insert` steps unevenly with size**: +107, +50, +192 ns per
   10× pieces at the middle position; unexplained.
 - **Table: boundary checks cost more than the edit** (each
