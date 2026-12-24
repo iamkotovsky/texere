@@ -99,35 +99,42 @@ fn fragmented(edits: usize) -> (PieceTable, PieceTree) {
     (table, tree)
 }
 
-/// A single insert in the middle of a document, for documents edited
+/// Inserting a byte at each of 100 random offsets, for documents edited
 /// 100 to 100 000 times (about 200 to 200 000 pieces).
 ///
-/// Every iteration inserts a byte and deletes it again, so the document
-/// stays the same size however many iterations criterion runs. Only the
-/// first insert splits a piece; after it, the byte goes in at the
-/// boundary that split left behind.
-fn insert_middle(c: &mut Criterion) {
-    let mut group = c.benchmark_group("insert_middle");
+/// Each insert is deleted again right away, so the document stays the
+/// same however many iterations criterion runs. Only the first pass
+/// splits pieces (about 100 more); after it, each byte goes in at a
+/// boundary an earlier split left behind.
+fn insert(c: &mut Criterion) {
+    const PLACES: usize = 100;
+    let mut group = c.benchmark_group("insert");
     // The sizes grow 10× at a time, so draw the summary chart on a
     // log scale, where each size gets the same room.
     group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+    // One iteration does 100 insert + delete pairs.
+    group.throughput(Throughput::Elements(PLACES as u64));
 
     for edits in [100, 1_000, 10_000, 100_000] {
         let (mut table, mut tree) = fragmented(edits);
-        let middle = table.len() / 2;
+        let offsets = random_offsets(PLACES, table.len());
 
         // "table/1000", "tree/1000"...: one line per type, one point
         // per size.
         group.bench_function(BenchmarkId::new("table", edits), |b| {
             b.iter(|| {
-                table.insert(black_box(middle), "x").unwrap();
-                table.delete(middle..middle + 1).unwrap();
+                for &offset in &offsets {
+                    table.insert(black_box(offset), "x").unwrap();
+                    table.delete(offset..offset + 1).unwrap();
+                }
             })
         });
         group.bench_function(BenchmarkId::new("tree", edits), |b| {
             b.iter(|| {
-                tree.insert(black_box(middle), "x").unwrap();
-                tree.delete(middle..middle + 1).unwrap();
+                for &offset in &offsets {
+                    tree.insert(black_box(offset), "x").unwrap();
+                    tree.delete(offset..offset + 1).unwrap();
+                }
             })
         });
     }
@@ -135,7 +142,7 @@ fn insert_middle(c: &mut Criterion) {
 }
 
 /// Finding the line and column of 100 random offsets: the search alone,
-/// without changing anything. Compare it with `insert_middle`, which
+/// without changing anything. Compare it with `insert`, which
 /// searches and then changes the structure.
 fn offset_to_point(c: &mut Criterion) {
     const QUERIES: usize = 100;
@@ -166,5 +173,5 @@ fn offset_to_point(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, from_str, insert_middle, offset_to_point);
+criterion_group!(benches, from_str, insert, offset_to_point);
 criterion_main!(benches);
