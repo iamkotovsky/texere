@@ -6,6 +6,7 @@ use criterion::{
     AxisScale, BenchmarkId, Criterion, PlotConfiguration, Throughput, criterion_group,
     criterion_main,
 };
+use texere::change::{Changes, Edit};
 use texere::text::{PieceTable, PieceTree};
 
 /// About `bytes` bytes of text, in lines of 61 bytes (60 chars + `\n`).
@@ -173,5 +174,61 @@ fn offset_to_point(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, from_str, insert, offset_to_point);
+/// One keystroke and its backspace with 1 to 1000 cursors, in a document
+/// edited 10 000 times (about 20 000 pieces).
+///
+/// Each iteration types "a" at every cursor as one `Changes`, then
+/// deletes those bytes again as a second one, the way an editor handles
+/// two keystrokes. Building the changes is timed too: it reads the
+/// document (`TextSource`) to check every edit. The backspace leaves the
+/// document as it was, so every iteration sees the same document.
+fn multi_cursor(c: &mut Criterion) {
+    let mut group = c.benchmark_group("multi_cursor");
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+
+    let (mut table, mut tree) = fragmented(10_000);
+    for cursors in [1, 10, 100, 1_000] {
+        // Edits must come in document order, without duplicates.
+        let mut positions = random_offsets(cursors, table.len());
+        positions.sort_unstable();
+        positions.dedup();
+        // Report per cursor: one element is one cursor typing and
+        // deleting a character.
+        group.throughput(Throughput::Elements(positions.len() as u64));
+
+        group.bench_function(BenchmarkId::new("table", cursors), |b| {
+            b.iter(|| {
+                let typing = Changes::from_edits(&table, type_at(&positions)).unwrap();
+                table.apply(&typing).unwrap();
+                let backspace = Changes::from_edits(&table, backspace_at(&positions)).unwrap();
+                table.apply(&backspace).unwrap();
+            })
+        });
+        group.bench_function(BenchmarkId::new("tree", cursors), |b| {
+            b.iter(|| {
+                let typing = Changes::from_edits(&tree, type_at(&positions)).unwrap();
+                tree.apply(&typing).unwrap();
+                let backspace = Changes::from_edits(&tree, backspace_at(&positions)).unwrap();
+                tree.apply(&backspace).unwrap();
+            })
+        });
+    }
+    group.finish();
+}
+
+/// Type "a" at every position (sorted, in the current document).
+fn type_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
+    positions.iter().map(|&p| Edit::new(p..p, "a"))
+}
+
+/// Delete the "a" that `type_at(positions)` typed before each position.
+/// The k-th "a" sits at `p + k`: the k earlier inserts moved it.
+fn backspace_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
+    positions
+        .iter()
+        .enumerate()
+        .map(|(k, &p)| Edit::new(p + k..p + k + 1, ""))
+}
+
+criterion_group!(benches, from_str, insert, offset_to_point, multi_cursor);
 criterion_main!(benches);
