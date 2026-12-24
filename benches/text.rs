@@ -6,7 +6,7 @@ use criterion::{
     AxisScale, BenchmarkId, Criterion, PlotConfiguration, Throughput, criterion_group,
     criterion_main,
 };
-use texere::change::{Changes, Edit};
+use texere::change::{Assoc, Changes, Edit};
 use texere::text::{PieceTable, PieceTree};
 
 /// About `bytes` bytes of text, in lines of 61 bytes (60 chars + `\n`).
@@ -216,6 +216,53 @@ fn multi_cursor(c: &mut Criterion) {
     group.finish();
 }
 
+/// Continuous typing with 1 to 1000 cursors, in a document edited
+/// 10 000 times (about 20 000 pieces): each iteration types "a" at every
+/// cursor, and the cursors move past what they typed.
+///
+/// Unlike `multi_cursor` there is no backspace. Each cursor appends to
+/// its own lane, so after the first keystroke every "a" extends the
+/// cursor's piece instead of adding one. The pieces and the tree's shape
+/// stay the same while the document grows, so iterations are alike.
+fn typing(c: &mut Criterion) {
+    let mut group = c.benchmark_group("typing");
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+
+    for cursors in [1, 10, 100, 1_000] {
+        // A fresh document for every count: typing makes it grow.
+        let (mut table, mut tree) = fragmented(10_000);
+        let mut start = random_offsets(cursors, table.len());
+        start.sort_unstable();
+        start.dedup();
+        group.throughput(Throughput::Elements(start.len() as u64));
+
+        let mut positions = start.clone();
+        group.bench_function(BenchmarkId::new("table", cursors), |b| {
+            b.iter(|| {
+                let changes = Changes::from_edits(&table, type_at(&positions)).unwrap();
+                table.apply(&changes).unwrap();
+                move_cursors(&changes, &mut positions);
+            })
+        });
+        let mut positions = start;
+        group.bench_function(BenchmarkId::new("tree", cursors), |b| {
+            b.iter(|| {
+                let changes = Changes::from_edits(&tree, type_at(&positions)).unwrap();
+                tree.apply(&changes).unwrap();
+                move_cursors(&changes, &mut positions);
+            })
+        });
+    }
+    group.finish();
+}
+
+/// Move every cursor through `changes`: past text typed at it.
+fn move_cursors(changes: &Changes, positions: &mut [usize]) {
+    for p in positions {
+        *p = changes.map_pos(*p, Assoc::After).unwrap();
+    }
+}
+
 /// Type "a" at every position (sorted, in the current document).
 fn type_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
     positions.iter().map(|&p| Edit::new(p..p, "a"))
@@ -230,5 +277,5 @@ fn backspace_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
         .map(|(k, &p)| Edit::new(p + k..p + k + 1, ""))
 }
 
-criterion_group!(benches, from_str, insert, offset_to_point, multi_cursor);
+criterion_group!(benches, from_str, insert, offset_to_point, multi_cursor, typing);
 criterion_main!(benches);
