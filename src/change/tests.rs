@@ -512,6 +512,27 @@ mod props {
         }
 
         #[test]
+        fn map_positions_matches_map_pos(
+            (doc, edits) in doc_and_edits(),
+            seeds in prop::collection::vec(any::<prop::sample::Index>(), 0..20),
+        ) {
+            let cs = Changes::from_edits(&doc, edits).unwrap();
+            // Sorted positions anywhere in 0..=len, duplicates included.
+            let mut positions: Vec<usize> =
+                seeds.iter().map(|s| s.index(doc.len() + 1)).collect();
+            positions.sort_unstable();
+
+            for assoc in [Before, After] {
+                // The model: map_pos on each position by itself.
+                let expected: Vec<usize> = positions
+                    .iter()
+                    .map(|&p| cs.map_pos(p, assoc).unwrap())
+                    .collect();
+                prop_assert_eq!(mapped(&cs, &positions, assoc), Some(expected));
+            }
+        }
+
+        #[test]
         fn after_keeps_the_char_under_the_cursor((doc, edits) in doc_and_edits()) {
             let cs = Changes::from_edits(&doc, edits.clone()).unwrap();
             let new = cs.apply(&doc).unwrap();
