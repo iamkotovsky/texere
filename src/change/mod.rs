@@ -323,6 +323,75 @@ impl Changes {
         Some(new) // pos is the end of the document
     }
 
+    /// Map many positions at once, in place: the same as calling
+    /// [`map_pos`](Self::map_pos) on each, but in one walk over the ops.
+    ///
+    /// `positions` must be sorted (ascending; duplicates are fine), as
+    /// cursors in document order are. Then the walk never has to go back:
+    /// every position after the current one lies further on, so `old`
+    /// and `new` are already right for it. That makes it O(ops + positions)
+    /// where `map_pos` on each is O(ops × positions).
+    ///
+    /// ```text
+    /// ops:        Retain(2)  Insert("x")  Retain(3)  Insert("x")  Retain(3)
+    /// positions:  [2, 5], After
+    ///   Retain(2)   nothing inside it (2 is not < 2)       old 2, new 2
+    ///   Insert      2 sticks After: step past "x"          new 3
+    ///   Retain(3)   2 is inside → 3 + (2 - 2) = 3;
+    ///               5 is not                               old 5, new 6
+    ///   Insert      5 sticks After                         new 7
+    ///   Retain(3)   5 is inside → 7 + (5 - 5) = 7
+    /// result:     [3, 7]
+    /// ```
+    ///
+    /// Returns `None`, leaving `positions` unchanged, if any position is
+    /// past `self.len_before()`. Unsorted positions give wrong results
+    /// (and panic in debug builds).
+    #[must_use]
+    pub fn map_positions(&self, positions: &mut [usize], assoc: Assoc) -> Option<()> {
+        // Check everything first, so an error leaves nothing half-mapped.
+        if positions.iter().any(|&pos| pos > self.len_before) {
+            return None;
+        }
+        debug_assert!(positions.is_sorted(), "positions must be sorted");
+
+        let mut old = 0; // start of the current op in the old document
+        let mut new = 0; // start of the current op in the new document
+        // The positions not mapped yet; the first one is the next to map.
+        let mut rest = positions.iter_mut().peekable();
+        for op in &self.ops {
+            match op {
+                Operation::Retain(n) => {
+                    // Map every position inside this op, then move on.
+                    while let Some(pos) = rest.next_if(|pos| **pos < old + n) {
+                        *pos = new + (*pos - old);
+                    }
+                    old += n;
+                    new += n;
+                }
+                Operation::Delete(n) => {
+                    while let Some(pos) = rest.next_if(|pos| **pos < old + n) {
+                        *pos = new;
+                    }
+                    old += n;
+                }
+                Operation::Insert(text) => {
+                    if assoc == Assoc::Before {
+                        while let Some(pos) = rest.next_if(|pos| **pos == old) {
+                            *pos = new;
+                        }
+                    }
+                    new += text.len();
+                }
+            }
+        }
+        // Whatever is left is the end of the document.
+        for pos in rest {
+            *pos = new;
+        }
+        Some(())
+    }
+
     /// Combine `self` (doc0 → doc1) and `other` (doc1 → doc2) into one
     /// change doc0 → doc2.
     ///

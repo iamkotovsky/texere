@@ -253,6 +253,57 @@ fn map_pos_out_of_bounds() {
     assert_eq!(cs.map_pos(4, After), None);
 }
 
+// ---- map_positions ----
+
+/// `map_positions` on a copy of `positions`.
+fn mapped(cs: &Changes, positions: &[usize], assoc: Assoc) -> Option<Vec<usize>> {
+    let mut positions = positions.to_vec();
+    cs.map_positions(&mut positions, assoc)?;
+    Some(positions)
+}
+
+#[test]
+fn map_positions_three_cursors_typing() {
+    // The example from the docs, with a third cursor.
+    let edits = [2, 5, 8].map(|p| Edit::new(p..p, "x"));
+    let cs = Changes::from_edits("aaaaaaaaaa", edits).unwrap();
+    assert_eq!(mapped(&cs, &[2, 5, 8], After), Some(vec![3, 7, 11]));
+    // Before: in front of the own "x", shifted by the earlier ones.
+    assert_eq!(mapped(&cs, &[2, 5, 8], Before), Some(vec![2, 6, 10]));
+}
+
+#[test]
+fn map_positions_around_a_replacement() {
+    // "foo bar baz" → "foo qux baz", the cases of map_pos_around_a_replacement.
+    let cs = Changes::from_edits("foo bar baz", [Edit::new(4..7, "qux")]).unwrap();
+    assert_eq!(mapped(&cs, &[2, 4, 5, 7, 9], Before), Some(vec![2, 4, 7, 7, 9]));
+    assert_eq!(mapped(&cs, &[2, 4, 5, 7, 9], After), Some(vec![2, 7, 7, 7, 9]));
+}
+
+#[test]
+fn map_positions_with_duplicates() {
+    // Two cursors at the same place move together.
+    let cs = Changes::from_edits("abc", [Edit::new(1..1, "X")]).unwrap();
+    assert_eq!(mapped(&cs, &[1, 1, 3, 3], After), Some(vec![2, 2, 4, 4]));
+    assert_eq!(mapped(&cs, &[1, 1], Before), Some(vec![1, 1]));
+}
+
+#[test]
+fn map_positions_empty_and_identity() {
+    let cs = Changes::from_edits("abc", []).unwrap();
+    assert_eq!(mapped(&cs, &[], After), Some(vec![]));
+    assert_eq!(mapped(&cs, &[0, 1, 2, 3], After), Some(vec![0, 1, 2, 3]));
+}
+
+#[test]
+fn map_positions_out_of_bounds_changes_nothing() {
+    let cs = Changes::from_edits("abc", [Edit::new(0..0, "X")]).unwrap();
+    let mut positions = vec![0, 2, 4];
+    assert_eq!(cs.map_positions(&mut positions, After), None);
+    // Not half-mapped: the valid positions before 4 are untouched too.
+    assert_eq!(positions, [0, 2, 4]);
+}
+
 // ---- compose ----
 
 #[test]
