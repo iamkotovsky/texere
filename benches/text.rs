@@ -29,5 +29,86 @@ fn from_str(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, from_str);
+/// A tiny random number generator (xorshift64). Benchmarks need
+/// inputs that look random but are the same on every run, so that two
+/// runs, and the table and the tree, measure the same document.
+struct Rng(u64);
+
+impl Rng {
+    /// A generator that always produces the same numbers for `seed`.
+    fn new(seed: u64) -> Self {
+        // xorshift gets stuck at 0, so never start there.
+        Self(seed.max(1))
+    }
+
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    /// A number in `0..n`.
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// `count` inserts of a short word at random places in a document of
+/// `len` bytes, as `(offset, text)` in the order to apply them.
+///
+/// Each insert usually lands inside a piece and splits it, adding two
+/// pieces, so the edited document has about `2 * count` pieces. The
+/// document is ASCII, so every offset is a char boundary.
+fn scattered_edits(count: usize, len: usize) -> Vec<(usize, &'static str)> {
+    let mut rng = Rng::new(42);
+    let mut len = len;
+    let mut edits = Vec::with_capacity(count);
+    for _ in 0..count {
+        let word = "edit ";
+        edits.push((rng.below(len + 1), word));
+        len += word.len();
+    }
+    edits
+}
+
+/// A single insert in the middle of a document that has been edited
+/// `EDITS` times.
+///
+/// Every iteration inserts a byte and deletes it again, so the document
+/// stays the same size however many iterations criterion runs. Only the
+/// first insert splits a piece; after it, the byte goes in at the
+/// boundary that split left behind.
+fn insert_middle(c: &mut Criterion) {
+    const EDITS: usize = 10_000; // about 20 000 pieces
+    let text = document(1 << 20);
+    let edits = scattered_edits(EDITS, text.len());
+
+    let mut table = PieceTable::from_str(&text);
+    let mut tree = PieceTree::from_str(&text);
+    for &(offset, word) in &edits {
+        table.insert(offset, word).unwrap();
+        tree.insert(offset, word).unwrap();
+    }
+    let middle = table.len() / 2;
+
+    let mut group = c.benchmark_group("insert_middle");
+    group.bench_function("table", |b| {
+        b.iter(|| {
+            table.insert(black_box(middle), "x").unwrap();
+            table.delete(middle..middle + 1).unwrap();
+        })
+    });
+    group.bench_function("tree", |b| {
+        b.iter(|| {
+            tree.insert(black_box(middle), "x").unwrap();
+            tree.delete(middle..middle + 1).unwrap();
+        })
+    });
+    group.finish();
+}
+
+criterion_group!(benches, from_str, insert_middle);
 criterion_main!(benches);
