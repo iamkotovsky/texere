@@ -299,15 +299,22 @@ position (one position is a sample of one, kept warm in the cache).
 
 Results so far (laptop, per operation):
 
-| | table | tree |
-|---|---|---|
-| load 1 MiB | 318 µs | 316 µs |
-| insert + delete, 200 → 200k pieces | 0.35 µs → 443 µs | 0.51 → 0.86 µs |
-| `offset_to_point`, 200 → 200k pieces | 2.2 µs → 1.9 ms | 0.17 → 0.38 µs |
-| keystroke, 1000 cursors, 20k pieces | 24 ms | 0.71 ms |
+| | table | tree (first) | tree (now) |
+|---|---|---|---|
+| load 1 MiB | ~270–318 µs | ~265–316 µs | same |
+| insert + delete, 200 → 200k pieces | 0.35 µs → 443 µs | 0.51 → 0.86 µs | 0.21 → 0.32 µs |
+| `offset_to_point`, 200 → 200k pieces | 2.2 µs → 1.9 ms | 0.17 → 0.38 µs | 0.13 → 0.18 µs |
+| keystroke, 1000 cursors, 20k pieces | 24 ms | 1.43 ms | 0.44 ms |
+| read everything, 200k pieces | 0.49 ms | 13.8 ms | 1.98 ms |
 
-The table wins edits only below ~300 pieces, by ~160 ns; the tree
-wins everything else, by up to 5000×.
+"Now" is after: `map_positions`, entries stored inline in nodes
+(`ArrayVec`, one allocation and one pointer hop per node), line
+breaks stored in each piece (fits in its padding: still 24 bytes),
+and `MAX_ENTRIES` = 16 outside tests (4, 8, 16, 32 benchmarked; 32
+reads faster but slows lookups and single-cursor typing).
+
+The tree now beats the table at every size for edits and lookups.
+The table only wins full reads of fragmented documents, by ~4×.
 
 Found and fixed: moving N cursors with `map_pos` was O(N²) per
 keystroke (80% of a 1000-cursor keystroke on the tree). Now
@@ -316,34 +323,29 @@ building block for mapping a `SelectionSet`.
 
 To investigate later:
 
-- **Per-cursor cost still grows with the cursor count**: 0.31 µs per
-  cursor at 1–10 cursors, 0.71 µs at 1000 (`typing`); `multi_cursor`
+- **Per-cursor cost still grows with the cursor count**: 0.21 µs per
+  cursor at 1 cursor, 0.44 µs at 1000 (`typing`); `multi_cursor`
   shows the same ~2× without any `map_pos`. Hypothesis: the working
   set (1000 leaves, paths and lane buffers per keystroke) no longer
   fits in cache. Check with a profiler counting cache misses (`perf`,
   from Nix via `devenv.nix`).
-- **Tree edits cost 2–3× tree lookups** (`make_mut`, leaf `Vec`
-  insert, metrics on every level, rebalancing). Tune `MAX_ENTRIES`
-  (4 in tests, try 8–32 in release) and compare with criterion
-  baselines.
-- **Reading the whole tree is slow on fragmented documents**
-  (`read_all`): 5 ns per piece at 200 pieces, 72 ns at 200k, where
-  the table stays at ~2.2 ns (13.8 ms vs 0.49 ms for 1 MiB).
-  Hypothesis: leaves are allocated in random order by the scattered
-  inserts, so walking them in document order misses the cache, twice
-  per leaf (`Arc<Node>` → `Vec` buffer); ~70k leaves × 2 × ~100 ns
-  matches. Fixes, cheapest first: larger `MAX_ENTRIES`, entries
-  stored inline in nodes (fixed-capacity arrays), compacting rebuild.
-- **Tree `insert` steps unevenly with size**: +107, +50, +192 ns per
-  10× pieces at the middle position; unexplained.
+- **Reading the whole tree on fragmented documents** (`read_all`):
+  ~10 ns per piece at 200k pieces, the table ~2.5 ns (was 72 ns
+  before inline nodes and width 16). Leaves are allocated in random
+  order by scattered inserts, so a walk in document order misses the
+  cache once per leaf. Left to try: a compacting rebuild that copies
+  the tree into freshly allocated, ordered nodes.
+- **The tests cover width 4 only.** At 16 the proptests pass, but
+  their documents are too small for deep trees, and the unit tests
+  assume width-4 shapes. Consider a cfg flag to run larger random
+  documents at the release width.
 - **Table: boundary checks cost more than the edit** (each
   `is_char_boundary` is an O(pieces) `locate`), and `offset_to_point`
   runs a binary search per piece. Not worth fixing if the table
   stays only as a test model.
 
-Still to measure: reading the whole document (`chunks`), a 10 MB file,
-memory use (counting allocator), `MAX_ENTRIES`, maybe `ropey` as an
-outside baseline.
+Still to measure: a 10 MB file, memory use (counting allocator),
+maybe `ropey` as an outside baseline.
 
 ## Testing strategy
 
