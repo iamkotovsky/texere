@@ -125,5 +125,26 @@ fn insert_middle(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, from_str, insert_middle);
+/// Finding the line and column of an offset in the middle of the
+/// document: the search alone, without changing anything. Compare it
+/// with `insert_middle`, which searches and then changes the structure.
+fn offset_to_point(c: &mut Criterion) {
+    let mut group = c.benchmark_group("offset_to_point");
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+
+    for edits in [100, 1_000, 10_000, 100_000] {
+        let (table, tree) = fragmented(edits);
+        let middle = table.len() / 2;
+
+        group.bench_function(BenchmarkId::new("table", edits), |b| {
+            b.iter(|| table.offset_to_point(black_box(middle)).unwrap())
+        });
+        group.bench_function(BenchmarkId::new("tree", edits), |b| {
+            b.iter(|| tree.offset_to_point(black_box(middle)).unwrap())
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, from_str, insert_middle, offset_to_point);
 criterion_main!(benches);
