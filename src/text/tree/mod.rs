@@ -73,7 +73,7 @@ enum Node {
     /// `MIN_ENTRIES..=MAX_ENTRIES` pieces, in document order.
     Leaf(Entries<Piece>),
     /// `MIN_ENTRIES..=MAX_ENTRIES` children, in document order.
-    Internal(Vec<Child>),
+    Internal(Entries<Child>),
 }
 
 impl Node {
@@ -217,7 +217,7 @@ impl Node {
                 })
             }
             Node::Internal(children) if children.len() > MAX_ENTRIES => {
-                let right = children.split_off(children.len().div_ceil(2));
+                let right: Entries<Child> = children.drain(children.len().div_ceil(2)..).collect();
                 Some(Child {
                     // The sum of what the children already store.
                     metrics: right.iter().map(|c| c.metrics).sum(),
@@ -252,7 +252,7 @@ impl Node {
 /// Put `sibling`, which split off `children[index]`, right after it.
 /// What moved into the sibling is no longer in the child, so the
 /// child's metrics shrink by the sibling's.
-fn put_sibling(children: &mut Vec<Child>, index: usize, sibling: Child) {
+fn put_sibling(children: &mut Entries<Child>, index: usize, sibling: Child) {
     children[index].metrics -= sibling.metrics;
     children.insert(index + 1, sibling);
 }
@@ -275,7 +275,7 @@ fn put_sibling(children: &mut Vec<Child>, index: usize, sibling: Child) {
 /// The neighbour has at least `MIN_ENTRIES`, so the merged node does
 /// too; and halves of more than `MAX_ENTRIES` have at least
 /// `MIN_ENTRIES` each. So both results are valid.
-fn rebalance(children: &mut Vec<Child>, index: usize, buffers: &[Buffer]) {
+fn rebalance(children: &mut Entries<Child>, index: usize, buffers: &[Buffer]) {
     let left_index = if index + 1 < children.len() { index } else { index - 1 };
     let right = children.remove(left_index + 1);
     let left = children.remove(left_index);
@@ -779,7 +779,7 @@ impl PieceTree {
             // Take the old root out, leaving a placeholder for a moment.
             node: std::mem::replace(&mut self.root, Arc::new(Node::Leaf(Entries::new()))),
         };
-        self.root = Arc::new(Node::Internal(vec![left, sibling]));
+        self.root = Arc::new(Node::Internal([left, sibling].into_iter().collect()));
     }
 
     /// Apply `changes` to this document, in place.

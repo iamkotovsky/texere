@@ -62,7 +62,7 @@ fn tree_with_cuts(text: &str, cuts: &[usize]) -> PieceTree {
             .into_iter()
             .map(|children| Child {
                 metrics: children.iter().map(|c| c.metrics).sum(),
-                node: Arc::new(Node::Internal(children)),
+                node: Arc::new(Node::Internal(children.into_iter().collect())),
             })
             .collect();
     }
@@ -360,7 +360,7 @@ fn leaf_child(tree: &PieceTree, range: std::ops::Range<usize>) -> Child {
 fn checker_catches_stale_metrics() {
     let mut tree = PieceTree::from_str("abcdef");
     let children = vec![leaf_child(&tree, 0..3), leaf_child(&tree, 3..6)];
-    tree.root = Arc::new(Node::Internal(children));
+    tree.root = Arc::new(Node::Internal(children.into_iter().collect()));
     tree.check_invariants(); // fine so far
     let Node::Internal(children) = Arc::make_mut(&mut tree.root) else {
         unreachable!()
@@ -375,7 +375,7 @@ fn checker_catches_stale_metrics() {
 fn checker_catches_an_underfull_node() {
     let mut tree = PieceTree::from_str("abcd");
     let children = vec![leaf_child(&tree, 0..3), leaf_child(&tree, 3..4)];
-    tree.root = Arc::new(Node::Internal(children));
+    tree.root = Arc::new(Node::Internal(children.into_iter().collect()));
     tree.check_invariants();
 }
 
@@ -389,9 +389,9 @@ fn checker_catches_uneven_leaves() {
     let inner = vec![leaf_child(&tree, 2..4), leaf_child(&tree, 4..6)];
     let deep = Child {
         metrics: inner.iter().map(|c| c.metrics).sum(),
-        node: Arc::new(Node::Internal(inner)),
+        node: Arc::new(Node::Internal(inner.into_iter().collect())),
     };
-    tree.root = Arc::new(Node::Internal(vec![leaf_child(&tree, 0..2), deep]));
+    tree.root = Arc::new(Node::Internal([leaf_child(&tree, 0..2), deep].into_iter().collect()));
     tree.check_invariants();
 }
 
