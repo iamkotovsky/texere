@@ -256,11 +256,10 @@ fn typing(c: &mut Criterion) {
     group.finish();
 }
 
-/// Move every cursor through `changes`: past text typed at it.
+/// Move every cursor through `changes`: past text typed at it. One walk
+/// over the changes for all cursors, which works because they are sorted.
 fn move_cursors(changes: &Changes, positions: &mut [usize]) {
-    for p in positions {
-        *p = changes.map_pos(*p, Assoc::After).unwrap();
-    }
+    changes.map_positions(positions, Assoc::After).unwrap();
 }
 
 /// Type "a" at every position (sorted, in the current document).
