@@ -25,7 +25,7 @@ project and the foundation for my own editor.
 
 ```
 texere
-├── change/      Edit, Changes: build, apply, map_pos, invert, compose
+├── change/      Edit, Patch: build, apply, map_pos, invert, compose
 ├── text/        PieceTable (later PieceTree), buffers, positions
 ├── selection/   Selection { anchor, head }, SelectionSet
 ├── history/     Transaction, undo/redo, grouping
@@ -50,13 +50,13 @@ src/
 ```
 
 Only `document` knows about all the others. The shared currency between
-layers is the `Changes`:
+layers is the `Patch`:
 
 ```
 user types "!" with 2 cursors
         │
         ▼
-document:  build Changes from cursor positions
+document:  build Patch from cursor positions
         ├──► text:      tree.apply(&cs)
         ├──► selection: sel.map(&cs, Assoc::After)
         └──► history:   push(cs, cs.invert(&old_text))
@@ -144,7 +144,7 @@ pieces). Composing changes in history doesn't help, because the table
 is updated on every keystroke.
 
 **Lanes** (implemented): `PieceTable::apply` sends the k-th insert of a
-`Changes` to add buffer k, created on demand; plain `insert` uses lane
+`Patch` to add buffer k, created on demand; plain `insert` uses lane
 0. Multi-cursor typing produces the same number of inserts in the same
 order every keystroke, so each cursor's text stays contiguous in its
 own buffer, without `text` knowing about cursors. Result: 2N+1 pieces
@@ -155,7 +155,7 @@ inserts. Tested in `table/tests.rs` (`type_with_cursors`); the
 
 Alternative kept in mind: **compaction from the composed group** (when
 a history group closes, re-append each cursor's typed text, which the
-composed `Changes` already holds, and replace the fragmented pieces).
+composed `Patch` already holds, and replace the fragmented pieces).
 
 Later uses of `Vec<Buffer>`: capping buffer size (a huge `String`
 reallocating copies everything; VS Code caps add buffers) and chunked
@@ -172,13 +172,13 @@ loading of big files.
   can return (`EditError` for building, `ApplyError` for applying).
 - `Option` where there is exactly one way to fail (`map_pos`).
 
-### Changes (done: `src/change/`)
+### Patch: changes (done: `src/change/`)
 
 - **Input format: edit list.** `Edit<'a> { range, text: Cow<'a, str> }`,
   offsets in the OLD document; the text is borrowed when possible, so N
   cursors typing the same `"a"` allocate nothing. Insert = empty range,
   delete = empty text.
-  `Changes::from_edits(doc, edits)` validates against `doc` and returns
+  `Patch::from_edits(doc, edits)` validates against `doc` and returns
   `EditError`: `ReversedRange`, `OutOfBounds`, `Overlap` (overlapping or
   unsorted), `NotCharBoundary`. Edits must be sorted; sorting is the
   caller's job. Touching edits are fine; inserts at the same offset
@@ -187,15 +187,15 @@ loading of big files.
 
   ```rust
   enum Op { Retain(usize), Delete(usize), Insert(usize) }   // private
-  struct Changes { ops: Vec<Op>, text: String, len_before, len_after }
+  struct Patch { ops: Vec<Op>, text: String, len_before, len_after }
   enum Operation<'a> { Retain(usize), Delete(usize), Insert(&'a str) }
   ```
 
   Covers the whole document; invariants:
   `Σ Retain + Σ Delete == len_before`, `Σ Retain + Σ Insert.len == len_after`.
-  Stored lengths catch applying `Changes` to the wrong document.
+  Stored lengths catch applying `Patch` to the wrong document.
   All inserted text lives in one `String` in op order; an `Insert`
-  stores only its length. One allocation per `Changes` instead of one
+  stores only its length. One allocation per `Patch` instead of one
   per insert. `ops()` hands out `Operation<'_>` values borrowing their
   text.
 - **Canonical form**, kept by the builder (`retain` / `delete` /
@@ -207,15 +207,15 @@ loading of big files.
   - `apply(&str) -> Result<String, ApplyError>`: reference
     implementation and test oracle. `ApplyError`: `LengthMismatch`,
     `NotCharBoundary`. The text structures have their own in-place
-    `apply(&mut self, &Changes)`.
-  - `invert(&old_doc) -> Result<Changes, ApplyError>`: needs the old
+    `apply(&mut self, &Patch)`.
+  - `invert(&old_doc) -> Result<Patch, ApplyError>`: needs the old
     document to re-insert deleted text.
   - `map_pos(pos, Assoc) -> Option<usize>`. `Assoc::{Before, After}`
     resolves positions exactly at an insertion point (typing cursor →
     `After`, anchors/bookmarks → `Before`). Positions inside deleted
     text move to the end of the replacement. `None` if out of bounds.
     Keeps sorted positions sorted.
-  - `compose(&b) -> Result<Changes, ApplyError>`: two-pointer walk, b
+  - `compose(&b) -> Result<Patch, ApplyError>`: two-pointer walk, b
     consumes a's output. Undo of "a then b" is `inv_b.compose(&inv_a)`.
 
 ### Piece table (done: `src/text/table/`)
@@ -226,7 +226,7 @@ loading of big files.
 buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 
 - Edit: `insert(offset, &str)`, `delete(range)`,
-  `apply(&Changes)` (validates everything first, then edits, so an
+  `apply(&Patch)` (validates everything first, then edits, so an
   error leaves the table untouched; sends inserts to lanes).
 - Read: `len`, `chunks()`, `chunks_in(range)` (borrowed `&str`, no
   empty chunks), `slice(range)`, `Display` / `to_string`.
@@ -251,14 +251,14 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 - **Piece-based inverse.** Deleted text is still in the append-only
   buffers, so an inverse could reference pieces instead of copying
   text (deleting 100 MB would cost bytes, not 100 MB). Breaks layering
-  (`Changes` would know pieces); decide after measuring.
+  (`Patch` would know pieces); decide after measuring.
 
 ### Selections
 
 - `Selection { anchor, head }` in byte offsets; cursor = empty
   selection. `SelectionSet` keeps them sorted, merges overlaps, tracks a
   primary selection.
-- Mapped through each `Changes` in a single sweep: O(K + E).
+- Mapped through each `Patch` in a single sweep: O(K + E).
 - Goal (sticky) column handled at the document/editor level.
 
 ### History
@@ -275,11 +275,11 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 
 1. ✅ **Skeleton** — cargo lib crate, devenv, proptest harness with a
    `String` reference model.
-2. ✅ **change** — `Changes` (ops storage, built from edit list),
+2. ✅ **change** — `Patch` (ops storage, built from edit list),
    `apply`, `map_pos`, `invert`, `compose`; tested against `String`s.
 3. ✅ **text, part 1: piece table** — `Vec<Piece>`, insert / delete /
    slice / len / line counts, `BufferId`, offset ↔ point, char-boundary
-   navigation, clip, `apply(&Changes)`, multi-cursor lanes.
+   navigation, clip, `apply(&Patch)`, multi-cursor lanes.
 4. **text, part 2: piece tree** ← next — balanced tree (red-black) with
    `Metrics` aggregates, same API, tested against the model and the
    piece table. Line API: `line_count`, `offset_to_point`,
@@ -323,7 +323,7 @@ The table only wins full reads of fragmented documents, by ~4×.
 
 Found and fixed: moving N cursors with `map_pos` was O(N²) per
 keystroke (80% of a 1000-cursor keystroke on the tree). Now
-`Changes::map_positions` maps sorted positions in one pass; it is the
+`Patch::map_positions` maps sorted positions in one pass; it is the
 building block for mapping a `SelectionSet`.
 
 To investigate later:

@@ -1,6 +1,6 @@
-//! Changes to a document.
+//! Changes to a document, as a [`Patch`].
 //!
-//! `Changes` turns one document version into the next. It is stored
+//! `Patch` turns one document version into the next. It is stored
 //! as a sequence of operations that walks the *whole* old document from
 //! start to end:
 //!
@@ -23,9 +23,9 @@ mod source;
 
 pub use source::TextSource;
 
-/// One step of a `Changes`, walking the old document from start to end,
-/// as [`Changes::ops`] hands it out. The inserted text is borrowed from
-/// the `Changes`.
+/// One step of a `Patch`, walking the old document from start to end,
+/// as [`Patch::ops`] hands it out. The inserted text is borrowed from
+/// the `Patch`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation<'a> {
     /// Copy the next `n` bytes of the old document unchanged.
@@ -36,8 +36,8 @@ pub enum Operation<'a> {
     Insert(&'a str),
 }
 
-/// How a `Changes` stores an operation: an `Insert` keeps only the
-/// length of its text, which is the next part of `Changes::text`.
+/// How a `Patch` stores an operation: an `Insert` keeps only the
+/// length of its text, which is the next part of `Patch::text`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
     Retain(usize),
@@ -98,15 +98,15 @@ pub enum Assoc {
 /// keystroke with N cursors makes one allocation, not N, and the ops
 /// are small, plain values (16 bytes, no pointer to follow).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Changes {
+pub struct Patch {
     ops: Vec<Op>,
     text: String,
     len_before: usize,
     len_after: usize,
 }
 
-impl Changes {
-    /// An empty `Changes`. Grow it with `retain`, `delete` and `insert`.
+impl Patch {
+    /// An empty `Patch`. Grow it with `retain`, `delete` and `insert`.
     pub fn new() -> Self {
         Self::default()
     }
@@ -133,7 +133,7 @@ impl Changes {
         doc: &D,
         edits: impl IntoIterator<Item = Edit<'a>>,
     ) -> Result<Self, EditError> {
-        let mut changes = Self::new();
+        let mut patch = Self::new();
         let mut pos = 0; // end of the previous edit in `doc`
 
         for Edit { range, text } in edits {
@@ -159,14 +159,14 @@ impl Changes {
                 }
             }
 
-            changes.retain(start - pos); // unchanged text before the edit
-            changes.delete(end - start);
-            changes.insert(&text);
+            patch.retain(start - pos); // unchanged text before the edit
+            patch.delete(end - start);
+            patch.insert(&text);
             pos = end;
         }
 
-        changes.retain(doc.len() - pos); // unchanged tail
-        Ok(changes)
+        patch.retain(doc.len() - pos); // unchanged tail
+        Ok(patch)
     }
 
     /// Length in bytes of the document this change applies to.
@@ -179,7 +179,7 @@ impl Changes {
         self.len_after
     }
 
-    /// The operations, in canonical form (see [`Changes`]).
+    /// The operations, in canonical form (see [`Patch`]).
     pub fn ops(&self) -> Ops<'_> {
         Ops {
             ops: self.ops.iter(),
@@ -282,7 +282,7 @@ impl Changes {
     ///
     /// # Errors
     ///
-    /// The same as [`Changes::apply`]: `doc` must be the document this
+    /// The same as [`Patch::apply`]: `doc` must be the document this
     /// change was made for.
     pub fn invert<D: TextSource + ?Sized>(&self, doc: &D) -> Result<Self, ApplyError> {
         self.check_len(doc)?;
@@ -506,7 +506,7 @@ impl Changes {
     }
 }
 
-/// The operations of a `Changes`, in order (see [`Changes::ops`]).
+/// The operations of a `Patch`, in order (see [`Patch::ops`]).
 #[derive(Debug, Clone)]
 pub struct Ops<'a> {
     ops: slice::Iter<'a, Op>,
@@ -570,10 +570,10 @@ fn char_boundary<D: TextSource + ?Sized>(doc: &D, pos: usize) -> Result<usize, A
 
 /// A change doesn't fit what it is used with: the document it is applied
 /// to or inverted against, or the change it is composed with. Returned
-/// by `Changes::apply`, `invert`, `compose` and `PieceTable::apply`.
+/// by `Patch::apply`, `invert`, `compose` and `PieceTable::apply`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyError {
-    /// The document length differs from `Changes::len_before`.
+    /// The document length differs from `Patch::len_before`.
     LengthMismatch { expected: usize, actual: usize },
     /// An operation ends at this byte offset, inside a UTF-8 character.
     NotCharBoundary(usize),
@@ -595,7 +595,7 @@ impl fmt::Display for ApplyError {
 
 impl std::error::Error for ApplyError {}
 
-/// Why `Changes::from_edits` rejected an edit list.
+/// Why `Patch::from_edits` rejected an edit list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditError {
     /// The range ends before it starts, e.g. `5..3`.

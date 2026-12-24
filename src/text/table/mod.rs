@@ -6,7 +6,7 @@ use std::ops::Range;
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
-use crate::change::{ApplyError, Changes, Operation, TextSource};
+use crate::change::{ApplyError, Patch, Operation, TextSource};
 
 /// A range located in the piece list: the start is `start_inner` bytes
 /// into piece `first`, the end is `end_inner` bytes into piece `last`
@@ -47,7 +47,7 @@ pub struct PieceTable {
     pieces: Vec<Piece>,
     len: usize,
     /// Add buffers, one per lane: lane k is the buffer for the k-th
-    /// insert of a `Changes`. With N cursors typing, every keystroke
+    /// insert of a `Patch`. With N cursors typing, every keystroke
     /// has N inserts in the same order, so each cursor's text stays
     /// contiguous in its own buffer. Created on demand; a plain
     /// `insert` uses lane 0. Never empty.
@@ -476,7 +476,7 @@ impl PieceTable {
         })
     }
 
-    /// Apply `changes` to this document, in place.
+    /// Apply `patch` to this document, in place.
     ///
     /// Walks the operations front to back with `pos`, a position in the
     /// document *as edited so far*: everything before `pos` already
@@ -492,7 +492,7 @@ impl PieceTable {
     ///
     /// # Errors
     ///
-    /// The same as [`Changes::apply`]: the change must be made for this
+    /// The same as [`Patch::apply`]: the change must be made for this
     /// document. Everything is checked before anything is modified, so
     /// on error nothing changes.
     ///
@@ -501,20 +501,20 @@ impl PieceTable {
     /// The k-th insert goes to the add buffer of lane k. With N cursors
     /// typing, each cursor then appends to its own buffer and its piece
     /// keeps growing, instead of N new pieces per keystroke.
-    pub fn apply(&mut self, changes: &Changes) -> Result<(), ApplyError> {
-        self.check_changes(changes)?;
+    pub fn apply(&mut self, patch: &Patch) -> Result<(), ApplyError> {
+        self.check_patch(patch)?;
 
         let mut pos = 0;
         let mut lane = 0;
-        for op in changes.ops() {
+        for op in patch.ops() {
             match op {
                 Operation::Retain(n) => pos += n,
                 Operation::Delete(n) => {
-                    self.delete(pos..pos + n).expect("checked by check_changes");
+                    self.delete(pos..pos + n).expect("checked by check_patch");
                 }
                 Operation::Insert(text) => {
                     self.insert_in_lane(pos, text, lane)
-                        .expect("checked by check_changes");
+                        .expect("checked by check_patch");
                     pos += text.len();
                     lane += 1;
                 }
@@ -523,17 +523,17 @@ impl PieceTable {
         Ok(())
     }
 
-    /// Check that `changes` fits this document: the right length, and
+    /// Check that `patch` fits this document: the right length, and
     /// every Retain/Delete ends on a char boundary (in the old document).
-    fn check_changes(&self, changes: &Changes) -> Result<(), ApplyError> {
-        if changes.len_before() != self.len {
+    fn check_patch(&self, patch: &Patch) -> Result<(), ApplyError> {
+        if patch.len_before() != self.len {
             return Err(ApplyError::LengthMismatch {
-                expected: changes.len_before(),
+                expected: patch.len_before(),
                 actual: self.len,
             });
         }
         let mut old = 0; // position in the old document
-        for op in changes.ops() {
+        for op in patch.ops() {
             if let Operation::Retain(n) | Operation::Delete(n) = op {
                 old += n;
                 if !self.is_char_boundary(old) {
@@ -618,7 +618,7 @@ impl Default for PieceTable {
 }
 
 /// Writes the whole document, chunk by chunk. Also gives `to_string()`.
-/// Lets `Changes::from_edits` and `Changes::invert` read the document
+/// Lets `Patch::from_edits` and `Patch::invert` read the document
 /// directly, in O(log n) per lookup, instead of from a rendered `String`.
 impl TextSource for PieceTable {
     fn len(&self) -> usize {

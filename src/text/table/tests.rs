@@ -470,9 +470,9 @@ use crate::change::Edit;
 #[test]
 fn apply_multi_cursor_insert() {
     let mut table = PieceTable::from_str("hello world");
-    let changes = Changes::from_edits("hello world", [Edit::new(5..5, "!"), Edit::new(11..11, "!")])
+    let patch = Patch::from_edits("hello world", [Edit::new(5..5, "!"), Edit::new(11..11, "!")])
         .unwrap();
-    table.apply(&changes).unwrap();
+    table.apply(&patch).unwrap();
     assert_eq!(chunks(&table), ["hello", "!", " world", "!"]);
 }
 
@@ -480,17 +480,17 @@ fn apply_multi_cursor_insert() {
 fn apply_replace_and_delete() {
     let doc = "foo bar baz";
     let mut table = PieceTable::from_str(doc);
-    let changes = Changes::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(8..11, "")]).unwrap();
-    table.apply(&changes).unwrap();
+    let patch = Patch::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(8..11, "")]).unwrap();
+    table.apply(&patch).unwrap();
     assert_eq!(table.to_string(), "foo qux ");
 }
 
 #[test]
 fn apply_length_mismatch_changes_nothing() {
     let mut table = PieceTable::from_str("abc");
-    let changes = Changes::from_edits("ab", [Edit::new(0..0, "x")]).unwrap();
+    let patch = Patch::from_edits("ab", [Edit::new(0..0, "x")]).unwrap();
     assert_eq!(
-        table.apply(&changes),
+        table.apply(&patch),
         Err(ApplyError::LengthMismatch { expected: 2, actual: 3 })
     );
     assert_eq!(chunks(&table), ["abc"]);
@@ -501,8 +501,8 @@ fn apply_bad_boundary_changes_nothing() {
     // Made for "ab!" (3 bytes), applied to "é!" (also 3 bytes): the
     // insert at 0 would be fine, but the delete ends inside é.
     let mut table = PieceTable::from_str("é!");
-    let changes = Changes::from_edits("ab!", [Edit::new(0..0, "x"), Edit::new(0..1, "")]).unwrap();
-    assert_eq!(table.apply(&changes), Err(ApplyError::NotCharBoundary(1)));
+    let patch = Patch::from_edits("ab!", [Edit::new(0..0, "x"), Edit::new(0..1, "")]).unwrap();
+    assert_eq!(table.apply(&patch), Err(ApplyError::NotCharBoundary(1)));
     assert_eq!(chunks(&table), ["é!"]);
 }
 
@@ -513,11 +513,11 @@ fn changes_can_be_built_from_the_table() {
     let table = five_pieces(); // "> hello, world!"
     let doc = table.to_string();
     let edits = || [Edit::new(3..10, "X"), Edit::new(14..15, "?")];
-    let changes = Changes::from_edits(&table, edits()).unwrap();
-    assert_eq!(changes, Changes::from_edits(doc.as_str(), edits()).unwrap());
-    assert_eq!(changes.invert(&table), changes.invert(doc.as_str()));
+    let patch = Patch::from_edits(&table, edits()).unwrap();
+    assert_eq!(patch, Patch::from_edits(doc.as_str(), edits()).unwrap());
+    assert_eq!(patch.invert(&table), patch.invert(doc.as_str()));
     assert_eq!(
-        Changes::from_edits(&table, [Edit::new(0..99, "")]),
+        Patch::from_edits(&table, [Edit::new(0..99, "")]),
         Err(crate::change::EditError::OutOfBounds { end: 99, len: 15 })
     );
 }
@@ -527,7 +527,7 @@ fn changes_can_be_built_from_the_table() {
 use crate::change::Assoc;
 
 /// Simulate `cursors` cursors typing "a" `keystrokes` times, the way
-/// an editor would: one `Changes` per keystroke, then move every
+/// an editor would: one `Patch` per keystroke, then move every
 /// cursor past its own "a" with `map_pos`.
 ///
 /// The document is "line\n" per cursor, each cursor before a `\n`.
@@ -550,10 +550,10 @@ fn keystroke(table: &mut PieceTable, positions: &mut [usize]) {
     let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
     // Built from the document itself (`TextSource`): no rendering per
     // keystroke, just two char-boundary lookups per cursor.
-    let changes = Changes::from_edits(&*table, edits).unwrap();
-    table.apply(&changes).unwrap();
+    let patch = Patch::from_edits(&*table, edits).unwrap();
+    table.apply(&patch).unwrap();
     for p in positions.iter_mut() {
-        *p = changes.map_pos(*p, Assoc::After).unwrap();
+        *p = patch.map_pos(*p, Assoc::After).unwrap();
     }
 }
 
@@ -693,10 +693,10 @@ mod props {
             // Several changes in a row, each made for the current text.
             for raw in raw_changes {
                 let doc = table.to_string();
-                let changes = Changes::from_edits(&doc, make_edits(&doc, raw)).unwrap();
-                let expected = changes.apply(&doc).unwrap();
+                let patch = Patch::from_edits(&doc, make_edits(&doc, raw)).unwrap();
+                let expected = patch.apply(&doc).unwrap();
 
-                table.apply(&changes).unwrap();
+                table.apply(&patch).unwrap();
                 table.check_invariants();
                 prop_assert_eq!(table.to_string(), expected);
             }

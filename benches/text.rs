@@ -6,7 +6,7 @@ use criterion::{
     AxisScale, BenchmarkId, Criterion, PlotConfiguration, Throughput, criterion_group,
     criterion_main,
 };
-use texere::change::{Assoc, Changes, Edit};
+use texere::change::{Assoc, Patch, Edit};
 use texere::text::{PieceTable, PieceTree};
 
 /// About `bytes` bytes of text, in lines of 61 bytes (60 chars + `\n`).
@@ -177,7 +177,7 @@ fn offset_to_point(c: &mut Criterion) {
 /// One keystroke and its backspace with 1 to 1000 cursors, in a document
 /// edited 10 000 times (about 20 000 pieces).
 ///
-/// Each iteration types "a" at every cursor as one `Changes`, then
+/// Each iteration types "a" at every cursor as one `Patch`, then
 /// deletes those bytes again as a second one, the way an editor handles
 /// two keystrokes. Building the changes is timed too: it reads the
 /// document (`TextSource`) to check every edit. The backspace leaves the
@@ -198,17 +198,17 @@ fn multi_cursor(c: &mut Criterion) {
 
         group.bench_function(BenchmarkId::new("table", cursors), |b| {
             b.iter(|| {
-                let typing = Changes::from_edits(&table, type_at(&positions)).unwrap();
+                let typing = Patch::from_edits(&table, type_at(&positions)).unwrap();
                 table.apply(&typing).unwrap();
-                let backspace = Changes::from_edits(&table, backspace_at(&positions)).unwrap();
+                let backspace = Patch::from_edits(&table, backspace_at(&positions)).unwrap();
                 table.apply(&backspace).unwrap();
             })
         });
         group.bench_function(BenchmarkId::new("tree", cursors), |b| {
             b.iter(|| {
-                let typing = Changes::from_edits(&tree, type_at(&positions)).unwrap();
+                let typing = Patch::from_edits(&tree, type_at(&positions)).unwrap();
                 tree.apply(&typing).unwrap();
-                let backspace = Changes::from_edits(&tree, backspace_at(&positions)).unwrap();
+                let backspace = Patch::from_edits(&tree, backspace_at(&positions)).unwrap();
                 tree.apply(&backspace).unwrap();
             })
         });
@@ -272,27 +272,27 @@ fn typing(c: &mut Criterion) {
         let mut positions = start.clone();
         group.bench_function(BenchmarkId::new("table", cursors), |b| {
             b.iter(|| {
-                let changes = Changes::from_edits(&table, type_at(&positions)).unwrap();
-                table.apply(&changes).unwrap();
-                move_cursors(&changes, &mut positions);
+                let patch = Patch::from_edits(&table, type_at(&positions)).unwrap();
+                table.apply(&patch).unwrap();
+                move_cursors(&patch, &mut positions);
             })
         });
         let mut positions = start;
         group.bench_function(BenchmarkId::new("tree", cursors), |b| {
             b.iter(|| {
-                let changes = Changes::from_edits(&tree, type_at(&positions)).unwrap();
-                tree.apply(&changes).unwrap();
-                move_cursors(&changes, &mut positions);
+                let patch = Patch::from_edits(&tree, type_at(&positions)).unwrap();
+                tree.apply(&patch).unwrap();
+                move_cursors(&patch, &mut positions);
             })
         });
     }
     group.finish();
 }
 
-/// Move every cursor through `changes`: past text typed at it. One walk
+/// Move every cursor through `patch`: past text typed at it. One walk
 /// over the changes for all cursors, which works because they are sorted.
-fn move_cursors(changes: &Changes, positions: &mut [usize]) {
-    changes.map_positions(positions, Assoc::After).unwrap();
+fn move_cursors(patch: &Patch, positions: &mut [usize]) {
+    patch.map_positions(positions, Assoc::After).unwrap();
 }
 
 /// Type "a" at every position (sorted, in the current document).

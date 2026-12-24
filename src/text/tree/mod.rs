@@ -22,7 +22,7 @@ use arrayvec::ArrayVec;
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
-use crate::change::{ApplyError, Changes, Operation, TextSource};
+use crate::change::{ApplyError, Patch, Operation, TextSource};
 use metrics::Metrics;
 
 /// The most entries a node holds: pieces in a leaf, children in an
@@ -320,7 +320,7 @@ pub struct PieceTree {
     /// `Child` to keep them in, so the tree keeps them.
     metrics: Metrics,
     /// Add buffers, one per lane, as in the table: lane k is the buffer
-    /// for the k-th insert of a `Changes`, so each cursor's typing stays
+    /// for the k-th insert of a `Patch`, so each cursor's typing stays
     /// contiguous. Created on demand; a plain `insert` uses lane 0.
     lanes: Vec<BufferId>,
 }
@@ -780,7 +780,7 @@ impl PieceTree {
         self.root = Arc::new(Node::Internal([left, sibling].into_iter().collect()));
     }
 
-    /// Apply `changes` to this document, in place.
+    /// Apply `patch` to this document, in place.
     ///
     /// Walks the operations front to back with `pos`, a position in the
     /// document *as edited so far*: everything before `pos` already
@@ -799,7 +799,7 @@ impl PieceTree {
     ///
     /// # Errors
     ///
-    /// The same as [`Changes::apply`]: the change must be made for this
+    /// The same as [`Patch::apply`]: the change must be made for this
     /// document. Everything is checked before anything is modified, so
     /// on error nothing changes.
     ///
@@ -808,20 +808,20 @@ impl PieceTree {
     /// The k-th insert goes to the add buffer of lane k. With N cursors
     /// typing, each cursor then appends to its own buffer and its piece
     /// keeps growing, instead of N new pieces per keystroke.
-    pub fn apply(&mut self, changes: &Changes) -> Result<(), ApplyError> {
-        self.check_changes(changes)?;
+    pub fn apply(&mut self, patch: &Patch) -> Result<(), ApplyError> {
+        self.check_patch(patch)?;
 
         let mut pos = 0;
         let mut lane = 0;
-        for op in changes.ops() {
+        for op in patch.ops() {
             match op {
                 Operation::Retain(n) => pos += n,
                 Operation::Delete(n) => {
-                    self.delete(pos..pos + n).expect("checked by check_changes");
+                    self.delete(pos..pos + n).expect("checked by check_patch");
                 }
                 Operation::Insert(text) => {
                     self.insert_in_lane(pos, text, lane)
-                        .expect("checked by check_changes");
+                        .expect("checked by check_patch");
                     pos += text.len();
                     lane += 1;
                 }
@@ -830,17 +830,17 @@ impl PieceTree {
         Ok(())
     }
 
-    /// Check that `changes` fits this document: the right length, and
+    /// Check that `patch` fits this document: the right length, and
     /// every Retain/Delete ends on a char boundary (in the old document).
-    fn check_changes(&self, changes: &Changes) -> Result<(), ApplyError> {
-        if changes.len_before() != self.len() {
+    fn check_patch(&self, patch: &Patch) -> Result<(), ApplyError> {
+        if patch.len_before() != self.len() {
             return Err(ApplyError::LengthMismatch {
-                expected: changes.len_before(),
+                expected: patch.len_before(),
                 actual: self.len(),
             });
         }
         let mut old = 0; // position in the old document
-        for op in changes.ops() {
+        for op in patch.ops() {
             if let Operation::Retain(n) | Operation::Delete(n) = op {
                 old += n;
                 if !self.is_char_boundary(old) {
@@ -1212,7 +1212,7 @@ impl<'a> Iterator for Pieces<'a> {
     }
 }
 
-/// Lets `Changes::from_edits` and `Changes::invert` read the document
+/// Lets `Patch::from_edits` and `Patch::invert` read the document
 /// directly, in O(log n) per lookup, instead of from a rendered `String`.
 impl TextSource for PieceTree {
     fn len(&self) -> usize {

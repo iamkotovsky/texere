@@ -1,12 +1,12 @@
-//! `TextSource`: what `Changes` needs to read from a document.
+//! `TextSource`: what `Patch` needs to read from a document.
 
 use std::ops::Range;
 
-/// Read access to a document, for building and inverting a `Changes`
+/// Read access to a document, for building and inverting a `Patch`
 /// without rendering the whole document into a `String` first.
 ///
-/// `Changes::from_edits` only needs `len` and `is_char_boundary`;
-/// `Changes::invert` also needs the text it deletes (`slice_into`). The
+/// `Patch::from_edits` only needs `len` and `is_char_boundary`;
+/// `Patch::invert` also needs the text it deletes (`slice_into`). The
 /// text types implement it with O(log n) lookups, so building a change
 /// costs O(edits · log n) instead of O(document).
 ///

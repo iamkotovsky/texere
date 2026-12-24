@@ -912,12 +912,12 @@ use crate::change::Edit;
 #[test]
 fn apply_multi_cursor_insert() {
     let mut tree = PieceTree::from_str("hello world");
-    let changes = Changes::from_edits(
+    let patch = Patch::from_edits(
         "hello world",
         [Edit::new(5..5, "!"), Edit::new(11..11, "!")],
     )
     .unwrap();
-    tree.apply(&changes).unwrap();
+    tree.apply(&patch).unwrap();
     assert_eq!(chunks(&tree), ["hello", "!", " world", "!"]);
 }
 
@@ -925,17 +925,17 @@ fn apply_multi_cursor_insert() {
 fn apply_replace_and_delete() {
     let doc = "foo bar baz";
     let mut tree = PieceTree::from_str(doc);
-    let changes = Changes::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(8..11, "")]).unwrap();
-    tree.apply(&changes).unwrap();
+    let patch = Patch::from_edits(doc, [Edit::new(4..7, "qux"), Edit::new(8..11, "")]).unwrap();
+    tree.apply(&patch).unwrap();
     assert_eq!(tree.to_string(), "foo qux ");
 }
 
 #[test]
 fn apply_length_mismatch_changes_nothing() {
     let mut tree = PieceTree::from_str("abc");
-    let changes = Changes::from_edits("ab", [Edit::new(0..0, "x")]).unwrap();
+    let patch = Patch::from_edits("ab", [Edit::new(0..0, "x")]).unwrap();
     assert_eq!(
-        tree.apply(&changes),
+        tree.apply(&patch),
         Err(ApplyError::LengthMismatch {
             expected: 2,
             actual: 3
@@ -949,8 +949,8 @@ fn apply_bad_boundary_changes_nothing() {
     // Made for "ab!" (3 bytes), applied to "é!" (also 3 bytes): the
     // insert at 0 would be fine, but the delete ends inside é.
     let mut tree = PieceTree::from_str("é!");
-    let changes = Changes::from_edits("ab!", [Edit::new(0..0, "x"), Edit::new(0..1, "")]).unwrap();
-    assert_eq!(tree.apply(&changes), Err(ApplyError::NotCharBoundary(1)));
+    let patch = Patch::from_edits("ab!", [Edit::new(0..0, "x"), Edit::new(0..1, "")]).unwrap();
+    assert_eq!(tree.apply(&patch), Err(ApplyError::NotCharBoundary(1)));
     assert_eq!(chunks(&tree), ["é!"]);
 }
 
@@ -959,7 +959,7 @@ fn apply_bad_boundary_changes_nothing() {
 use crate::change::Assoc;
 
 /// Simulate `cursors` cursors typing "a" `keystrokes` times, the way
-/// an editor would: one `Changes` per keystroke, then move every
+/// an editor would: one `Patch` per keystroke, then move every
 /// cursor past its own "a" with `map_pos`.
 ///
 /// The document is "line\n" per cursor, each cursor before a `\n`.
@@ -982,10 +982,10 @@ fn keystroke(tree: &mut PieceTree, positions: &mut [usize]) {
     let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
     // Built from the document itself (`TextSource`): no rendering per
     // keystroke, just two char-boundary lookups per cursor.
-    let changes = Changes::from_edits(&*tree, edits).unwrap();
-    tree.apply(&changes).unwrap();
+    let patch = Patch::from_edits(&*tree, edits).unwrap();
+    tree.apply(&patch).unwrap();
     for p in positions.iter_mut() {
-        *p = changes.map_pos(*p, Assoc::After).unwrap();
+        *p = patch.map_pos(*p, Assoc::After).unwrap();
     }
 }
 
@@ -1050,7 +1050,7 @@ fn many_cursors_typing_in_a_deep_tree() {
 mod props {
     use super::*;
     use crate::testing::{char_boundaries, make_edits, text};
-    // `raw_edits` here makes this module's RawEdits; these seed a `Changes`.
+    // `raw_edits` here makes this module's RawEdits; these seed a `Patch`.
     use crate::testing::raw_edits as raw_change_edits;
     use crate::text::PieceTable;
     use proptest::prelude::*;
@@ -1260,7 +1260,7 @@ mod props {
             prop_assert_eq!(chunks.concat(), &model[range]);
         }
 
-        /// `apply` gives the text `Changes::apply` gives, and exactly the
+        /// `apply` gives the text `Patch::apply` gives, and exactly the
         /// table's pieces: inserts go to the same lanes, deletes cut the
         /// same way. Several changes in a row, each made for the current
         /// text, so lanes are reused across changes.
@@ -1271,11 +1271,11 @@ mod props {
         ) {
             for raw in raw_changes {
                 let doc = tree.to_string();
-                let changes = Changes::from_edits(&doc, make_edits(&doc, raw)).unwrap();
-                let expected = changes.apply(&doc).unwrap();
+                let patch = Patch::from_edits(&doc, make_edits(&doc, raw)).unwrap();
+                let expected = patch.apply(&doc).unwrap();
 
-                tree.apply(&changes).unwrap();
-                table.apply(&changes).unwrap();
+                tree.apply(&patch).unwrap();
+                table.apply(&patch).unwrap();
                 tree.check_invariants();
                 prop_assert_eq!(tree.to_string(), expected);
                 let tree_chunks: Vec<&str> = tree.chunks().collect();
@@ -1284,7 +1284,7 @@ mod props {
             }
         }
 
-        /// Building a `Changes` from the tree (`TextSource`) gives exactly
+        /// Building a `Patch` from the tree (`TextSource`) gives exactly
         /// what building it from the rendered text gives: the same ops,
         /// the same inverse, and the same error for bad edits.
         #[test]
@@ -1306,11 +1306,11 @@ mod props {
                 .map(|(ends, (_, _, text))| Edit::new(ends[0]..ends[1], text.clone()))
                 .collect();
 
-            let from_tree = Changes::from_edits(&tree, edits.clone());
-            let from_text = Changes::from_edits(model.as_str(), edits);
+            let from_tree = Patch::from_edits(&tree, edits.clone());
+            let from_text = Patch::from_edits(model.as_str(), edits);
             prop_assert_eq!(&from_tree, &from_text);
-            if let Ok(changes) = from_text {
-                prop_assert_eq!(changes.invert(&tree), changes.invert(model.as_str()));
+            if let Ok(patch) = from_text {
+                prop_assert_eq!(patch.invert(&tree), patch.invert(model.as_str()));
             }
         }
 
