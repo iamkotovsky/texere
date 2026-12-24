@@ -28,10 +28,12 @@ use metrics::Metrics;
 /// The most entries a node holds: pieces in a leaf, children in an
 /// internal node. A node that would get more splits in two.
 ///
-/// Small on purpose while the tree is young: tests then build deep
-/// trees from a few dozen pieces, so splits and merges run all the
-/// time. To be tuned (16–32) with benchmarks.
+/// Tests use 4: deep trees from a few dozen pieces, so splits and merges
+/// run all the time. Other builds use a value tuned with benchmarks.
+#[cfg(test)]
 const MAX_ENTRIES: usize = 4;
+#[cfg(not(test))]
+const MAX_ENTRIES: usize = 8;
 
 /// The fewest entries a node holds, except the root. A node that would
 /// get fewer borrows from a neighbour or merges with it.
