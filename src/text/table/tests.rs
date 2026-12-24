@@ -506,6 +506,22 @@ fn apply_bad_boundary_changes_nothing() {
     assert_eq!(chunks(&table), ["é!"]);
 }
 
+// ---- TextSource ----
+
+#[test]
+fn changes_can_be_built_from_the_table() {
+    let table = five_pieces(); // "> hello, world!"
+    let doc = table.to_string();
+    let edits = || [Edit::new(3..10, "X"), Edit::new(14..15, "?")];
+    let changes = Changes::from_edits(&table, edits()).unwrap();
+    assert_eq!(changes, Changes::from_edits(doc.as_str(), edits()).unwrap());
+    assert_eq!(changes.invert(&table), changes.invert(doc.as_str()));
+    assert_eq!(
+        Changes::from_edits(&table, [Edit::new(0..99, "")]),
+        Err(crate::change::EditError::OutOfBounds { end: 99, len: 15 })
+    );
+}
+
 // ---- multi-cursor fragmentation ----
 
 use crate::change::Assoc;

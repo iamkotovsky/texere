@@ -1291,6 +1291,36 @@ mod props {
             }
         }
 
+        /// Building a `Changes` from the tree (`TextSource`) gives exactly
+        /// what building it from the rendered text gives: the same ops,
+        /// the same inverse, and the same error for bad edits.
+        #[test]
+        fn changes_from_the_tree_match_changes_from_its_text(
+            (tree, model) in edited_tree(),
+            raw in prop::collection::vec((any::<Index>(), any::<Index>(), text(3)), 0..5),
+        ) {
+            // Any byte offsets up to 2 past the end, not only char
+            // boundaries, so some edits are invalid. Sorted and paired up,
+            // so they are ordered and don't overlap.
+            let mut points: Vec<usize> = raw
+                .iter()
+                .flat_map(|(a, b, _)| [a.index(model.len() + 3), b.index(model.len() + 3)])
+                .collect();
+            points.sort();
+            let edits: Vec<Edit> = points
+                .chunks(2)
+                .zip(&raw)
+                .map(|(ends, (_, _, text))| Edit::new(ends[0]..ends[1], text.clone()))
+                .collect();
+
+            let from_tree = Changes::from_edits(&tree, edits.clone());
+            let from_text = Changes::from_edits(model.as_str(), edits);
+            prop_assert_eq!(&from_tree, &from_text);
+            if let Ok(changes) = from_text {
+                prop_assert_eq!(changes.invert(&tree), changes.invert(model.as_str()));
+            }
+        }
+
         /// `locate` finds, for every byte offset, the piece the walk over
         /// all pieces says contains it, and the right offset inside it.
         #[test]

@@ -6,7 +6,7 @@ use std::ops::Range;
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
-use crate::change::{ApplyError, Changes, Operation};
+use crate::change::{ApplyError, Changes, Operation, TextSource};
 
 /// A range located in the piece list: the start is `start_inner` bytes
 /// into piece `first`, the end is `end_inner` bytes into piece `last`
@@ -635,6 +635,23 @@ impl Default for PieceTable {
 }
 
 /// Writes the whole document, chunk by chunk. Also gives `to_string()`.
+/// Lets `Changes::from_edits` and `Changes::invert` read the document
+/// directly, in O(log n) per lookup, instead of from a rendered `String`.
+impl TextSource for PieceTable {
+    fn len(&self) -> usize {
+        PieceTable::len(self) // the inherent method, not this one
+    }
+
+    fn is_char_boundary(&self, offset: usize) -> bool {
+        PieceTable::is_char_boundary(self, offset)
+    }
+
+    fn slice_into(&self, range: Range<usize>, out: &mut String) {
+        let chunks = self.chunks_in(range).expect("callers pass checked ranges");
+        out.extend(chunks);
+    }
+}
+
 impl fmt::Display for PieceTable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for chunk in self.chunks() {

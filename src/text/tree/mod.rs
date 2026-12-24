@@ -24,7 +24,7 @@ use std::sync::Arc;
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
-use crate::change::{ApplyError, Changes, Operation};
+use crate::change::{ApplyError, Changes, Operation, TextSource};
 use metrics::Metrics;
 
 /// The most entries a node holds: pieces in a leaf, children in an
@@ -1207,6 +1207,23 @@ impl<'a> Iterator for Pieces<'a> {
                 }
             }
         }
+    }
+}
+
+/// Lets `Changes::from_edits` and `Changes::invert` read the document
+/// directly, in O(log n) per lookup, instead of from a rendered `String`.
+impl TextSource for PieceTree {
+    fn len(&self) -> usize {
+        PieceTree::len(self) // the inherent method, not this one
+    }
+
+    fn is_char_boundary(&self, offset: usize) -> bool {
+        PieceTree::is_char_boundary(self, offset)
+    }
+
+    fn slice_into(&self, range: Range<usize>, out: &mut String) {
+        let chunks = self.chunks_in(range).expect("callers pass checked ranges");
+        out.extend(chunks);
     }
 }
 
