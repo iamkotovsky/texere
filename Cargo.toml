@@ -32,3 +32,10 @@ harness = false
 [[bench]]
 name = "traces"
 harness = false
+
+# Keep line tables in the optimized benchmark build, so that a profiler
+# (valgrind's callgrind, perf) can name functions, inlined ones too,
+# and source lines. The smallest kind of debug info that does; it only
+# adds information to the binary, the optimizations stay the same.
+[profile.bench]
+debug = "line-tables-only"
