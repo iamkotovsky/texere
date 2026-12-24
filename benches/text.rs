@@ -3,7 +3,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use texere::text::PieceTable;
+use texere::text::{PieceTable, PieceTree};
 
 /// About `bytes` bytes of text, in lines of 61 bytes (60 chars + `\n`).
 fn document(bytes: usize) -> String {
@@ -24,6 +24,7 @@ fn from_str(c: &mut Criterion) {
     // A reference point: only copying the text, the least any load does.
     group.bench_function("copy only", |b| b.iter(|| black_box(&text).to_owned()));
     group.bench_function("table", |b| b.iter(|| PieceTable::from_str(black_box(&text))));
+    group.bench_function("tree", |b| b.iter(|| PieceTree::from_str(black_box(&text))));
 
     group.finish();
 }

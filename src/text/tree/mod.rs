@@ -10,10 +10,6 @@
 //!   [ "Hello " "world\n" "fo" ]        [ "o\nbar" "\n" "baz" ]
 //! ```
 
-// The tree is built up step by step and isn't used outside its tests
-// until it replaces the table; until then its unused parts would warn.
-#![cfg_attr(not(test), allow(dead_code))]
-
 mod metrics;
 
 use std::fmt;
