@@ -33,7 +33,7 @@ use metrics::Metrics;
 #[cfg(test)]
 const MAX_ENTRIES: usize = 4;
 #[cfg(not(test))]
-const MAX_ENTRIES: usize = 8;
+const MAX_ENTRIES: usize = 16;
 
 /// The fewest entries a node holds, except the root. A node that would
 /// get fewer borrows from a neighbour or merges with it.
