@@ -17,6 +17,10 @@
 use std::fmt;
 use std::ops::Range;
 
+mod source;
+
+pub use source::TextSource;
+
 /// Text carried by an `Insert`. An alias so it can later become a
 /// small-string type without touching the rest of the code.
 pub type Text = String;
@@ -93,6 +97,9 @@ impl Changes {
     /// and non-overlapping. Touching is fine: `3..5` followed by `5..5`.
     /// Several inserts at the same offset are applied in the given order.
     ///
+    /// `doc` is any [`TextSource`]: a `&str`, or a text type, which saves
+    /// rendering it. Only its length and char boundaries are read.
+    ///
     /// ```text
     /// doc:    "hello world"
     /// edits:  [5..5 → "!", 11..11 → "!"]
@@ -102,8 +109,8 @@ impl Changes {
     /// # Errors
     ///
     /// See [`EditError`]. Validation stops at the first bad edit.
-    pub fn from_edits(
-        doc: &str,
+    pub fn from_edits<D: TextSource + ?Sized>(
+        doc: &D,
         edits: impl IntoIterator<Item = Edit>,
     ) -> Result<Self, EditError> {
         let mut changes = Self::new();
@@ -238,6 +245,9 @@ impl Changes {
     /// applies to), needed because the inverse must re-insert the text
     /// this change deletes.
     ///
+    /// `doc` is any [`TextSource`]; of its text, only what this change
+    /// deletes is read.
+    ///
     /// ```text
     /// doc:      "foo bar baz"
     /// self:     Retain(4), Insert("qux"), Delete(3), Retain(4)
@@ -248,10 +258,11 @@ impl Changes {
     ///
     /// The same as [`Changes::apply`]: `doc` must be the document this
     /// change was made for.
-    pub fn invert(&self, doc: &str) -> Result<Self, ApplyError> {
+    pub fn invert<D: TextSource + ?Sized>(&self, doc: &D) -> Result<Self, ApplyError> {
         self.check_len(doc)?;
         let mut inverse = Self::new();
         let mut pos = 0; // position in the old document
+        let mut deleted = String::new(); // reused for every Delete
         for op in &self.ops {
             match op {
                 Operation::Retain(n) => {
@@ -260,7 +271,10 @@ impl Changes {
                 }
                 Operation::Delete(n) => {
                     let end = char_boundary(doc, pos + n)?;
-                    inverse.insert(&doc[pos..end]); // put the deleted text back
+                    // Put the deleted text back.
+                    deleted.clear();
+                    doc.slice_into(pos..end, &mut deleted);
+                    inverse.insert(&deleted);
                     pos = end;
                 }
                 Operation::Insert(text) => inverse.delete(text.len()), // remove what was added
@@ -385,7 +399,7 @@ impl Changes {
         Ok(out)
     }
 
-    fn check_len(&self, doc: &str) -> Result<(), ApplyError> {
+    fn check_len<D: TextSource + ?Sized>(&self, doc: &D) -> Result<(), ApplyError> {
         if doc.len() == self.len_before {
             Ok(())
         } else {
@@ -436,7 +450,7 @@ impl<'a> Part<'a> {
 /// Returns `pos` if it is a char boundary in `doc`, an error otherwise.
 /// `pos` never exceeds `doc.len()` here: callers check the length first
 /// (`check_len`), so the operations cover exactly the document.
-fn char_boundary(doc: &str, pos: usize) -> Result<usize, ApplyError> {
+fn char_boundary<D: TextSource + ?Sized>(doc: &D, pos: usize) -> Result<usize, ApplyError> {
     if doc.is_char_boundary(pos) {
         Ok(pos)
     } else {
