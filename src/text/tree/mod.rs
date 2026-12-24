@@ -183,12 +183,7 @@ impl Node {
                 }
                 removed
             }
-            Node::Leaf(pieces) => {
-                let metrics = |pieces: &[Piece]| -> Metrics { pieces.iter().map(piece_metrics).sum() };
-                let before = metrics(pieces);
-                cut(pieces, start, end.min(before.bytes), buffers);
-                before - metrics(pieces)
-            }
+            Node::Leaf(pieces) => cut(pieces, start, end, buffers),
         };
         (removed, self.split_if_overfull())
     }
@@ -1028,36 +1023,72 @@ impl PieceTree {
 }
 
 /// Remove bytes `start..end` (relative to the leaf) from a leaf's
-/// pieces. Each piece keeps what lies outside the range: all of it, a
-/// left part, a right part, both (a cut inside one piece), or nothing.
+/// pieces, in place, and return the metrics of what was removed. Each
+/// piece keeps what lies outside the range: all of it, a left part, a
+/// right part, both (a cut inside one piece), or nothing.
 ///
 /// ```text
 /// [ab] [cdef] [gh], cut 3..7:   [ab] [c] [h]
 /// [abcdef],         cut 2..4:   [ab] [ef]     (one piece more)
 /// ```
 ///
-/// Requires `start < end`: an empty cut inside a piece would split it
-/// for nothing.
-fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize, buffers: &[Buffer]) {
+/// `end` may lie past the leaf: everything from `start` on goes then.
+///
+/// Only the pieces the range touches are looked at after the first
+/// one: the pieces before it are skipped by their length, the ones
+/// after it are only moved left once, when whole pieces disappear. The
+/// removed metrics are summed from the touched pieces, so the leaf's
+/// metrics need no recount.
+///
+/// Requires `start < end` and `start` < the leaf's bytes: an empty cut
+/// inside a piece would split it for nothing.
+fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize, buffers: &[Buffer]) -> Metrics {
     debug_assert!(start < end);
-    let mut kept = Entries::new();
+    // The first piece that ends after `start`: the first one touched.
+    let mut index = 0;
     let mut piece_start = 0;
-    for &piece in pieces.iter() {
-        let piece_end = piece_start + piece.len;
-        if piece_end <= start || piece_start >= end {
-            kept.push(piece); // outside the range
-        } else {
-            let buffer = &buffers[piece.buffer.index()];
-            if piece_start < start {
-                kept.push(piece.slice(buffer, 0..start - piece_start));
-            }
-            if piece_end > end {
-                kept.push(piece.slice(buffer, end - piece_start..piece.len));
-            }
-        }
-        piece_start = piece_end;
+    while piece_start + pieces[index].len <= start {
+        piece_start += pieces[index].len;
+        index += 1;
     }
-    *pieces = kept;
+
+    let piece = pieces[index];
+    let piece_end = piece_start + piece.len;
+    let buffer = &buffers[piece.buffer.index()];
+    if piece_start < start && end < piece_end {
+        // Inside one piece: it splits into what is left on each side.
+        let left = piece.slice(buffer, 0..start - piece_start);
+        let right = piece.slice(buffer, end - piece_start..piece.len);
+        pieces[index] = left;
+        pieces.insert(index + 1, right);
+        return piece_metrics(&piece) - piece_metrics(&left) - piece_metrics(&right);
+    }
+
+    let mut removed = Metrics::default();
+    if piece_start < start {
+        // The range starts inside this piece: keep its left part.
+        let left = piece.slice(buffer, 0..start - piece_start);
+        removed += piece_metrics(&piece) - piece_metrics(&left);
+        pieces[index] = left;
+        piece_start = piece_end;
+        index += 1;
+    }
+    // Whole pieces inside the range go.
+    let first_gone = index;
+    while index < pieces.len() && piece_start + pieces[index].len <= end {
+        removed += piece_metrics(&pieces[index]);
+        piece_start += pieces[index].len;
+        index += 1;
+    }
+    if index < pieces.len() && piece_start < end {
+        // The range ends inside this piece: keep its right part.
+        let piece = pieces[index];
+        let right = piece.slice(&buffers[piece.buffer.index()], end - piece_start..piece.len);
+        removed += piece_metrics(&piece) - piece_metrics(&right);
+        pieces[index] = right;
+    }
+    pieces.drain(first_gone..index);
+    removed
 }
 
 /// The metrics of one piece: its length and its stored line breaks.
