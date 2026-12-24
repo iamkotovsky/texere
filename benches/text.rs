@@ -296,13 +296,13 @@ fn move_cursors(changes: &Changes, positions: &mut [usize]) {
 }
 
 /// Type "a" at every position (sorted, in the current document).
-fn type_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
+fn type_at(positions: &[usize]) -> impl Iterator<Item = Edit<'static>> + '_ {
     positions.iter().map(|&p| Edit::new(p..p, "a"))
 }
 
 /// Delete the "a" that `type_at(positions)` typed before each position.
 /// The k-th "a" sits at `p + k`: the k earlier inserts moved it.
-fn backspace_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
+fn backspace_at(positions: &[usize]) -> impl Iterator<Item = Edit<'static>> + '_ {
     positions
         .iter()
         .enumerate()

@@ -413,7 +413,7 @@ mod props {
     use proptest::test_runner::TestCaseError;
 
     /// A random document and a *valid* edit list for it.
-    fn doc_and_edits() -> impl Strategy<Value = (String, Vec<Edit>)> {
+    fn doc_and_edits() -> impl Strategy<Value = (String, Vec<Edit<'static>>)> {
         (text(40), raw_edits()).prop_map(|(doc, raw)| {
             let edits = make_edits(&doc, raw);
             (doc, edits)
@@ -433,7 +433,7 @@ mod props {
 
     /// The model: apply edits straight to a `String`, last edit
     /// first, so earlier offsets are not shifted by later edits.
-    fn apply_to_string(doc: &str, edits: &[Edit]) -> String {
+    fn apply_to_string(doc: &str, edits: &[Edit<'_>]) -> String {
         let mut s = doc.to_string();
         for e in edits.iter().rev() {
             s.replace_range(e.range.clone(), &e.text);

@@ -14,6 +14,7 @@
 //! new:  "hello! world!"
 //! ```
 
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 
@@ -41,14 +42,19 @@ pub enum Operation {
 /// - insert: empty range, e.g. `5..5` → `"x"`
 /// - delete: empty text, e.g. `3..7` → `""`
 /// - replace: both non-empty
+///
+/// The text is a `Cow`: borrowed when the caller has it anyway (every
+/// cursor typing the same `"a"` shares one `&str`, nothing is
+/// allocated), owned when the edit has to outlive its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edit {
+pub struct Edit<'a> {
     pub range: Range<usize>,
-    pub text: Text,
+    pub text: Cow<'a, str>,
 }
 
-impl Edit {
-    pub fn new(range: Range<usize>, text: impl Into<Text>) -> Self {
+impl<'a> Edit<'a> {
+    /// `text` is a `&str` (borrowed) or a `String` (owned).
+    pub fn new(range: Range<usize>, text: impl Into<Cow<'a, str>>) -> Self {
         Self {
             range,
             text: text.into(),
@@ -109,9 +115,9 @@ impl Changes {
     /// # Errors
     ///
     /// See [`EditError`]. Validation stops at the first bad edit.
-    pub fn from_edits<D: TextSource + ?Sized>(
+    pub fn from_edits<'a, D: TextSource + ?Sized>(
         doc: &D,
-        edits: impl IntoIterator<Item = Edit>,
+        edits: impl IntoIterator<Item = Edit<'a>>,
     ) -> Result<Self, EditError> {
         let mut changes = Self::new();
         let mut pos = 0; // end of the previous edit in `doc`

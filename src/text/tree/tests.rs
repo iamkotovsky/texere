@@ -1300,7 +1300,7 @@ mod props {
                 .flat_map(|(a, b, _)| [a.index(model.len() + 3), b.index(model.len() + 3)])
                 .collect();
             points.sort();
-            let edits: Vec<Edit> = points
+            let edits: Vec<Edit<'static>> = points
                 .chunks(2)
                 .zip(&raw)
                 .map(|(ends, (_, _, text))| Edit::new(ends[0]..ends[1], text.clone()))

@@ -31,7 +31,7 @@ pub(crate) fn raw_edits() -> impl Strategy<Value = Vec<RawEdit>> {
 /// Trick: pick 2 random char boundaries per edit, sort all of them, and
 /// pair them up. Sorted pairs are automatically ordered, non-overlapping
 /// ranges (possibly empty or touching).
-pub(crate) fn make_edits(doc: &str, raw: Vec<RawEdit>) -> Vec<Edit> {
+pub(crate) fn make_edits(doc: &str, raw: Vec<RawEdit>) -> Vec<Edit<'static>> {
     let boundaries = char_boundaries(doc);
     let mut points: Vec<usize> = raw
         .iter()
