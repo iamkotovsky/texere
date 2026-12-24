@@ -67,11 +67,7 @@ impl PieceTable {
         let pieces = if text.is_empty() {
             Vec::new() // no empty pieces
         } else {
-            vec![Piece {
-                buffer: BufferId::new(0),
-                start: 0,
-                len: text.len(),
-            }]
+            vec![Piece::new(BufferId::new(0), &original, 0, text.len())]
         };
         let add = Buffer::new("");
         Self {
@@ -102,7 +98,7 @@ impl PieceTable {
         let line_breaks: usize = self
             .pieces
             .iter()
-            .map(|piece| self.piece_newlines(piece, piece.len).len())
+            .map(Piece::line_breaks)
             .sum();
         line_breaks + 1
     }
@@ -351,11 +347,7 @@ impl PieceTable {
 
         let buffer = self.lane_buffer(lane);
         let start = self.buffers[buffer.index()].append(text);
-        let new = Piece {
-            buffer,
-            start,
-            len: text.len(),
-        };
+        let new = Piece::new(buffer, &self.buffers[buffer.index()], start, text.len());
         self.len += text.len();
 
         if inner == 0 {
@@ -365,7 +357,7 @@ impl PieceTable {
             if index > 0 {
                 let prev = &mut self.pieces[index - 1];
                 if prev.buffer == buffer && prev.end() == start {
-                    prev.len += text.len();
+                    prev.extend(&new);
                     return Ok(());
                 }
             }
@@ -373,12 +365,7 @@ impl PieceTable {
         } else {
             // Inside a piece: split it into left + new + right.
             let piece = self.pieces[index];
-            let left = Piece { len: inner, ..piece };
-            let right = Piece {
-                start: piece.start + inner,
-                len: piece.len - inner,
-                ..piece
-            };
+            let (left, right) = piece.split(self.buffer(piece.buffer), inner);
             self.pieces[index] = left;
             self.pieces.insert(index + 1, new);
             self.pieces.insert(index + 2, right);
@@ -422,17 +409,13 @@ impl PieceTable {
         }
 
         // What survives of the first and the last touched piece.
-        let left = (span.start_inner > 0).then(|| Piece {
-            len: span.start_inner,
-            ..self.pieces[span.first]
+        let left = (span.start_inner > 0).then(|| {
+            let piece = self.pieces[span.first];
+            piece.slice(self.buffer(piece.buffer), 0..span.start_inner)
         });
         let right = (span.end_inner > 0).then(|| {
             let piece = self.pieces[span.last];
-            Piece {
-                start: piece.start + span.end_inner,
-                len: piece.len - span.end_inner,
-                ..piece
-            }
+            piece.slice(self.buffer(piece.buffer), span.end_inner..piece.len)
         });
 
         self.pieces.splice(span.touched(), left.into_iter().chain(right));

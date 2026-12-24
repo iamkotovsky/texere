@@ -44,16 +44,12 @@ fn tree_with_cuts(text: &str, cuts: &[usize]) -> PieceTree {
     bounds.push(text.len());
     let pieces: Vec<Piece> = bounds
         .windows(2)
-        .map(|w| Piece {
-            buffer: BufferId::new(0),
-            start: w[0],
-            len: w[1] - w[0],
-        })
+        .map(|w| Piece::new(BufferId::new(0), &tree.buffers[0], w[0], w[1] - w[0]))
         .collect();
     let mut level: Vec<Child> = even_groups(&pieces)
         .into_iter()
         .map(|leaf| Child {
-            metrics: leaf.iter().map(|p| tree.piece_metrics(p)).sum(),
+            metrics: leaf.iter().map(piece_metrics).sum(),
             node: Arc::new(Node::Leaf(leaf.into_iter().collect())),
         })
         .collect();
@@ -343,14 +339,10 @@ fn fresh_trees_pass_the_checker() {
 /// A child holding a leaf of one-byte pieces over `range` of buffer 0.
 fn leaf_child(tree: &PieceTree, range: std::ops::Range<usize>) -> Child {
     let pieces: Vec<Piece> = range
-        .map(|start| Piece {
-            buffer: BufferId::new(0),
-            start,
-            len: 1,
-        })
+        .map(|start| Piece::new(BufferId::new(0), &tree.buffers[0], start, 1))
         .collect();
     Child {
-        metrics: pieces.iter().map(|p| tree.piece_metrics(p)).sum(),
+        metrics: pieces.iter().map(piece_metrics).sum(),
         node: Arc::new(Node::Leaf(pieces.into_iter().collect())),
     }
 }

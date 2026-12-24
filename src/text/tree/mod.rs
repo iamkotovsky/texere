@@ -126,7 +126,7 @@ impl Node {
                     // At the end of `piece`: extend it if the new text
                     // was appended right after it in the same buffer.
                     if piece.buffer == new.buffer && piece.end() == new.start {
-                        pieces[index].len += new.len;
+                        pieces[index].extend(&new);
                     } else {
                         pieces.insert(index + 1, new);
                     }
@@ -134,19 +134,14 @@ impl Node {
                     pieces.insert(index, new); // offset 0
                 } else {
                     // Inside `piece`: split it into left + new + right.
-                    let left = Piece { len: inner, ..piece };
-                    let right = Piece {
-                        start: piece.start + inner,
-                        len: piece.len - inner,
-                        ..piece
-                    };
+                    let (left, right) = piece.split(&buffers[piece.buffer.index()], inner);
                     pieces[index] = left;
                     pieces.insert(index + 1, new);
                     pieces.insert(index + 2, right);
                 }
             }
         }
-        self.split_if_overfull(buffers)
+        self.split_if_overfull()
     }
 
     /// One round of `PieceTree::delete`: remove the bytes from `start`
@@ -184,20 +179,18 @@ impl Node {
                 if let Some(sibling) = sibling {
                     put_sibling(children, index, sibling);
                 } else if children[index].node.entry_count() < MIN_ENTRIES {
-                    rebalance(children, index, buffers);
+                    rebalance(children, index);
                 }
                 removed
             }
             Node::Leaf(pieces) => {
-                let metrics = |pieces: &[Piece]| -> Metrics {
-                    pieces.iter().map(|p| piece_metrics(buffers, p)).sum()
-                };
+                let metrics = |pieces: &[Piece]| -> Metrics { pieces.iter().map(piece_metrics).sum() };
                 let before = metrics(pieces);
-                cut(pieces, start, end.min(before.bytes));
+                cut(pieces, start, end.min(before.bytes), buffers);
                 before - metrics(pieces)
             }
         };
-        (removed, self.split_if_overfull(buffers))
+        (removed, self.split_if_overfull())
     }
 
     /// If this node has more than `MAX_ENTRIES` entries, keep the left
@@ -209,12 +202,12 @@ impl Node {
     /// piece); an internal node gains one child. Halving 5 or 6 entries
     /// gives halves of at least `MIN_ENTRIES`; the left one keeps the
     /// extra entry of an odd count.
-    fn split_if_overfull(&mut self, buffers: &[Buffer]) -> Option<Child> {
+    fn split_if_overfull(&mut self) -> Option<Child> {
         match self {
             Node::Leaf(pieces) if pieces.len() > MAX_ENTRIES => {
                 let right: Entries<Piece> = pieces.drain(pieces.len().div_ceil(2)..).collect();
                 Some(Child {
-                    metrics: right.iter().map(|p| piece_metrics(buffers, p)).sum(),
+                    metrics: right.iter().map(piece_metrics).sum(),
                     node: Arc::new(Node::Leaf(right)),
                 })
             }
@@ -277,7 +270,7 @@ fn put_sibling(children: &mut Entries<Child>, index: usize, sibling: Child) {
 /// The neighbour has at least `MIN_ENTRIES`, so the merged node does
 /// too; and halves of more than `MAX_ENTRIES` have at least
 /// `MIN_ENTRIES` each. So both results are valid.
-fn rebalance(children: &mut Entries<Child>, index: usize, buffers: &[Buffer]) {
+fn rebalance(children: &mut Entries<Child>, index: usize) {
     let left_index = if index + 1 < children.len() { index } else { index - 1 };
     let right = children.remove(left_index + 1);
     let left = children.remove(left_index);
@@ -286,7 +279,7 @@ fn rebalance(children: &mut Entries<Child>, index: usize, buffers: &[Buffer]) {
     // shares them, clones them otherwise.
     let mut merged = Arc::unwrap_or_clone(left.node);
     merged.append(Arc::unwrap_or_clone(right.node));
-    let sibling = merged.split_if_overfull(buffers);
+    let sibling = merged.split_if_overfull();
     let merged_metrics = match &sibling {
         Some(sibling) => metrics - sibling.metrics,
         None => metrics,
@@ -351,12 +344,8 @@ impl PieceTree {
         };
         if !text.is_empty() {
             // no empty pieces
-            let piece = Piece {
-                buffer: BufferId::new(0),
-                start: 0,
-                len: text.len(),
-            };
-            tree.metrics = tree.piece_metrics(&piece);
+            let piece = Piece::new(BufferId::new(0), &tree.buffers[0], 0, text.len());
+            tree.metrics = piece_metrics(&piece);
             tree.root = Arc::new(Node::Leaf([piece].into_iter().collect()));
         }
         tree
@@ -459,11 +448,20 @@ impl PieceTree {
                     offset = inner;
                 }
                 Node::Leaf(pieces) => {
+                    // Whole pieces before `offset` add their stored count;
+                    // only the piece holding it is searched.
                     for piece in pieces {
-                        let upto = offset.min(piece.len);
-                        let buffer = &self.buffers[piece.buffer.index()];
-                        line += buffer.newlines_in(piece.start..piece.start + upto).len();
-                        offset -= upto;
+                        if offset == 0 {
+                            break;
+                        }
+                        if offset >= piece.len {
+                            line += piece.line_breaks();
+                            offset -= piece.len;
+                        } else {
+                            let buffer = &self.buffers[piece.buffer.index()];
+                            line += buffer.newlines_in(piece.start..piece.start + offset).len();
+                            break;
+                        }
                     }
                     return line;
                 }
@@ -499,12 +497,14 @@ impl PieceTree {
                 }
                 Node::Leaf(pieces) => {
                     for piece in pieces {
-                        let buffer = &self.buffers[piece.buffer.index()];
-                        let newlines = buffer.newlines_in(piece.start..piece.end());
-                        if let Some(&at) = newlines.get(newline) {
+                        // Skip pieces by their stored count; search only
+                        // the piece that holds the wanted `\n`.
+                        if newline < piece.line_breaks() {
+                            let buffer = &self.buffers[piece.buffer.index()];
+                            let at = buffer.newlines_in(piece.start..piece.end())[newline];
                             return Some(offset + (at - piece.start) + 1);
                         }
-                        newline -= newlines.len();
+                        newline -= piece.line_breaks();
                         offset += piece.len;
                     }
                     unreachable!("the metrics promised this newline");
@@ -753,12 +753,8 @@ impl PieceTree {
         }
         let buffer = self.lane_buffer(lane);
         let start = self.buffers[buffer.index()].append(text);
-        let new = Piece {
-            buffer,
-            start,
-            len: text.len(),
-        };
-        let added = self.piece_metrics(&new);
+        let new = Piece::new(buffer, &self.buffers[buffer.index()], start, text.len());
+        let added = piece_metrics(&new);
         self.metrics += added;
         let root = Arc::make_mut(&mut self.root);
         if let Some(sibling) = root.insert(offset, new, added, &self.buffers) {
@@ -948,11 +944,6 @@ impl PieceTree {
         &self.buffers[piece.buffer.index()].text[piece.start..piece.end()]
     }
 
-    /// The metrics of one piece (see the free `piece_metrics`).
-    fn piece_metrics(&self, piece: &Piece) -> Metrics {
-        piece_metrics(&self.buffers, piece)
-    }
-
     /// Panics if an invariant is broken. For tests.
     ///
     /// - buffers: `newlines` in sync with `text`; lanes point to add
@@ -960,7 +951,8 @@ impl PieceTree {
     /// - shape: all leaves at the same depth; every node but the root has
     ///   `MIN_ENTRIES..=MAX_ENTRIES` entries; a root leaf at most
     ///   `MAX_ENTRIES`, a root internal node `2..=MAX_ENTRIES`,
-    /// - pieces: non-empty, inside their buffer, on char boundaries,
+    /// - pieces: non-empty, inside their buffer, on char boundaries, with
+    ///   the right count of line breaks,
     /// - metrics: every stored metrics (each `Child`'s and the tree's)
     ///   equals the metrics recomputed from the pieces below it.
     #[cfg(test)]
@@ -1017,7 +1009,11 @@ impl PieceTree {
                     assert!(piece.end() <= text.len(), "piece {piece:?} past buffer end");
                     assert!(text.is_char_boundary(piece.start), "{piece:?} start");
                     assert!(text.is_char_boundary(piece.end()), "{piece:?} end");
-                    metrics += self.piece_metrics(piece);
+                    let line_breaks = self.buffers[piece.buffer.index()]
+                        .newlines_in(piece.start..piece.end())
+                        .len();
+                    assert_eq!(piece.line_breaks(), line_breaks, "stale line breaks in {piece:?}");
+                    metrics += piece_metrics(piece);
                 }
             }
             Node::Internal(children) => {
@@ -1043,7 +1039,7 @@ impl PieceTree {
 ///
 /// Requires `start < end`: an empty cut inside a piece would split it
 /// for nothing.
-fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize) {
+fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize, buffers: &[Buffer]) {
     debug_assert!(start < end);
     let mut kept = Entries::new();
     let mut piece_start = 0;
@@ -1052,18 +1048,12 @@ fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize) {
         if piece_end <= start || piece_start >= end {
             kept.push(piece); // outside the range
         } else {
+            let buffer = &buffers[piece.buffer.index()];
             if piece_start < start {
-                kept.push(Piece {
-                    len: start - piece_start,
-                    ..piece
-                });
+                kept.push(piece.slice(buffer, 0..start - piece_start));
             }
             if piece_end > end {
-                kept.push(Piece {
-                    start: piece.start + (end - piece_start),
-                    len: piece_end - end,
-                    ..piece
-                });
+                kept.push(piece.slice(buffer, end - piece_start..piece.len));
             }
         }
         piece_start = piece_end;
@@ -1071,17 +1061,12 @@ fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize) {
     *pieces = kept;
 }
 
-/// The metrics of one piece: its length, and the `\n`s in its part of
-/// the buffer (a binary search in the buffer's newline list).
-///
-/// A free function taking the buffers rather than only a method, so
-/// that node code, which has a `&mut Node` borrowed out of the tree,
-/// can call it too.
-fn piece_metrics(buffers: &[Buffer], piece: &Piece) -> Metrics {
-    let buffer = &buffers[piece.buffer.index()];
+/// The metrics of one piece: its length and its stored line breaks.
+/// O(1): the piece counted its `\n`s when it was made.
+fn piece_metrics(piece: &Piece) -> Metrics {
     Metrics {
         bytes: piece.len,
-        line_breaks: buffer.newlines_in(piece.start..piece.end()).len(),
+        line_breaks: piece.line_breaks(),
     }
 }
 
