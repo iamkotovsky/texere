@@ -13,6 +13,10 @@ arrayvec = "0.7"
 [dev-dependencies]
 proptest = "1"
 criterion = "0.8"
+# Other text structures, as baselines in the benchmarks. Ropey without
+# its default features counts only `\n` as a line break, like texere.
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+crop = "0.4.3"
 
 # A benchmark file in benches/. `harness = false`: criterion brings its
 # own `main` (criterion_main!) instead of the built-in test runner.
