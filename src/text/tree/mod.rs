@@ -752,8 +752,7 @@ impl PieceTree {
             return Ok(());
         }
         let buffer = self.lane_buffer(lane);
-        let start = self.buffers[buffer.index()].append(text);
-        let new = Piece::new(buffer, &self.buffers[buffer.index()], start, text.len());
+        let new = Piece::append(buffer, &mut self.buffers[buffer.index()], text);
         let added = piece_metrics(&new);
         self.metrics += added;
         let root = Arc::make_mut(&mut self.root);

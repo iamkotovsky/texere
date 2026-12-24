@@ -42,6 +42,22 @@ impl Piece {
         }
     }
 
+    /// Append `text` to `buffer` (whose id is `id`) and return the piece
+    /// covering it. O(1) besides the append: `append` has just recorded
+    /// the text's newlines, so their count is how many it added, with no
+    /// search through the buffer as in `new`.
+    pub(super) fn append(id: BufferId, buffer: &mut Buffer, text: &str) -> Self {
+        let newlines_before = buffer.newlines.len();
+        let start = buffer.append(text);
+        let line_breaks = buffer.newlines.len() - newlines_before;
+        Self {
+            buffer: id,
+            line_breaks: u32::try_from(line_breaks).expect("over u32::MAX line breaks in a piece"),
+            start,
+            len: text.len(),
+        }
+    }
+
     /// Offset in the buffer just past the piece.
     pub(super) fn end(&self) -> usize {
         self.start + self.len

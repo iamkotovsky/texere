@@ -346,8 +346,7 @@ impl PieceTable {
         }
 
         let buffer = self.lane_buffer(lane);
-        let start = self.buffers[buffer.index()].append(text);
-        let new = Piece::new(buffer, &self.buffers[buffer.index()], start, text.len());
+        let new = Piece::append(buffer, &mut self.buffers[buffer.index()], text);
         self.len += text.len();
 
         if inner == 0 {
@@ -356,7 +355,7 @@ impl PieceTable {
             // typing), just make it longer instead of adding a piece.
             if index > 0 {
                 let prev = &mut self.pieces[index - 1];
-                if prev.buffer == buffer && prev.end() == start {
+                if prev.buffer == buffer && prev.end() == new.start {
                     prev.extend(&new);
                     return Ok(());
                 }
