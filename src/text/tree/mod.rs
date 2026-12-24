@@ -17,6 +17,8 @@ use std::ops::Range;
 use std::slice;
 use std::sync::Arc;
 
+use arrayvec::ArrayVec;
+
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use super::position::{Bias, Point, PositionError};
@@ -39,6 +41,23 @@ const MAX_ENTRIES: usize = 4;
 /// and merging two too-small nodes gives one that isn't too big.
 const MIN_ENTRIES: usize = MAX_ENTRIES / 2;
 
+/// Room for entries in a node: more than `MAX_ENTRIES`, because an edit
+/// overfills a node for a moment before it is fixed:
+///
+/// - an insert inside a piece adds two pieces to a leaf (left + new +
+///   right), then the leaf splits (`split_if_overfull`): `MAX + 2`,
+/// - `rebalance` merges a node with fewer than `MIN_ENTRIES` entries
+///   into a neighbour, then splits the result: up to `MAX + MIN - 1`.
+///
+/// `MAX + MIN` covers both (`MIN` is at least 2). Too little room would
+/// panic in `ArrayVec`, never corrupt memory.
+const CAPACITY: usize = MAX_ENTRIES + MIN_ENTRIES;
+
+/// A node's entries, stored inline in the node: one allocation per
+/// node (its `Arc`) instead of two (the `Arc` and a `Vec`'s buffer), and
+/// walking from a node to its entries is one pointer hop, not two.
+type Entries<T> = ArrayVec<T, CAPACITY>;
+
 /// A node of the tree. All leaves are at the same depth.
 ///
 /// The root is exempt from `MIN_ENTRIES`: a root leaf may hold
@@ -52,7 +71,7 @@ const MIN_ENTRIES: usize = MAX_ENTRIES / 2;
 #[derive(Debug, Clone)]
 enum Node {
     /// `MIN_ENTRIES..=MAX_ENTRIES` pieces, in document order.
-    Leaf(Vec<Piece>),
+    Leaf(Entries<Piece>),
     /// `MIN_ENTRIES..=MAX_ENTRIES` children, in document order.
     Internal(Vec<Child>),
 }
@@ -191,7 +210,7 @@ impl Node {
     fn split_if_overfull(&mut self, buffers: &[Buffer]) -> Option<Child> {
         match self {
             Node::Leaf(pieces) if pieces.len() > MAX_ENTRIES => {
-                let right = pieces.split_off(pieces.len().div_ceil(2));
+                let right: Entries<Piece> = pieces.drain(pieces.len().div_ceil(2)..).collect();
                 Some(Child {
                     metrics: right.iter().map(|p| piece_metrics(buffers, p)).sum(),
                     node: Arc::new(Node::Leaf(right)),
@@ -324,7 +343,7 @@ impl PieceTree {
     pub fn from_str(text: &str) -> Self {
         let mut tree = Self {
             buffers: vec![Buffer::new(text)],
-            root: Arc::new(Node::Leaf(Vec::new())),
+            root: Arc::new(Node::Leaf(Entries::new())),
             metrics: Metrics::default(),
             lanes: Vec::new(),
         };
@@ -336,7 +355,7 @@ impl PieceTree {
                 len: text.len(),
             };
             tree.metrics = tree.piece_metrics(&piece);
-            tree.root = Arc::new(Node::Leaf(vec![piece]));
+            tree.root = Arc::new(Node::Leaf([piece].into_iter().collect()));
         }
         tree
     }
@@ -758,7 +777,7 @@ impl PieceTree {
         let left = Child {
             metrics: self.metrics - sibling.metrics,
             // Take the old root out, leaving a placeholder for a moment.
-            node: std::mem::replace(&mut self.root, Arc::new(Node::Leaf(Vec::new()))),
+            node: std::mem::replace(&mut self.root, Arc::new(Node::Leaf(Entries::new()))),
         };
         self.root = Arc::new(Node::Internal(vec![left, sibling]));
     }
@@ -1022,9 +1041,9 @@ impl PieceTree {
 ///
 /// Requires `start < end`: an empty cut inside a piece would split it
 /// for nothing.
-fn cut(pieces: &mut Vec<Piece>, start: usize, end: usize) {
+fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize) {
     debug_assert!(start < end);
-    let mut kept = Vec::with_capacity(pieces.len() + 1);
+    let mut kept = Entries::new();
     let mut piece_start = 0;
     for &piece in pieces.iter() {
         let piece_end = piece_start + piece.len;

@@ -6,6 +6,9 @@ description = "Editor buffer framework: piece tree text, multi-cursor selections
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+# Fixed-capacity vectors stored inline: the piece tree keeps a node's
+# entries inside the node instead of in a separate heap allocation.
+arrayvec = "0.7"
 
 [dev-dependencies]
 proptest = "1"

@@ -54,7 +54,7 @@ fn tree_with_cuts(text: &str, cuts: &[usize]) -> PieceTree {
         .into_iter()
         .map(|leaf| Child {
             metrics: leaf.iter().map(|p| tree.piece_metrics(p)).sum(),
-            node: Arc::new(Node::Leaf(leaf)),
+            node: Arc::new(Node::Leaf(leaf.into_iter().collect())),
         })
         .collect();
     while level.len() > 1 {
@@ -351,7 +351,7 @@ fn leaf_child(tree: &PieceTree, range: std::ops::Range<usize>) -> Child {
         .collect();
     Child {
         metrics: pieces.iter().map(|p| tree.piece_metrics(p)).sum(),
-        node: Arc::new(Node::Leaf(pieces)),
+        node: Arc::new(Node::Leaf(pieces.into_iter().collect())),
     }
 }
 
