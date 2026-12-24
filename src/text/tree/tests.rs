@@ -987,9 +987,10 @@ fn type_with_cursors(cursors: usize, keystrokes: usize) -> PieceTree {
 
 /// One keystroke: type "a" at every cursor, then move the cursors.
 fn keystroke(tree: &mut PieceTree, positions: &mut [usize]) {
-    let doc = tree.to_string();
     let edits = positions.iter().map(|&p| Edit::new(p..p, "a"));
-    let changes = Changes::from_edits(&doc, edits).unwrap();
+    // Built from the document itself (`TextSource`): no rendering per
+    // keystroke, just two char-boundary lookups per cursor.
+    let changes = Changes::from_edits(&*tree, edits).unwrap();
     tree.apply(&changes).unwrap();
     for p in positions.iter_mut() {
         *p = changes.map_pos(*p, Assoc::After).unwrap();
