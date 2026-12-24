@@ -245,6 +245,33 @@ fn insert_rejects_bad_offsets() {
 }
 
 #[test]
+fn a_rejected_insert_in_a_deep_tree_changes_nothing() {
+    // "éé" per piece (4 bytes), 20 pieces: depth 3. The char boundary is
+    // only checked in the leaf, after walking down through two levels.
+    let text = "é".repeat(40);
+    let cuts: Vec<usize> = (1..20).map(|i| 4 * i).collect();
+    let mut tree = tree_with_cuts(&text, &cuts);
+    assert_eq!(depth(&tree.root), 3);
+    tree.insert(8, "x").unwrap(); // so the add buffer holds something
+    let expected = tree.to_string();
+    let buffer_lens: Vec<usize> = tree.buffers.iter().map(|b| b.text.len()).collect();
+
+    // After the "x" every "é" starts at an odd offset: 54 is the second
+    // byte of the one at 53, in the middle of a piece.
+    assert_eq!(tree.insert(54, "y"), Err(PositionError::NotCharBoundary(54)));
+    assert_eq!(tree.to_string(), expected);
+    tree.check_invariants(); // the metrics on the way down are unchanged
+    // The appended "y" was taken back out of the add buffer...
+    let after: Vec<usize> = tree.buffers.iter().map(|b| b.text.len()).collect();
+    assert_eq!(after, buffer_lens);
+    // ...so typing after the "x" still extends its piece.
+    let pieces = tree.chunks().count();
+    tree.insert(9, "z").unwrap();
+    assert_eq!(tree.chunks().count(), pieces);
+    assert_eq!(tree.to_string(), format!("éééé{}{}", "xz", "é".repeat(36)));
+}
+
+#[test]
 fn inserting_nothing_changes_nothing() {
     let mut tree = PieceTree::from_str("abc");
     tree.insert(1, "").unwrap();
