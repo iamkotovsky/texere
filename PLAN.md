@@ -290,6 +290,53 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 10. **Later** — mmap loading of big files, persistent tree snapshots,
     undo tree, grapheme helpers.
 
+## Benchmarks (in progress: `benches/text.rs`)
+
+Fixtures are random but reproducible: a seeded xorshift `Rng`, a 1 MiB
+document cut up by scattered inserts (`fragmented(edits)`, about
+2 pieces per edit), and 100 fixed random offsets instead of one
+position (one position is a sample of one, kept warm in the cache).
+
+Results so far (laptop, per operation):
+
+| | table | tree |
+|---|---|---|
+| load 1 MiB | 318 µs | 316 µs |
+| insert + delete, 200 → 200k pieces | 0.35 µs → 443 µs | 0.51 → 0.86 µs |
+| `offset_to_point`, 200 → 200k pieces | 2.2 µs → 1.9 ms | 0.17 → 0.38 µs |
+| keystroke, 1000 cursors, 20k pieces | 24 ms | 0.71 ms |
+
+The table wins edits only below ~300 pieces, by ~160 ns; the tree
+wins everything else, by up to 5000×.
+
+Found and fixed: moving N cursors with `map_pos` was O(N²) per
+keystroke (80% of a 1000-cursor keystroke on the tree). Now
+`Changes::map_positions` maps sorted positions in one pass; it is the
+building block for mapping a `SelectionSet`.
+
+To investigate later:
+
+- **Per-cursor cost still grows with the cursor count**: 0.31 µs per
+  cursor at 1–10 cursors, 0.71 µs at 1000 (`typing`); `multi_cursor`
+  shows the same ~2× without any `map_pos`. Hypothesis: the working
+  set (1000 leaves, paths and lane buffers per keystroke) no longer
+  fits in cache. Check with a profiler counting cache misses (`perf`,
+  from Nix via `devenv.nix`).
+- **Tree edits cost 2–3× tree lookups** (`make_mut`, leaf `Vec`
+  insert, metrics on every level, rebalancing). Tune `MAX_ENTRIES`
+  (4 in tests, try 8–32 in release) and compare with criterion
+  baselines.
+- **Tree `insert` steps unevenly with size**: +107, +50, +192 ns per
+  10× pieces at the middle position; unexplained.
+- **Table: boundary checks cost more than the edit** (each
+  `is_char_boundary` is an O(pieces) `locate`), and `offset_to_point`
+  runs a binary search per piece. Not worth fixing if the table
+  stays only as a test model.
+
+Still to measure: reading the whole document (`chunks`), a 10 MB file,
+memory use (counting allocator), `MAX_ENTRIES`, maybe `ropey` as an
+outside baseline.
+
 ## Testing strategy
 
 - Every layer is property-tested (`proptest`) against a trivial model:
