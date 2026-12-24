@@ -57,9 +57,9 @@ user types "!" with 2 cursors
         │
         ▼
 document:  build Patch from cursor positions
-        ├──► text:      tree.apply(&cs)
-        ├──► selection: sel.map(&cs, Assoc::After)
-        └──► history:   push(cs, cs.invert(&old_text))
+        ├──► text:      tree.apply(&patch)
+        ├──► selection: sel.map(&patch, Assoc::After)
+        └──► history:   push(patch, patch.invert(&old_text))
 ```
 
 Start as one crate with modules; split into a workspace only if needed.
@@ -245,8 +245,8 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   `is_char_boundary`, `slice_into`) implemented by `str` and
   `PieceTree`, so `change` stays independent of `text`. Not before:
   wait for the second real implementation. `apply` stays unabstracted.
-- **Inverse computed when?** (A) `cs.invert(&tree)` then
-  `tree.apply(&cs)`: two passes, clean layering. (B) `tree.apply(&cs)`
+- **Inverse computed when?** (A) `patch.invert(&tree)` then
+  `tree.apply(&patch)`: two passes, clean layering. (B) `tree.apply(&patch)`
   returns the inverse: one pass. Start with A.
 - **Piece-based inverse.** Deleted text is still in the append-only
   buffers, so an inverse could reference pieces instead of copying

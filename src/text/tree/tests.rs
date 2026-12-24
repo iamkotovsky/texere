@@ -1051,7 +1051,7 @@ mod props {
     use super::*;
     use crate::testing::{char_boundaries, make_edits, text};
     // `raw_edits` here makes this module's RawEdits; these seed a `Patch`.
-    use crate::testing::raw_edits as raw_change_edits;
+    use crate::testing::raw_edits as raw_patch_edits;
     use crate::text::PieceTable;
     use proptest::prelude::*;
     use proptest::sample::Index;
@@ -1267,9 +1267,9 @@ mod props {
         #[test]
         fn apply_matches_the_table(
             (mut tree, mut table, _) in edited(),
-            raw_changes in prop::collection::vec(raw_change_edits(), 1..4),
+            raw_patches in prop::collection::vec(raw_patch_edits(), 1..4),
         ) {
-            for raw in raw_changes {
+            for raw in raw_patches {
                 let doc = tree.to_string();
                 let patch = Patch::from_edits(&doc, make_edits(&doc, raw)).unwrap();
                 let expected = patch.apply(&doc).unwrap();
@@ -1288,7 +1288,7 @@ mod props {
         /// what building it from the rendered text gives: the same ops,
         /// the same inverse, and the same error for bad edits.
         #[test]
-        fn changes_from_the_tree_match_changes_from_its_text(
+        fn patches_from_the_tree_match_patches_from_its_text(
             (tree, model) in edited_tree(),
             raw in prop::collection::vec((any::<Index>(), any::<Index>(), text(3)), 0..5),
         ) {

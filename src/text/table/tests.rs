@@ -509,7 +509,7 @@ fn apply_bad_boundary_changes_nothing() {
 // ---- TextSource ----
 
 #[test]
-fn changes_can_be_built_from_the_table() {
+fn patches_can_be_built_from_the_table() {
     let table = five_pieces(); // "> hello, world!"
     let doc = table.to_string();
     let edits = || [Edit::new(3..10, "X"), Edit::new(14..15, "?")];
@@ -686,12 +686,12 @@ mod props {
         }
 
         #[test]
-        fn apply_matches_changes_apply(
+        fn apply_matches_patch_apply(
             (mut table, _) in edited_table(),
-            raw_changes in prop::collection::vec(raw_edits(), 1..4),
+            raw_patches in prop::collection::vec(raw_edits(), 1..4),
         ) {
             // Several changes in a row, each made for the current text.
-            for raw in raw_changes {
+            for raw in raw_patches {
                 let doc = table.to_string();
                 let patch = Patch::from_edits(&doc, make_edits(&doc, raw)).unwrap();
                 let expected = patch.apply(&doc).unwrap();
