@@ -3,6 +3,11 @@
 use super::*;
 use Operation::*;
 
+/// The operations of `cs`, collected to compare them.
+fn ops(cs: &Changes) -> Vec<Operation<'_>> {
+    cs.ops().collect()
+}
+
 #[test]
 fn empty_change_on_empty_doc() {
     let cs = Changes::new();
@@ -38,7 +43,7 @@ fn neighbours_of_same_kind_merge() {
     cs.retain(3);
     cs.insert("a");
     cs.insert("b");
-    assert_eq!(cs.ops(), &[Retain(5), Insert("ab".into())]);
+    assert_eq!(ops(&cs), [Retain(5), Insert("ab")]);
 }
 
 #[test]
@@ -51,7 +56,7 @@ fn insert_goes_before_delete() {
     b.insert("x");
     b.delete(3);
 
-    assert_eq!(a.ops(), &[Insert("x".into()), Delete(3)]);
+    assert_eq!(ops(&a), [Insert("x"), Delete(3)]);
     assert_eq!(a, b);
 }
 
@@ -61,7 +66,7 @@ fn empty_ops_are_skipped() {
     cs.retain(0);
     cs.delete(0);
     cs.insert("");
-    assert_eq!(cs.ops(), &[]);
+    assert_eq!(cs.ops().len(), 0);
 }
 
 #[test]
@@ -96,7 +101,7 @@ fn delete_inside_a_char_is_an_error() {
 #[test]
 fn no_edits_is_identity() {
     let cs = Changes::from_edits("hello", []).unwrap();
-    assert_eq!(cs.ops(), &[Retain(5)]);
+    assert_eq!(ops(&cs), [Retain(5)]);
     assert_eq!(cs.apply("hello"), Ok("hello".to_string()));
 }
 
@@ -311,7 +316,7 @@ fn compose_two_inserts() {
     let a = Changes::from_edits("hello", [Edit::new(5..5, "!")]).unwrap();
     let b = Changes::from_edits("hello!", [Edit::new(6..6, "?")]).unwrap();
     let ab = a.compose(&b).unwrap();
-    assert_eq!(ab.ops(), &[Retain(5), Insert("!?".into())]);
+    assert_eq!(ops(&ab), [Retain(5), Insert("!?")]);
 }
 
 #[test]
@@ -320,7 +325,7 @@ fn compose_delete_of_inserted_text_cancels() {
     let a = Changes::from_edits("xy", [Edit::new(0..0, "abc")]).unwrap();
     let b = Changes::from_edits("abcxy", [Edit::new(1..2, "")]).unwrap();
     let ab = a.compose(&b).unwrap();
-    assert_eq!(ab.ops(), &[Insert("ac".into()), Retain(2)]);
+    assert_eq!(ops(&ab), [Insert("ac"), Retain(2)]);
 }
 
 #[test]
@@ -329,7 +334,7 @@ fn compose_deletes_from_both_sides() {
     let a = Changes::from_edits("abcdef", [Edit::new(2..4, "")]).unwrap();
     let b = Changes::from_edits("abef", [Edit::new(1..3, "")]).unwrap();
     let ab = a.compose(&b).unwrap();
-    assert_eq!(ab.ops(), &[Retain(1), Delete(4), Retain(1)]);
+    assert_eq!(ops(&ab), [Retain(1), Delete(4), Retain(1)]);
 }
 
 #[test]
@@ -445,20 +450,26 @@ mod props {
     fn check_canonical(cs: &Changes) -> Result<(), TestCaseError> {
         for op in cs.ops() {
             let empty = match op {
-                Retain(n) | Delete(n) => *n == 0,
+                Retain(n) | Delete(n) => n == 0,
                 Insert(t) => t.is_empty(),
             };
-            prop_assert!(!empty, "empty op in {:?}", cs.ops());
+            prop_assert!(!empty, "empty op in {:?}", ops(cs));
         }
-        for pair in cs.ops().windows(2) {
+        for pair in ops(cs).windows(2) {
             let same_kind = std::mem::discriminant(&pair[0]) == std::mem::discriminant(&pair[1]);
-            prop_assert!(!same_kind, "same-kind neighbours in {:?}", cs.ops());
+            prop_assert!(!same_kind, "same-kind neighbours in {:?}", ops(cs));
             prop_assert!(
                 !matches!(pair, [Delete(_), Insert(_)]),
                 "Delete before Insert in {:?}",
-                cs.ops()
+                ops(cs)
             );
         }
+        // The Inserts' texts are the text buffer, exactly.
+        let inserted: String = cs
+            .ops()
+            .filter_map(|op| if let Insert(t) = op { Some(t) } else { None })
+            .collect();
+        prop_assert_eq!(&inserted, &cs.text);
         Ok(())
     }
 

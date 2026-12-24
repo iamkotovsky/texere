@@ -17,24 +17,32 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
+use std::slice;
 
 mod source;
 
 pub use source::TextSource;
 
-/// Text carried by an `Insert`. An alias so it can later become a
-/// small-string type without touching the rest of the code.
-pub type Text = String;
-
-/// One step of a `Changes`, walking the old document from start to end.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Operation {
+/// One step of a `Changes`, walking the old document from start to end,
+/// as [`Changes::ops`] hands it out. The inserted text is borrowed from
+/// the `Changes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation<'a> {
     /// Copy the next `n` bytes of the old document unchanged.
     Retain(usize),
     /// Skip the next `n` bytes of the old document: they are removed.
     Delete(usize),
     /// Write this text into the new document; consumes nothing of the old.
-    Insert(Text),
+    Insert(&'a str),
+}
+
+/// How a `Changes` stores an operation: an `Insert` keeps only the
+/// length of its text, which is the next part of `Changes::text`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Retain(usize),
+    Delete(usize),
+    Insert(usize),
 }
 
 /// One edit: replace `range` of the old document with `text`.
@@ -84,9 +92,15 @@ pub enum Assoc {
 /// - canonical form: no empty operations, no two neighbours of the same
 ///   kind, and an `Insert` always comes before an adjacent `Delete`.
 ///   So one change has exactly one representation and `==` works.
+/// - `text` = the texts of the `Insert`s, in order, one after another.
+///
+/// All inserted text lives in one `String`, not one per `Insert`: a
+/// keystroke with N cursors makes one allocation, not N, and the ops
+/// are small, plain values (16 bytes, no pointer to follow).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changes {
-    ops: Vec<Operation>,
+    ops: Vec<Op>,
+    text: String,
     len_before: usize,
     len_after: usize,
 }
@@ -166,8 +180,11 @@ impl Changes {
     }
 
     /// The operations, in canonical form (see [`Changes`]).
-    pub fn ops(&self) -> &[Operation] {
-        &self.ops
+    pub fn ops(&self) -> Ops<'_> {
+        Ops {
+            ops: self.ops.iter(),
+            text: &self.text,
+        }
     }
 
     /// Keep the next `n` bytes unchanged.
@@ -178,8 +195,8 @@ impl Changes {
         self.len_before += n;
         self.len_after += n;
         match self.ops.last_mut() {
-            Some(Operation::Retain(last)) => *last += n,
-            _ => self.ops.push(Operation::Retain(n)),
+            Some(Op::Retain(last)) => *last += n,
+            _ => self.ops.push(Op::Retain(n)),
         }
     }
 
@@ -190,8 +207,8 @@ impl Changes {
         }
         self.len_before += n;
         match self.ops.last_mut() {
-            Some(Operation::Delete(last)) => *last += n,
-            _ => self.ops.push(Operation::Delete(n)),
+            Some(Op::Delete(last)) => *last += n,
+            _ => self.ops.push(Op::Delete(n)),
         }
     }
 
@@ -206,18 +223,21 @@ impl Changes {
         // same thing. Canonical order: Insert first. So if the last op is
         // a Delete, the insert goes in front of it.
         let at = match self.ops.last() {
-            Some(Operation::Delete(_)) => self.ops.len() - 1,
+            Some(Op::Delete(_)) => self.ops.len() - 1,
             _ => self.ops.len(),
         };
 
+        // Only a Delete can follow `at`, so this Insert is the last one
+        // and its text goes at the end of `self.text`, keeping op order.
+        self.text.push_str(text);
         // Merge with an Insert right before that position.
         if at > 0
-            && let Operation::Insert(prev) = &mut self.ops[at - 1]
+            && let Op::Insert(prev) = &mut self.ops[at - 1]
         {
-            prev.push_str(text);
+            *prev += text.len();
             return;
         }
-        self.ops.insert(at, Operation::Insert(text.into()));
+        self.ops.insert(at, Op::Insert(text.len()));
     }
 
     /// Apply this change to `doc` and return the new document.
@@ -232,7 +252,7 @@ impl Changes {
         self.check_len(doc)?;
         let mut out = String::with_capacity(self.len_after);
         let mut pos = 0; // position in the old document
-        for op in &self.ops {
+        for op in self.ops() {
             match op {
                 Operation::Retain(n) => {
                     let end = char_boundary(doc, pos + n)?;
@@ -269,11 +289,11 @@ impl Changes {
         let mut inverse = Self::new();
         let mut pos = 0; // position in the old document
         let mut deleted = String::new(); // reused for every Delete
-        for op in &self.ops {
+        for op in self.ops() {
             match op {
                 Operation::Retain(n) => {
                     pos = char_boundary(doc, pos + n)?;
-                    inverse.retain(*n);
+                    inverse.retain(n);
                 }
                 Operation::Delete(n) => {
                     let end = char_boundary(doc, pos + n)?;
@@ -303,7 +323,7 @@ impl Changes {
         }
         let mut old = 0; // start of the current op in the old document
         let mut new = 0; // start of the current op in the new document
-        for op in &self.ops {
+        for op in self.ops() {
             match op {
                 Operation::Retain(n) => {
                     if pos < old + n {
@@ -365,7 +385,7 @@ impl Changes {
         let mut new = 0; // start of the current op in the new document
         // The positions not mapped yet; the first one is the next to map.
         let mut rest = positions.iter_mut().peekable();
-        for op in &self.ops {
+        for op in self.ops() {
             match op {
                 Operation::Retain(n) => {
                     // Map every position inside this op, then move on.
@@ -424,8 +444,8 @@ impl Changes {
             });
         }
         let mut out = Self::new();
-        let mut a_ops = self.ops.iter().map(Part::from_op);
-        let mut b_ops = other.ops.iter().map(Part::from_op);
+        let mut a_ops = self.ops();
+        let mut b_ops = other.ops();
         let mut a = a_ops.next();
         let mut b = b_ops.next();
         let mut mid = 0; // position in doc1
@@ -436,12 +456,12 @@ impl Changes {
 
                 // Text deleted by `self` never reaches doc1, so `other`
                 // can't see it: the delete goes straight to the result.
-                (Some(Part::Delete(n)), _) => {
+                (Some(Operation::Delete(n)), _) => {
                     out.delete(n);
                     a = a_ops.next();
                 }
                 // Text inserted by `other` doesn't consume doc1.
-                (_, Some(Part::Insert(s))) => {
+                (_, Some(Operation::Insert(s))) => {
                     out.insert(s);
                     b = b_ops.next();
                 }
@@ -450,16 +470,16 @@ impl Changes {
                 // length `k`, keep the rest of the longer op for later.
                 (Some(pa), Some(pb)) => {
                     let k = pa.len().min(pb.len());
-                    if let Part::Insert(s) = pa
+                    if let Operation::Insert(s) = pa
                         && !s.is_char_boundary(k)
                     {
                         return Err(ApplyError::NotCharBoundary(mid + k));
                     }
                     match (pa, pb) {
-                        (Part::Retain(_), Part::Retain(_)) => out.retain(k),
-                        (Part::Retain(_), Part::Delete(_)) => out.delete(k),
-                        (Part::Insert(s), Part::Retain(_)) => out.insert(&s[..k]),
-                        (Part::Insert(_), Part::Delete(_)) => {} // inserted, then deleted: nothing
+                        (Operation::Retain(_), Operation::Retain(_)) => out.retain(k),
+                        (Operation::Retain(_), Operation::Delete(_)) => out.delete(k),
+                        (Operation::Insert(s), Operation::Retain(_)) => out.insert(&s[..k]),
+                        (Operation::Insert(_), Operation::Delete(_)) => {} // inserted, then deleted: nothing
                         _ => unreachable!("Delete in a and Insert in b are handled above"),
                     }
                     mid += k;
@@ -486,37 +506,52 @@ impl Changes {
     }
 }
 
-/// What is left of an operation while `compose` consumes it piece by
-/// piece. Borrows the insert text, so splitting it is free.
-#[derive(Debug, Clone, Copy)]
-enum Part<'a> {
-    Retain(usize),
-    Delete(usize),
-    Insert(&'a str),
+/// The operations of a `Changes`, in order (see [`Changes::ops`]).
+#[derive(Debug, Clone)]
+pub struct Ops<'a> {
+    ops: slice::Iter<'a, Op>,
+    /// The text of the `Insert`s not handed out yet.
+    text: &'a str,
 }
 
-impl<'a> Part<'a> {
-    fn from_op(op: &'a Operation) -> Self {
-        match op {
-            Operation::Retain(n) => Part::Retain(*n),
-            Operation::Delete(n) => Part::Delete(*n),
-            Operation::Insert(s) => Part::Insert(s),
-        }
+impl<'a> Iterator for Ops<'a> {
+    type Item = Operation<'a>;
+
+    fn next(&mut self) -> Option<Operation<'a>> {
+        Some(match *self.ops.next()? {
+            Op::Retain(n) => Operation::Retain(n),
+            Op::Delete(n) => Operation::Delete(n),
+            Op::Insert(len) => {
+                let (text, rest) = self.text.split_at(len);
+                self.text = rest;
+                Operation::Insert(text)
+            }
+        })
     }
 
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.ops.size_hint()
+    }
+}
+
+impl ExactSizeIterator for Ops<'_> {}
+
+/// Used by `compose`, which consumes operations piece by piece: a
+/// borrowed insert text makes splitting one free.
+impl Operation<'_> {
     fn len(self) -> usize {
         match self {
-            Part::Retain(n) | Part::Delete(n) => n,
-            Part::Insert(s) => s.len(),
+            Operation::Retain(n) | Operation::Delete(n) => n,
+            Operation::Insert(s) => s.len(),
         }
     }
 
     /// The part left after consuming `k` bytes, or `None` if nothing is.
     fn skip(self, k: usize) -> Option<Self> {
         let rest = match self {
-            Part::Retain(n) => Part::Retain(n - k),
-            Part::Delete(n) => Part::Delete(n - k),
-            Part::Insert(s) => Part::Insert(&s[k..]),
+            Operation::Retain(n) => Operation::Retain(n - k),
+            Operation::Delete(n) => Operation::Delete(n - k),
+            Operation::Insert(s) => Operation::Insert(&s[k..]),
         };
         (rest.len() > 0).then_some(rest)
     }
