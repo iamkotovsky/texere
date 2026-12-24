@@ -216,6 +216,39 @@ fn multi_cursor(c: &mut Criterion) {
     group.finish();
 }
 
+/// Reading the whole document piece by piece with `chunks()`, as saving
+/// or searching does, for documents edited 100 to 100 000 times.
+///
+/// The work per chunk is nothing (`black_box` only hands it over), so
+/// this measures what it costs to walk from one piece to the next.
+fn read_all(c: &mut Criterion) {
+    let mut group = c.benchmark_group("read_all");
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+
+    for edits in [100, 1_000, 10_000, 100_000] {
+        let (table, tree) = fragmented(edits);
+        // Report per piece: one element is one chunk handed out.
+        let pieces = table.chunks().count();
+        group.throughput(Throughput::Elements(pieces as u64));
+
+        group.bench_function(BenchmarkId::new("table", edits), |b| {
+            b.iter(|| {
+                for chunk in table.chunks() {
+                    black_box(chunk);
+                }
+            })
+        });
+        group.bench_function(BenchmarkId::new("tree", edits), |b| {
+            b.iter(|| {
+                for chunk in tree.chunks() {
+                    black_box(chunk);
+                }
+            })
+        });
+    }
+    group.finish();
+}
+
 /// Continuous typing with 1 to 1000 cursors, in a document edited
 /// 10 000 times (about 20 000 pieces): each iteration types "a" at every
 /// cursor, and the cursors move past what they typed.
@@ -276,5 +309,5 @@ fn backspace_at(positions: &[usize]) -> impl Iterator<Item = Edit> {
         .map(|(k, &p)| Edit::new(p + k..p + k + 1, ""))
 }
 
-criterion_group!(benches, from_str, insert, offset_to_point, multi_cursor, typing);
+criterion_group!(benches, from_str, insert, offset_to_point, multi_cursor, typing, read_all);
 criterion_main!(benches);
