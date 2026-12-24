@@ -2,7 +2,10 @@
 
 use std::hint::black_box;
 
-use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use criterion::{
+    AxisScale, BenchmarkId, Criterion, PlotConfiguration, Throughput, criterion_group,
+    criterion_main,
+};
 use texere::text::{PieceTable, PieceTree};
 
 /// About `bytes` bytes of text, in lines of 61 bytes (60 chars + `\n`).
@@ -74,39 +77,51 @@ fn scattered_edits(count: usize, len: usize) -> Vec<(usize, &'static str)> {
     edits
 }
 
-/// A single insert in the middle of a document that has been edited
-/// `EDITS` times.
+/// The 1 MiB document after `edits` scattered inserts, as a table and
+/// a tree with the same pieces.
+fn fragmented(edits: usize) -> (PieceTable, PieceTree) {
+    let text = document(1 << 20);
+    let mut table = PieceTable::from_str(&text);
+    let mut tree = PieceTree::from_str(&text);
+    for (offset, word) in scattered_edits(edits, text.len()) {
+        table.insert(offset, word).unwrap();
+        tree.insert(offset, word).unwrap();
+    }
+    (table, tree)
+}
+
+/// A single insert in the middle of a document, for documents edited
+/// 100 to 100 000 times (about 200 to 200 000 pieces).
 ///
 /// Every iteration inserts a byte and deletes it again, so the document
 /// stays the same size however many iterations criterion runs. Only the
 /// first insert splits a piece; after it, the byte goes in at the
 /// boundary that split left behind.
 fn insert_middle(c: &mut Criterion) {
-    const EDITS: usize = 10_000; // about 20 000 pieces
-    let text = document(1 << 20);
-    let edits = scattered_edits(EDITS, text.len());
-
-    let mut table = PieceTable::from_str(&text);
-    let mut tree = PieceTree::from_str(&text);
-    for &(offset, word) in &edits {
-        table.insert(offset, word).unwrap();
-        tree.insert(offset, word).unwrap();
-    }
-    let middle = table.len() / 2;
-
     let mut group = c.benchmark_group("insert_middle");
-    group.bench_function("table", |b| {
-        b.iter(|| {
-            table.insert(black_box(middle), "x").unwrap();
-            table.delete(middle..middle + 1).unwrap();
-        })
-    });
-    group.bench_function("tree", |b| {
-        b.iter(|| {
-            tree.insert(black_box(middle), "x").unwrap();
-            tree.delete(middle..middle + 1).unwrap();
-        })
-    });
+    // The sizes grow 10× at a time, so draw the summary chart on a
+    // log scale, where each size gets the same room.
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+
+    for edits in [100, 1_000, 10_000, 100_000] {
+        let (mut table, mut tree) = fragmented(edits);
+        let middle = table.len() / 2;
+
+        // "table/1000", "tree/1000"...: one line per type, one point
+        // per size.
+        group.bench_function(BenchmarkId::new("table", edits), |b| {
+            b.iter(|| {
+                table.insert(black_box(middle), "x").unwrap();
+                table.delete(middle..middle + 1).unwrap();
+            })
+        });
+        group.bench_function(BenchmarkId::new("tree", edits), |b| {
+            b.iter(|| {
+                tree.insert(black_box(middle), "x").unwrap();
+                tree.delete(middle..middle + 1).unwrap();
+            })
+        });
+    }
     group.finish();
 }
 
