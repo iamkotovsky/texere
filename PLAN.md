@@ -133,6 +133,8 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
   original, then one add buffer per lane (below). `BufferId::new` /
   `index` keep the `u32` private and fail loudly past `u32::MAX`.
 - Deleted text stays in its buffer; only pieces stop pointing at it.
+  `PieceTree::compact()` is the way to reclaim it: it copies the live
+  text into one fresh buffer and drops the old ones.
 - Typing optimization: inserting at the end of a piece that ends at the
   tail of the insert's buffer extends that piece instead of adding one.
 
@@ -353,7 +355,50 @@ What it says:
   buffers in a shallow tree; ours hold 16 short pieces, so the tree
   is deeper and each edit touches more nodes.
 - Reading a heavily edited document is ~100× slower than a rope,
-  which never fragments (see "To do").
+  which never fragments, until `compact()` (see
+  "Fragmentation").
+
+### Fragmentation and `compact()`
+
+Real editing fragments a document heavily. Replaying the traces ends
+with one piece per 5 to 40 bytes (typing extends pieces, but every
+insert into existing text and every backspace away from the end of
+the typed run splits one):
+
+| trace | final size | pieces | bytes per piece |
+|---|---|---|---|
+| automerge-paper | 105 KB | 5,755 | 18 |
+| seph-blog1 | 57 KB | 6,250 | 9 |
+| rustcode | 65 KB | 2,419 | 27 |
+| sveltecomponent | 18 KB | 450 | 41 |
+| friendsforever | 21 KB | 3,046 | 7 |
+| clownschool | 21 KB | 3,868 | 5.5 |
+
+So the `fragmented` fixtures are not exaggerated: 1,000 random edits
+leave ~500 bytes per piece, better than any trace. Costs: reading
+hands out thousands of tiny chunks, pieces take more memory than the
+text (24 bytes each: 138 KB of pieces for automerge-paper's 105 KB),
+the tree gets deeper, and the add buffers keep every byte ever typed.
+
+`PieceTree::compact()` copies the text into one fresh buffer, as one
+piece: reading is then ~25 ns however the document was edited (one
+chunk), and the old buffers are freed. Measured (one-off program; a
+criterion benchmark would rebuild a fragmented tree per iteration):
+
+| document | read before | compact |
+|---|---|---|
+| automerge-paper | 26.5 µs | 0.25 ms |
+| rustcode | 12.1 µs | 0.12 ms |
+| 1 MiB, 1,000 edits | 22.6 µs | 0.85 ms |
+| 1 MiB, 100,000 edits | 2.27 ms | 7.07 ms |
+
+About 1 ms per MB, 5× a load; likely page faults on the fresh buffer
+and freeing the old tree (not profiled). Fine at save time for usual
+files; for very large files compact single fragmented leaves instead
+(copy a leaf's small pieces into one), incrementally.
+
+When to compact is the `document` layer's policy, not the tree's: on
+save, when idle, or when bytes per piece drop below a threshold.
 
 ### Profiling (valgrind's callgrind)
 
@@ -408,10 +453,11 @@ Lessons:
 
 ### To do
 
-- **Fragmentation and full reads** (`read_all`): ~9 ns per piece at
-  200k pieces, the table ~2.5 ns, a rope reads 1 MiB in 15 µs however
-  edited. Ideas: a compacting rebuild into freshly allocated, ordered
-  nodes; merging adjacent small pieces into a fresh buffer.
+- **Compaction policy and leaf compaction**: `compact()` exists (see
+  above); when to call it belongs to the `document` layer. For very
+  large files, compact single fragmented leaves incrementally. Reading
+  a fragmented tree without compacting is still ~9 ns per piece (the
+  table ~2.5 ns): leaves are scattered in memory.
 - **Per-cursor cost grows with the cursor count**: keystroke +
   backspace with 1000 cursors is 1.8× crop, while at 100 cursors it is
   even with ropey. Hypothesis: the working set no longer fits in cache.

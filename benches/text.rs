@@ -270,6 +270,7 @@ fn read_all(c: &mut Criterion) {
         // numbers of chunks, but all hold the same text.
         group.throughput(Throughput::Bytes((document(1 << 20).len() + 5 * edits) as u64));
         for_each_doc!(read(&mut group, edits));
+        read_compacted(&mut group, edits);
     }
     group.finish();
 }
@@ -279,6 +280,20 @@ fn read<T: Doc>(group: &mut BenchmarkGroup<WallTime>, edits: usize) {
     group.bench_function(BenchmarkId::new(T::NAME, edits), |b| {
         b.iter(|| {
             doc.for_each_chunk(|chunk| {
+                black_box(chunk);
+            })
+        })
+    });
+}
+
+/// `read` for the tree after `compact()`: the same text as one piece, as
+/// if just loaded. What compacting buys for reading.
+fn read_compacted(group: &mut BenchmarkGroup<WallTime>, edits: usize) {
+    let mut tree = fragmented::<PieceTree>(edits);
+    tree.compact();
+    group.bench_function(BenchmarkId::new("tree compacted", edits), |b| {
+        b.iter(|| {
+            tree.for_each_chunk(|chunk| {
                 black_box(chunk);
             })
         })
