@@ -227,6 +227,15 @@ fn a_merged_selection_points_like_the_first_one() {
     assert_eq!(set(&[sel(2, 7), sel(9, 4)]).as_slice(), [sel(2, 9)]);
 }
 
+#[test]
+fn transform_changes_every_selection_and_merges_again() {
+    // Every cursor one to the right; 1 and 2 had been apart, 2 and 3 meet.
+    let cursors = set(&[cursor(3), cursor(1), cursor(2)]);
+    let moved = cursors.transform(|s| Selection::cursor((s.head + 1).min(3)));
+    assert_eq!(moved.as_slice(), [cursor(2), cursor(3)]);
+    assert_eq!(moved.primary(), cursor(3)); // cursor(3) stayed, merged with the one from 2
+}
+
 // ---- mapping a SelectionSet ----
 
 /// The patch of `edits` on `doc`.
