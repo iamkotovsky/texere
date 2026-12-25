@@ -47,7 +47,7 @@ src/
 │   ├── position.rs       Point, Bias, PositionError (shared with the tree)
 │   └── table/{mod,tests}.rs
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
-├── history/{mod,tests}.rs     Transaction (undo/redo stack next)
+├── history/{mod,tests}.rs     Transaction, History (grouping next)
 └── document.rs               (stub)
 ```
 
@@ -335,6 +335,11 @@ reader:
   old document (only it holds the deleted text). The selections after
   are stored, not mapped: a command may leave them anywhere. `merge`
   composes the patches in order and the inverses in reverse order.
+- `History` (done): one `Vec<Transaction>` and an index `current`
+  (steps before it done, after it redoable) instead of two stacks; undo
+  and redo move the index, `record` truncates after it. It hands out
+  transactions and never touches the text. Linear: a change after undo
+  drops the redo steps.
 - Undo restores text and cursors.
 - Consecutive typing is grouped via `compose`.
 - Start with a linear stack; undo tree maybe later.

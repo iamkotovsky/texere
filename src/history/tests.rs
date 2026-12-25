@@ -64,6 +64,95 @@ fn merging_steps_that_do_not_follow_is_refused() {
     assert_eq!(first.merge(&unrelated), Err(ApplyError::LengthMismatch { expected: 2, actual: 3 }));
 }
 
+// ---- History ----
+
+/// The smallest editor: text, selections, history, as the document
+/// layer will tie them together.
+struct Editor {
+    text: String,
+    selections: SelectionSet,
+    history: History,
+}
+
+impl Editor {
+    fn new(text: &str) -> Self {
+        Self { text: text.to_string(), selections: cursor(0), history: History::new() }
+    }
+
+    /// Apply `patch`, leave the selections at `after`, record the step.
+    fn change(&mut self, patch: Patch, after: SelectionSet) {
+        let before = self.selections.clone();
+        let t = Transaction::new(self.text.as_str(), patch, before, after.clone()).unwrap();
+        self.text = t.patch().apply(&self.text).unwrap();
+        self.selections = after;
+        self.history.record(t);
+    }
+
+    /// Type `text` at `at` with a single cursor.
+    fn type_at(&mut self, at: usize, text: &'static str) {
+        let p = patch(&self.text, &[(at..at, text)]);
+        self.change(p, cursor(at + text.len()));
+    }
+
+    fn undo(&mut self) -> bool {
+        let Some(t) = self.history.undo() else { return false };
+        self.text = t.inverse().apply(&self.text).unwrap();
+        self.selections = t.selections_before().clone();
+        true
+    }
+
+    fn redo(&mut self) -> bool {
+        let Some(t) = self.history.redo() else { return false };
+        self.text = t.patch().apply(&self.text).unwrap();
+        self.selections = t.selections_after().clone();
+        true
+    }
+}
+
+#[test]
+fn an_empty_history_has_nothing_to_undo_or_redo() {
+    let mut history = History::new();
+    assert!(!history.can_undo() && !history.can_redo());
+    assert_eq!(history.undo(), None);
+    assert_eq!(history.redo(), None);
+}
+
+#[test]
+fn undo_and_redo_walk_through_the_steps() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "ab");
+    editor.type_at(2, "cd");
+
+    assert!(editor.undo());
+    assert_eq!((editor.text.as_str(), &editor.selections), ("ab", &cursor(2)));
+    assert!(editor.undo());
+    assert_eq!((editor.text.as_str(), &editor.selections), ("", &cursor(0)));
+    assert!(!editor.undo()); // the start of history
+    assert!(editor.history.can_redo());
+
+    assert!(editor.redo());
+    assert!(editor.redo());
+    assert_eq!((editor.text.as_str(), &editor.selections), ("abcd", &cursor(4)));
+    assert!(!editor.redo()); // nothing left to redo
+}
+
+#[test]
+fn a_change_after_undo_drops_the_redo_steps() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "ab");
+    editor.type_at(2, "cd");
+    editor.undo();
+    editor.type_at(2, "XY");
+    assert!(!editor.history.can_redo());
+    assert!(!editor.redo());
+    editor.undo();
+    editor.undo();
+    assert_eq!(editor.text, "");
+    editor.redo();
+    editor.redo();
+    assert_eq!(editor.text, "abXY"); // "cd" is gone for good
+}
+
 proptest! {
     /// Undo after the change gives the old document, redo after undo the
     /// new one.
@@ -93,4 +182,57 @@ proptest! {
         prop_assert_eq!(both.inverse().apply(&doc2).unwrap(), doc);
         prop_assert_eq!((both.selections_before(), both.selections_after()), (&cursor(0), &cursor(2)));
     }
+    /// Random changes, undos and redos agree with a model that keeps
+    /// every version of the text: undo goes to the version before, redo
+    /// to the one after, and a change drops the versions after it.
+    #[test]
+    fn history_agrees_with_a_list_of_versions(
+        start in text(10),
+        actions in prop::collection::vec(action(), 0..20),
+    ) {
+        let mut editor = Editor::new(&start);
+        editor.selections = cursor(start.len());
+        // Every version: the text and the selections left with it.
+        let mut versions = vec![(start.clone(), cursor(start.len()))];
+        let mut at = 0;
+        for action in actions {
+            match action {
+                Action::Change(raw) => {
+                    let p = Patch::from_edits(editor.text.as_str(), make_edits(&editor.text, raw)).unwrap();
+                    let new_len = p.len_after();
+                    editor.change(p, cursor(new_len));
+                    versions.truncate(at + 1);
+                    versions.push((editor.text.clone(), cursor(new_len)));
+                    at += 1;
+                }
+                Action::Undo => {
+                    prop_assert_eq!(editor.undo(), at > 0);
+                    at = at.saturating_sub(1);
+                }
+                Action::Redo => {
+                    prop_assert_eq!(editor.redo(), at + 1 < versions.len());
+                    at = (at + 1).min(versions.len() - 1);
+                }
+            }
+            prop_assert_eq!(&editor.text, &versions[at].0);
+            prop_assert_eq!(&editor.selections, &versions[at].1);
+            prop_assert_eq!(editor.history.can_undo(), at > 0);
+            prop_assert_eq!(editor.history.can_redo(), at + 1 < versions.len());
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Action {
+    Change(Vec<crate::testing::RawEdit>),
+    Undo,
+    Redo,
+}
+
+fn action() -> impl Strategy<Value = Action> {
+    prop_oneof![
+        2 => raw_edits().prop_map(Action::Change),
+        1 => Just(Action::Undo),
+        1 => Just(Action::Redo),
+    ]
 }
