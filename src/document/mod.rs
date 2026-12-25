@@ -111,6 +111,53 @@ impl Document {
         )
     }
 
+    /// The left arrow. A cursor moves one char left (staying at the
+    /// start); a selection collapses to a cursor at its start, as editors
+    /// do, instead of moving.
+    ///
+    /// With `extend` (shift+left) every head moves one char left and the
+    /// anchor stays: a cursor starts a selection, a selection grows or
+    /// shrinks.
+    ///
+    /// ```text
+    /// "ab|c"   →  "a|bc"        "a[bc]"  →  "a|bc"
+    /// extend:     "a[b|c"  (anchor 2, head 1)
+    /// ```
+    ///
+    /// Moving the cursor also ends the open undo step: history sees that
+    /// the next edit doesn't start where the last one left the cursor.
+    pub fn move_left(&mut self, extend: bool) {
+        self.move_heads(extend, Selection::start, |text, pos| text.prev_char_boundary(pos));
+    }
+
+    /// The right arrow: as `move_left`, to the right. A selection
+    /// collapses to its end; a cursor at the end stays.
+    pub fn move_right(&mut self, extend: bool) {
+        self.move_heads(extend, Selection::end, |text, pos| text.next_char_boundary(pos));
+    }
+
+    /// Move every head to `step(head)` (none: it stays), keeping anchors
+    /// with `extend`. Without it a cursor becomes a cursor at the new
+    /// place, and a selection a cursor at `collapse_to`, one of its ends.
+    fn move_heads(
+        &mut self,
+        extend: bool,
+        collapse_to: fn(&Selection) -> usize,
+        step: impl Fn(&PieceTree, usize) -> Option<usize>,
+    ) {
+        let text = &self.text;
+        self.selections = self.selections.transform(|s| {
+            let moved = || step(text, s.head).unwrap_or(s.head);
+            if extend {
+                Selection::new(s.anchor, moved())
+            } else if s.is_cursor() {
+                Selection::cursor(moved())
+            } else {
+                Selection::cursor(collapse_to(&s))
+            }
+        });
+    }
+
     /// Type `text` at every selection: it replaces what is selected, or
     /// goes in at the cursor. Every selection becomes a cursor right after
     /// its copy of `text`. Typing in a row makes one undo step.

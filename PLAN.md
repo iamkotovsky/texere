@@ -305,6 +305,11 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 - Positions from outside (clicks) are clipped, not rejected (done:
   `set_selections`, `add_cursor`; inside a char → its start, past the end
   → the end, then merged). An added cursor becomes the primary.
+- Movement by chars (done: `move_left`/`move_right(extend)`): a cursor
+  moves one char (stays at an edge); a selection collapses to its start
+  or end instead of moving; with `extend` the head moves and the anchor
+  stays. Each is a `SelectionSet::transform`. Up/down with a goal column
+  next.
 - Selections belong to a view, not to the document (later). A document
   can be shown in several panes, each with its own cursors, or in none
   (a background buffer changed by an LSP rename). Not `Option<SelectionSet>`:

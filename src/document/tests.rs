@@ -249,6 +249,74 @@ fn a_cursor_added_inside_a_selection_merges_into_it() {
     assert_eq!(doc.selections().primary(), Selection::new(1, 4)); // the merged one
 }
 
+// ---- moving by chars ----
+
+#[test]
+fn arrows_move_a_cursor_by_one_char() {
+    let mut doc = doc_with("aé🦀", &[cursor(3)]);
+    doc.move_left(false);
+    assert_eq!(selections(&doc), [cursor(1)]);
+    doc.move_right(false);
+    doc.move_right(false);
+    assert_eq!(selections(&doc), [cursor(7)]); // 🦀 is passed whole
+}
+
+#[test]
+fn a_cursor_at_an_edge_stays() {
+    let mut doc = doc_with("ab", &[cursor(0), cursor(2)]);
+    doc.move_left(false);
+    assert_eq!(selections(&doc), [cursor(0), cursor(1)]);
+    let mut doc = doc_with("ab", &[cursor(2)]);
+    doc.move_right(false);
+    assert_eq!(selections(&doc), [cursor(2)]);
+}
+
+#[test]
+fn an_arrow_collapses_a_selection_to_its_side() {
+    for selection in [Selection::new(1, 4), Selection::new(4, 1)] {
+        let mut doc = doc_with("hello", &[selection]);
+        doc.move_left(false);
+        assert_eq!(selections(&doc), [cursor(1)]);
+        let mut doc = doc_with("hello", &[selection]);
+        doc.move_right(false);
+        assert_eq!(selections(&doc), [cursor(4)]);
+    }
+}
+
+#[test]
+fn shift_arrows_move_the_head_and_keep_the_anchor() {
+    let mut doc = doc_with("hello", &[cursor(2)]);
+    doc.move_right(true);
+    doc.move_right(true);
+    assert_eq!(selections(&doc), [Selection::new(2, 4)]);
+    doc.move_left(true);
+    doc.move_left(true);
+    doc.move_left(true);
+    assert_eq!(selections(&doc), [Selection::new(2, 1)]); // past the anchor: now backward
+}
+
+#[test]
+fn cursors_that_meet_merge() {
+    let mut doc = doc_with("ab", &[cursor(0), cursor(1)]);
+    doc.move_left(false);
+    assert_eq!(selections(&doc), [cursor(0)]);
+    // Selections grown towards each other only touch: they stay apart.
+    let mut doc = doc_with("ab", &[cursor(1), cursor(2)]);
+    doc.move_left(true);
+    assert_eq!(selections(&doc), [Selection::new(1, 0), Selection::new(2, 1)]);
+}
+
+#[test]
+fn moving_between_edits_starts_a_new_undo_step() {
+    let mut doc = Document::from_str("ab");
+    doc.move_right(false);
+    doc.insert("x");
+    doc.move_right(false);
+    doc.insert("y");
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "axb");
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
@@ -262,6 +330,8 @@ enum Action {
     Select(Vec<(Index, Index, bool)>),
     /// Add a cursor here (anywhere, as `Select`).
     AddCursor(Index),
+    /// An arrow key: left or right, extending or not.
+    Move { left: bool, extend: bool },
     /// Backspace.
     DeleteBackward,
     /// The Delete key.
@@ -277,6 +347,7 @@ fn action() -> impl Strategy<Value = Action> {
         1 => Just(Action::BreakGroup),
         1 => prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..5).prop_map(Action::Select),
         1 => any::<Index>().prop_map(Action::AddCursor),
+        2 => (any::<bool>(), any::<bool>()).prop_map(|(left, extend)| Action::Move { left, extend }),
         1 => Just(Action::DeleteBackward),
         1 => Just(Action::DeleteForward),
         1 => Just(Action::Undo),
@@ -318,6 +389,23 @@ fn deleted_by_hand(text: &str, selections: &SelectionSet, backward: bool) -> Str
         out.replace_range(range, "");
     }
     out
+}
+
+/// `selections` after an arrow key, worked out by hand on the `String`.
+fn moved_by_hand(text: &str, selections: &SelectionSet, left: bool, extend: bool) -> SelectionSet {
+    let step = |pos: usize| {
+        if left {
+            pos - text[..pos].chars().next_back().map_or(0, char::len_utf8)
+        } else {
+            pos + text[pos..].chars().next().map_or(0, char::len_utf8)
+        }
+    };
+    selections.transform(|s| match (extend, s.is_cursor(), left) {
+        (true, _, _) => Selection::new(s.anchor, step(s.head)),
+        (false, true, _) => cursor(step(s.head)),
+        (false, false, true) => cursor(s.start()),
+        (false, false, false) => cursor(s.end()),
+    })
 }
 
 /// The model of the history: every version of the text, the selections
@@ -399,6 +487,10 @@ proptest! {
                     doc.add_cursor(pos);
                     let snapped = (0..=pos.min(old.len())).rev().find(|&i| old.is_char_boundary(i)).unwrap();
                     prop_assert!(doc.selections().primary().range().contains(&snapped) || doc.selections().primary().end() == snapped);
+                }
+                Action::Move { left, extend } => {
+                    if left { doc.move_left(extend) } else { doc.move_right(extend) }
+                    prop_assert_eq!(doc.selections(), &moved_by_hand(&old, &before, left, extend));
                 }
                 Action::BreakGroup => {
                     doc.break_group();
