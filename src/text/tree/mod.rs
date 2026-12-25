@@ -527,10 +527,15 @@ impl PieceTree {
     /// line. Line `k` starts right after the `k`-th `\n` (counting from
     /// 1), so this looks for `\n` number `k - 1` counting from 0.
     ///
-    /// Seeks by line breaks and adds up bytes: the mirror of `line_of`.
-    /// `Bias::Right` because the wanted `\n` is *in* the entry, so
-    /// entries without line breaks are skipped.
-    fn line_start(&self, line: usize) -> Option<usize> {
+    /// ```text
+    /// "ab\ncd":  line 0 → 0   line 1 → 3   line 2 → None
+    /// ```
+    ///
+    /// One walk down the tree, O(log n): seeks by line breaks and adds up
+    /// bytes, the mirror of `line_of`. `Bias::Right` because the wanted
+    /// `\n` is *in* the entry, so entries without line breaks are skipped.
+    /// In the piece holding it, one binary search in its buffer.
+    pub fn line_start(&self, line: usize) -> Option<usize> {
         if line == 0 {
             return Some(0);
         }
@@ -554,8 +559,9 @@ impl PieceTree {
                         // Skip pieces by their stored count; search only
                         // the piece that holds the wanted `\n`.
                         if newline < piece.line_breaks() {
-                            let buffer = &self.buffers[piece.buffer.index()];
-                            let at = buffer.newlines_in(piece.start..piece.end())[newline];
+                            let at = self.buffers[piece.buffer.index()]
+                                .nth_newline_from(piece.start, newline)
+                                .expect("the piece holds this newline");
                             return Some(offset + (at - piece.start) + 1);
                         }
                         newline -= piece.line_breaks();

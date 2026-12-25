@@ -67,6 +67,14 @@ impl Buffer {
         start
     }
 
+    /// The offset of the `k`-th `\n` (counting from 0) at or after `start`,
+    /// if there is one. One binary search, for where the `\n`s after
+    /// `start` begin; `newlines_in` needs two, one per end of its range.
+    pub(super) fn nth_newline_from(&self, start: usize, k: usize) -> Option<usize> {
+        let first = self.newlines.partition_point(|&n| n < start);
+        self.newlines.get(first + k).copied()
+    }
+
     /// Offsets of the `\n`s inside `range` of the text, ascending.
     /// O(log n): the result borrows a part of `newlines`.
     pub(super) fn newlines_in(&self, range: Range<usize>) -> &[usize] {

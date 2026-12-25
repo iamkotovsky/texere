@@ -1257,7 +1257,7 @@ mod props {
     }
 
     proptest! {
-        /// `line_of` and `line_range` agree with the `String`, in a deep
+        /// `line_of`, `line_start` and `line_range` agree with the `String`, in a deep
         /// tree (one piece per byte) of a text with many lines.
         #[test]
         fn line_of_and_line_range_agree_with_the_string(
@@ -1274,9 +1274,11 @@ mod props {
             let mut start = 0;
             for (line, content) in text.split('\n').enumerate() {
                 prop_assert_eq!(tree.line_range(line), Some(start..start + content.len()));
+                prop_assert_eq!(tree.line_start(line), Some(start));
                 start += content.len() + 1;
             }
             prop_assert_eq!(tree.line_range(tree.line_count()), None);
+            prop_assert_eq!(tree.line_start(tree.line_count()), None);
         }
 
         #[test]
