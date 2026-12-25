@@ -299,6 +299,20 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   never; undo/redo end a group; pauses via `break_group()` called by the
   application, so no clock in the library.
 - Positions from outside (clicks) are clipped, not rejected.
+- Selections belong to a view, not to the document (later). A document
+  can be shown in several panes, each with its own cursors, or in none
+  (a background buffer changed by an LSP rename). Not `Option<SelectionSet>`:
+  every command and step would need a policy for `None`, and "no caret
+  shown" is a drawing state anyway (an empty file still has a cursor at
+  0). Real editors split text from cursors: VS Code's `TextModel` has no
+  cursors (each editor widget has its own), Zed's `Buffer` none (the
+  `Editor` has them), Helix keeps one selection per view in the document
+  (`HashMap<ViewId, Selection>`; no views, no entries). For texere, when
+  splits come: per-view selection sets over a shared text and history; a
+  change made in one view maps every other view's selections through the
+  same patch (`SelectionSet::map`), undo restores the acting view's
+  selections and maps the others through the inverse. Only the document
+  layer changes; for now `Document` is the single-view case.
 
 ### Snapshots and `Arc` (later)
 
