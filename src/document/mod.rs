@@ -189,6 +189,45 @@ impl Document {
         });
     }
 
+    /// Home: every head to the start of its line. Without `extend` a
+    /// selection becomes a cursor there; with it (shift+Home) the anchor
+    /// stays and the line's beginning gets selected.
+    ///
+    /// Plain, not "smart": it always goes to column 0, not first to the
+    /// first non-blank char as code editors do; that belongs with word
+    /// movement, which needs a definition of blank and word chars.
+    pub fn move_line_start(&mut self, extend: bool) {
+        self.jump_heads(extend, |doc, head| doc.line_range_at(head).start);
+    }
+
+    /// End: every head to the end of its line, before its `\n`. As
+    /// `move_line_start` otherwise.
+    pub fn move_line_end(&mut self, extend: bool) {
+        self.jump_heads(extend, |doc, head| doc.line_range_at(head).end);
+    }
+
+    /// ctrl+Home: every head to the start of the text (so all cursors
+    /// meet and merge, unless `extend` keeps their anchors apart).
+    pub fn move_text_start(&mut self, extend: bool) {
+        self.jump_heads(extend, |_, _| 0);
+    }
+
+    /// ctrl+End: every head to the end of the text.
+    pub fn move_text_end(&mut self, extend: bool) {
+        self.jump_heads(extend, |doc, _| doc.text.len());
+    }
+
+    /// Move every head to `target(head)`; the anchor stays with `extend`,
+    /// else it goes along (a cursor). Selections collapse at the target,
+    /// not at one of their ends: Home and End aim for a place, unlike the
+    /// arrows.
+    fn jump_heads(&mut self, extend: bool, target: impl Fn(&Self, usize) -> usize) {
+        self.selections = self.selections.transform(|s| {
+            let head = target(self, s.head);
+            Selection::new(if extend { s.anchor } else { head }, head)
+        });
+    }
+
     /// The line of `offset` (a valid position) and its column there, in
     /// chars from the line start.
     ///
@@ -205,15 +244,10 @@ impl Document {
     /// The offset of char `column` on `line` (an existing line), or the
     /// line's end if it is shorter.
     fn offset_at_column(&self, line: usize, column: usize) -> usize {
-        let start = self.text.point_to_offset(Point::new(line, 0)).expect("the line exists");
-        let end = if line + 1 < self.text.line_count() {
-            self.text.point_to_offset(Point::new(line + 1, 0)).expect("the next line exists") - 1 // its \n
-        } else {
-            self.text.len()
-        };
-        let mut offset = start;
+        let range = self.line_range(line);
+        let mut offset = range.start;
         let mut chars_left = column;
-        for chunk in self.text.chunks_in(start..end).expect("a range in the text") {
+        for chunk in self.text.chunks_in(range).expect("a range in the text") {
             for c in chunk.chars() {
                 if chars_left == 0 {
                     return offset;
@@ -223,6 +257,23 @@ impl Document {
             }
         }
         offset
+    }
+
+    /// Where `line` (an existing line) starts and ends, without its `\n`.
+    fn line_range(&self, line: usize) -> Range<usize> {
+        let start = self.text.point_to_offset(Point::new(line, 0)).expect("the line exists");
+        let end = if line + 1 < self.text.line_count() {
+            self.text.point_to_offset(Point::new(line + 1, 0)).expect("the next line exists") - 1 // its \n
+        } else {
+            self.text.len()
+        };
+        start..end
+    }
+
+    /// The range of the line `offset` (a valid position) is on.
+    fn line_range_at(&self, offset: usize) -> Range<usize> {
+        let line = self.text.offset_to_point(offset).expect("selections fit the text").line;
+        self.line_range(line)
     }
 
     /// Move every head to `step(head)` (none: it stays), keeping anchors

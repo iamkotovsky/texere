@@ -362,7 +362,10 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   column: see "Selections".
 - Commands so far: `insert`, `paste`, `delete_backward`,
   `delete_forward`, `undo`, `redo`, `break_group`, `set_selections`,
-  `add_cursor`, `move_left`, `move_right`, `move_up`, `move_down`.
+  `add_cursor`, `move_left`, `move_right`, `move_up`, `move_down`,
+  `move_line_start`, `move_line_end`, `move_text_start`,
+  `move_text_end`. Home/End are plain (column 0, not the first
+  non-blank char) and collapse a selection at their target.
 - Selections belong to a view, not to the document (later). A document
   can be shown in several panes, each with its own cursors, or in none
   (a background buffer changed by an LSP rename). Not `Option<SelectionSet>`:
@@ -467,7 +470,7 @@ reader:
    reading, real editing traces, `ropey` and `crop` as baselines;
    profiled and tuned (see the Benchmarks section).
 9. **Next** — small, in roughly this order:
-   - more movement: Home/End (line start/end), text start/end, by word;
+   - movement by word (and "smart" Home), with a definition of word chars;
    - the saved marker in history (`is_modified`);
    - an API review before publishing: re-exports in `lib.rs`, public
      fields (`Selection` `#[non_exhaustive]`?), docs and examples;

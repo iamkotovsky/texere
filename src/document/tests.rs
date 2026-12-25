@@ -399,6 +399,53 @@ fn lines_text(max: usize) -> impl Strategy<Value = String> {
     prop::collection::vec(c, 0..=max).prop_map(String::from_iter)
 }
 
+// ---- Home, End ----
+
+#[test]
+fn home_and_end_go_to_the_line_edges() {
+    // Cursors on lines 0 and 1 of "ab cd\nef gh".
+    let mut doc = doc_with("ab cd\nef gh", &[cursor(3), cursor(8)]);
+    doc.move_line_end(false);
+    assert_eq!(selections(&doc), [cursor(5), cursor(11)]); // before the \n, and the text end
+    doc.move_line_start(false);
+    assert_eq!(selections(&doc), [cursor(0), cursor(6)]);
+}
+
+#[test]
+fn shift_home_and_end_select_to_the_line_edges() {
+    let mut doc = doc_with("ab cd\nef", &[cursor(3)]);
+    doc.move_line_start(true);
+    assert_eq!(selections(&doc), [Selection::new(3, 0)]);
+    doc.move_line_end(true);
+    assert_eq!(selections(&doc), [Selection::new(3, 5)]);
+}
+
+#[test]
+fn home_collapses_a_selection_at_the_line_start() {
+    // "a[b\ncd]": the head is on line 1, so Home goes to its start.
+    let mut doc = doc_with("ab\ncd", &[Selection::new(1, 5)]);
+    doc.move_line_start(false);
+    assert_eq!(selections(&doc), [cursor(3)]);
+}
+
+#[test]
+fn text_start_and_end_bring_all_cursors_together() {
+    let mut doc = doc_with("ab\ncd", &[cursor(1), cursor(4)]);
+    doc.move_text_end(false);
+    assert_eq!(selections(&doc), [cursor(5)]);
+    let mut doc = doc_with("ab\ncd", &[cursor(1), cursor(4)]);
+    doc.move_text_start(true); // anchors stay: two selections, which overlap and merge
+    assert_eq!(selections(&doc), [Selection::new(4, 0)]);
+}
+
+#[test]
+fn home_and_end_forget_the_goal() {
+    let mut doc = doc_with("abcd\nab", &[cursor(4)]);
+    doc.move_down(false); // goal 4, at the end of "ab"
+    doc.move_line_start(false);
+    assert_eq!(selections(&doc), [cursor(5)]);
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
@@ -416,6 +463,8 @@ enum Action {
     Move { left: bool, extend: bool },
     /// An up or down arrow, extending or not.
     Vertical { up: bool, extend: bool },
+    /// Home, End, ctrl+Home, ctrl+End (`to` 0..4), extending or not.
+    Jump { to: u8, extend: bool },
     /// Backspace.
     DeleteBackward,
     /// The Delete key.
@@ -433,6 +482,7 @@ fn action() -> impl Strategy<Value = Action> {
         1 => any::<Index>().prop_map(Action::AddCursor),
         2 => (any::<bool>(), any::<bool>()).prop_map(|(left, extend)| Action::Move { left, extend }),
         2 => (any::<bool>(), any::<bool>()).prop_map(|(up, extend)| Action::Vertical { up, extend }),
+        1 => (0..4u8, any::<bool>()).prop_map(|(to, extend)| Action::Jump { to, extend }),
         1 => Just(Action::DeleteBackward),
         1 => Just(Action::DeleteForward),
         1 => Just(Action::Undo),
@@ -515,6 +565,20 @@ fn vertical_by_hand(text: &str, selections: &SelectionSet, up: bool, extend: boo
             text.len()
         };
         Selection::new(if extend { s.anchor } else { target }, target).with_goal(goal)
+    })
+}
+
+/// `selections` after Home, End, ctrl+Home or ctrl+End (`to` 0..4),
+/// worked out by hand on the `String`.
+fn jumped_by_hand(text: &str, selections: &SelectionSet, to: u8, extend: bool) -> SelectionSet {
+    selections.transform(|s| {
+        let head = match to {
+            0 => text[..s.head].rfind('\n').map_or(0, |i| i + 1),
+            1 => text[s.head..].find('\n').map_or(text.len(), |i| s.head + i),
+            2 => 0,
+            _ => text.len(),
+        };
+        Selection::new(if extend { s.anchor } else { head }, head)
     })
 }
 
@@ -605,6 +669,15 @@ proptest! {
                 Action::Vertical { up, extend } => {
                     if up { doc.move_up(extend) } else { doc.move_down(extend) }
                     prop_assert_eq!(doc.selections(), &vertical_by_hand(&old, &before, up, extend));
+                }
+                Action::Jump { to, extend } => {
+                    match to {
+                        0 => doc.move_line_start(extend),
+                        1 => doc.move_line_end(extend),
+                        2 => doc.move_text_start(extend),
+                        _ => doc.move_text_end(extend),
+                    }
+                    prop_assert_eq!(doc.selections(), &jumped_by_hand(&old, &before, to, extend));
                 }
                 Action::BreakGroup => {
                     doc.break_group();
