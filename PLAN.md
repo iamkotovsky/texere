@@ -561,7 +561,12 @@ line (`benches/document.rs`):
 | End + Home | 224 ns | 2.6 µs | 26 µs | 267 µs |
 
 About 0.3 µs per cursor per keystroke; a vertical move costs about as
-much as a keystroke (two `chunks_in` per cursor, see the review notes).
+much as a keystroke. Not because of `chunks_in`: checking its start in
+the walk that finds it (one walk less) measured no change. callgrind
+shows `line_start` at 49% of the instructions, nearly all binary
+searches: the benchmark's fresh document is one 1 MiB piece, so every
+line lookup searches its 17 000 newline offsets, twice (`newlines_in`
+looks up both ends), about 10 searches per cursor and move.
 
 **Grouping cost.** Merging a keystroke into the open undo step composes
 the whole step again (`Transaction::merge`), copying all the text typed
