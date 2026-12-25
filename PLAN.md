@@ -400,6 +400,31 @@ files; for very large files compact single fragmented leaves instead
 When to compact is the `document` layer's policy, not the tree's: on
 save, when idle, or when bytes per piece drop below a threshold.
 
+### Cursor scaling
+
+Keystroke + backspace per cursor (20k pieces). Valgrind's cache
+simulation (`--cache-sim=yes`, on a small harness that builds only
+this fixture) showed constant instructions per cursor but L1 misses
+rising, 76-84% of them in boundary checks: every check walks from the
+root, and with many cursors the checks run in separate passes over all
+cursors (`from_edits`, `check_patch`, then each edit checked again),
+so each pass finds the leaves evicted again.
+
+| change | 10 cursors | 100 | 1000 |
+|---|---|---|---|
+| before | 574 ns | 824 ns | 1376 ns |
+| `apply` checks each boundary once (`check_patch`), edits skip it | ~510 | ~540 | ~1045 |
+| `check_patch` remembers the leaf of the last end | ~494 | ~503 | ~1003 |
+
+What is left, from 100 to 1000 cursors, is the L1 cache (`perf stat`
+on a performance core): L1 misses go from 0.4 to 40 per cursor
+keystroke and instructions per cycle from 3.96 to 2.03, while TLB and
+last-level misses stay negligible. A keystroke at 1000 cursors touches
+~1000 leaves, their lane buffers and the patch, far more than the
+48 KB L1; every structure pays that (crop: ~576 ns per cursor).
+Merging the remaining passes (checking inside the edit, no separate
+check in `from_edits`) is the only lever left; not worth it for now.
+
 ### Profiling (valgrind's callgrind)
 
 `debug = "line-tables-only"` in `[profile.bench]` keeps function and
@@ -450,6 +475,12 @@ Lessons:
   costs that inlining otherwise hides in their callers.
 - On this laptop, differences under ~3% are within noise and code
   layout effects; balanced power mode varies more than power saving.
+- The CPU (Core Ultra 5 225H) has performance cores (0-3: 48 KB L1,
+  3 MB L2), efficiency cores (4-11: 32 KB L1) and low-power cores
+  (12-13), and the OS moves a benchmark between them. Pin runs to a
+  performance core for stable numbers: `taskset -c 2 cargo bench ...`.
+- `perf stat -e cycles,instructions,L1-dcache-load-misses,dTLB-load-misses,LLC-load-misses`
+  (in the dev shell) reads the real counters; use the `cpu_core` lines.
 
 ### To do
 
@@ -458,10 +489,6 @@ Lessons:
   large files, compact single fragmented leaves incrementally. Reading
   a fragmented tree without compacting is still ~9 ns per piece (the
   table ~2.5 ns): leaves are scattered in memory.
-- **Per-cursor cost grows with the cursor count**: keystroke +
-  backspace with 1000 cursors is 1.8× crop, while at 100 cursors it is
-  even with ropey. Hypothesis: the working set no longer fits in cache.
-  Needs a profiler counting cache misses (`perf` via `devenv.nix`).
 - **The structural gap to crop** (~2× on edits): larger leaves, or a
   cached last-edit position (a "finger") so local edits skip the
   descent. A design discussion, not a micro-optimization.
