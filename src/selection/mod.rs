@@ -2,6 +2,7 @@
 //! non-overlapping `SelectionSet`, mapped through `Patch`.
 
 use std::ops::Range;
+use std::slice;
 
 use crate::change::{Assoc, Patch};
 
@@ -115,6 +116,146 @@ impl Selection {
         } else {
             Self::new(start, end)
         })
+    }
+}
+
+/// All selections of a document: one per cursor, at least one.
+///
+/// Invariants, kept by every method:
+///
+/// - never empty: an editor always has a cursor somewhere;
+/// - sorted by position, and no two selections conflict, so typing at
+///   all of them is a valid edit list for `Patch::from_edits`;
+/// - one of them is the primary selection: the one the view follows,
+///   the one that stays when the other cursors are dropped.
+///
+/// # Merging
+///
+/// Selections that collide are merged (see `normalize`):
+///
+/// ```text
+/// cursors at the same place:      ab|cd + ab|cd     → ab|cd
+/// overlapping selections:         he[llo w]orld + hell[o wor]ld
+///                                                   → he[llo wor]ld
+/// a cursor inside or at an edge:  he[llo]| world    → he[llo] world
+/// ```
+///
+/// Two selections that only touch stay apart (`he[llo][ wo]rld`): the
+/// user may have chosen two neighbouring things on purpose, and typing
+/// replaces each of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionSet {
+    selections: Vec<Selection>,
+    /// Index of the primary selection in `selections`.
+    primary: usize,
+}
+
+impl SelectionSet {
+    /// A set of one selection, which is the primary.
+    pub fn single(selection: Selection) -> Self {
+        Self {
+            selections: vec![selection],
+            primary: 0,
+        }
+    }
+
+    /// The set of `primary` and `others`, sorted and with collisions
+    /// merged. If `primary` merges with others, the merged selection is
+    /// the primary.
+    ///
+    /// Taking the primary on its own, not as an index into a list, makes
+    /// an empty set or a primary pointing nowhere impossible.
+    pub fn new(primary: Selection, others: impl IntoIterator<Item = Selection>) -> Self {
+        let marked = std::iter::once((primary, true)).chain(others.into_iter().map(|s| (s, false)));
+        Self::normalized(marked.collect())
+    }
+
+    /// The primary selection.
+    pub fn primary(&self) -> Selection {
+        self.selections[self.primary]
+    }
+
+    /// The position of the primary selection in `iter()`.
+    pub fn primary_index(&self) -> usize {
+        self.primary
+    }
+
+    /// The selections in document order.
+    pub fn iter(&self) -> slice::Iter<'_, Selection> {
+        self.selections.iter()
+    }
+
+    /// The selections in document order, as a slice.
+    pub fn as_slice(&self) -> &[Selection] {
+        &self.selections
+    }
+
+    /// The number of selections; at least 1.
+    // No `is_empty`, as clippy asks: a set is never empty.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.selections.len()
+    }
+
+    /// The set of `marked` selections (`true` marks the primary; exactly
+    /// one is marked): sorted, then merged left to right.
+    ///
+    /// A selection merges into the one before it (the result of earlier
+    /// merges, so merges can chain) when they overlap, or when they touch
+    /// and either is a cursor:
+    ///
+    /// ```text
+    /// b.start < a.end                                 share a byte
+    /// b.start == a.end and (a or b is a cursor)       a cursor at an edge,
+    ///                                                 or two cursors together
+    /// ```
+    ///
+    /// Two non-empty selections that only touch stay apart.
+    fn normalized(mut marked: Vec<(Selection, bool)>) -> Self {
+        debug_assert_eq!(marked.iter().filter(|(_, p)| *p).count(), 1);
+        // Stable, by start then end: a cursor comes before a selection
+        // starting at the same place.
+        marked.sort_by_key(|(s, _)| (s.start(), s.end()));
+
+        let mut merged: Vec<(Selection, bool)> = Vec::with_capacity(marked.len());
+        for (b, b_primary) in marked {
+            match merged.last_mut() {
+                Some((a, a_primary)) if collide(*a, b) => {
+                    *a = merge(*a, b);
+                    *a_primary |= b_primary;
+                }
+                _ => merged.push((b, b_primary)),
+            }
+        }
+        let primary = merged.iter().position(|(_, p)| *p).expect("one selection is primary");
+        Self {
+            selections: merged.into_iter().map(|(s, _)| s).collect(),
+            primary,
+        }
+    }
+}
+
+/// Must `b` merge into `a`? `a` starts no later than `b`.
+fn collide(a: Selection, b: Selection) -> bool {
+    b.start() < a.end() || (b.start() == a.end() && (a.is_cursor() || b.is_cursor()))
+}
+
+/// `a` and `b` (colliding, `a` starting no later) as one selection. A
+/// cursor disappears into the other selection, which keeps its anchor
+/// and head; two selections become their union, pointing the way `a`
+/// points.
+fn merge(a: Selection, b: Selection) -> Selection {
+    if a.is_cursor() {
+        b // a is at b's start (or both are the same cursor)
+    } else if b.is_cursor() {
+        a
+    } else {
+        let (start, end) = (a.start(), a.end().max(b.end()));
+        if a.is_backward() {
+            Selection::new(end, start)
+        } else {
+            Selection::new(start, end)
+        }
     }
 }
 

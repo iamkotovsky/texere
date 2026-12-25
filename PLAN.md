@@ -46,7 +46,7 @@ src/
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
 │   ├── position.rs       Point, Bias, PositionError (shared with the tree)
 │   └── table/{mod,tests}.rs
-├── selection/{mod,tests}.rs   Selection (SelectionSet next)
+├── selection/{mod,tests}.rs   Selection, SelectionSet
 └── history.rs, document.rs     (stubs)
 ```
 
@@ -270,6 +270,12 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   a selection needs no special case: the insert comes before the delete
   in a canonical patch, so both ends land after the typed text and the
   selection collapses to a cursor there. The ends can never cross.
+- `SelectionSet` merge rules (done): cursors at the same place, overlapping
+  selections (union, direction of the left one), and a cursor inside or
+  at the edge of a selection (it disappears) merge; two non-empty
+  selections that only touch stay apart (two deliberate choices). A
+  merged selection is primary if any part was. `new(primary, others)`
+  makes an empty set or a dangling primary index impossible.
 - Mapped through each `Patch` in a single sweep: O(K + E).
 - Goal (sticky) column handled at the document/editor level.
 

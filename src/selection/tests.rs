@@ -153,3 +153,124 @@ proptest! {
         prop_assert_eq!(new.is_backward(), selection.is_backward());
     }
 }
+
+// ---- SelectionSet ----
+
+/// `SelectionSet::new` with the first selection as the primary.
+fn set(selections: &[Selection]) -> SelectionSet {
+    SelectionSet::new(selections[0], selections[1..].iter().copied())
+}
+
+fn cursor(pos: usize) -> Selection {
+    Selection::cursor(pos)
+}
+
+fn sel(anchor: usize, head: usize) -> Selection {
+    Selection::new(anchor, head)
+}
+
+#[test]
+fn a_single_selection() {
+    let single = SelectionSet::single(sel(2, 5));
+    assert_eq!(single.as_slice(), [sel(2, 5)]);
+    assert_eq!((single.primary(), single.primary_index(), single.len()), (sel(2, 5), 0, 1));
+    assert_eq!(set(&[sel(2, 5)]), single);
+}
+
+#[test]
+fn selections_are_sorted_and_the_primary_follows() {
+    let set = set(&[cursor(9), cursor(1), sel(5, 3)]);
+    assert_eq!(set.as_slice(), [cursor(1), sel(5, 3), cursor(9)]);
+    assert_eq!((set.primary(), set.primary_index()), (cursor(9), 2));
+}
+
+#[test]
+fn cursors_at_the_same_place_merge() {
+    assert_eq!(set(&[cursor(2), cursor(2)]).as_slice(), [cursor(2)]);
+}
+
+#[test]
+fn overlapping_selections_merge_into_their_union() {
+    assert_eq!(set(&[sel(2, 7), sel(4, 9)]).as_slice(), [sel(2, 9)]);
+    assert_eq!(set(&[sel(2, 9), sel(4, 5)]).as_slice(), [sel(2, 9)]); // contained
+}
+
+#[test]
+fn a_cursor_inside_or_at_an_edge_disappears() {
+    assert_eq!(set(&[sel(2, 5), cursor(4)]).as_slice(), [sel(2, 5)]);
+    assert_eq!(set(&[sel(2, 5), cursor(5)]).as_slice(), [sel(2, 5)]);
+    assert_eq!(set(&[sel(5, 2), cursor(2)]).as_slice(), [sel(5, 2)]); // keeps its direction
+}
+
+#[test]
+fn touching_selections_stay_apart() {
+    assert_eq!(set(&[sel(2, 5), sel(5, 8)]).as_slice(), [sel(2, 5), sel(5, 8)]);
+}
+
+#[test]
+fn merges_chain() {
+    // 2..4 overlaps 3..6, and the result overlaps 5..8.
+    assert_eq!(set(&[sel(5, 8), sel(2, 4), sel(3, 6)]).as_slice(), [sel(2, 8)]);
+}
+
+#[test]
+fn a_merge_keeps_the_primary() {
+    let merged = set(&[cursor(4), sel(2, 5), cursor(9)]);
+    assert_eq!(merged.as_slice(), [sel(2, 5), cursor(9)]);
+    assert_eq!(merged.primary(), sel(2, 5)); // the primary cursor merged into it
+}
+
+#[test]
+fn a_merged_selection_points_like_the_first_one() {
+    assert_eq!(set(&[sel(7, 2), sel(4, 9)]).as_slice(), [sel(9, 2)]);
+    assert_eq!(set(&[sel(2, 7), sel(9, 4)]).as_slice(), [sel(2, 9)]);
+}
+
+/// Up to 8 cursors and selections in 0..30, and which one is primary.
+fn selections() -> impl Strategy<Value = (Vec<Selection>, usize)> {
+    let one = prop_oneof![
+        (0..30usize).prop_map(Selection::cursor),
+        (0..30usize, 0..30usize).prop_map(|(a, h)| Selection::new(a, h)),
+    ];
+    prop::collection::vec(one, 1..8).prop_flat_map(|v| {
+        let n = v.len();
+        (Just(v), 0..n)
+    })
+}
+
+/// The bytes the selections cover.
+fn covered(selections: &[Selection]) -> std::collections::BTreeSet<usize> {
+    selections.iter().flat_map(|s| s.range()).collect()
+}
+
+/// Is `inner` inside `outer` or at its edge?
+fn within(inner: Selection, outer: Selection) -> bool {
+    outer.start() <= inner.start() && inner.end() <= outer.end()
+}
+
+proptest! {
+    #[test]
+    fn normalizing_keeps_the_invariants_and_loses_nothing((input, p) in selections()) {
+        let mut others = input.clone();
+        let primary = others.remove(p);
+        let set = SelectionSet::new(primary, others);
+        let out = set.as_slice();
+
+        // Sorted, and no two neighbours that should have merged.
+        for pair in out.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            prop_assert!(a.end() <= b.start(), "{a:?} {b:?}");
+            prop_assert!(a.end() < b.start() || (!a.is_cursor() && !b.is_cursor()), "{a:?} {b:?}");
+        }
+        // The same bytes selected, and every input inside some selection.
+        prop_assert_eq!(covered(out), covered(&input));
+        for s in &input {
+            prop_assert!(out.iter().any(|o| within(*s, *o)), "{s:?} lost in {out:?}");
+        }
+        prop_assert!(within(primary, set.primary()));
+        // Normalizing again changes nothing.
+        let again = SelectionSet::new(set.primary(), out.iter().copied().enumerate()
+            .filter(|&(i, _)| i != set.primary_index()).map(|(_, s)| s));
+        prop_assert_eq!(again, set.clone());
+    }
+}
