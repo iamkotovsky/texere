@@ -153,6 +153,42 @@ impl History {
         self.current += 1;
     }
 
+    /// Record a change that was just applied, as part of the last step
+    /// if it continues it, else as a new step. Returns whether it was
+    /// merged.
+    ///
+    /// For grouping: typing a word letter by letter should be one undo
+    /// step. *When* to ask for a merge (the same kind of edit, no pause,
+    /// within a word) is for the caller to decide; history knows nothing
+    /// about time or keys. It only checks that a merge makes sense:
+    ///
+    /// - nothing was undone: merging would change a step the user can
+    ///   still redo, and a change after undo starts a new line anyway;
+    /// - the change continues the last step: its selections before are
+    ///   the last step's selections after, so the cursor did not move
+    ///   elsewhere in between (a click, an arrow key);
+    /// - the two fit together (`Transaction::merge`).
+    ///
+    /// ```text
+    /// type "a", "b", "c" (merged)     steps: ["abc"]
+    /// click elsewhere, type "x"       steps: ["abc", "x"]
+    /// ```
+    ///
+    /// Each merge composes the step with the change, linear in both: a
+    /// group of typed letters stays small, as does the work.
+    pub fn record_merged(&mut self, transaction: Transaction) -> bool {
+        if !self.can_redo()
+            && let Some(last) = self.steps.last_mut()
+            && last.selections_after() == transaction.selections_before()
+            && let Ok(merged) = last.merge(&transaction)
+        {
+            *last = merged;
+            return true;
+        }
+        self.record(transaction);
+        false
+    }
+
     /// The step to undo, or `None` at the start of history. The caller
     /// applies its `inverse` and restores its `selections_before`.
     pub fn undo(&mut self) -> Option<&Transaction> {

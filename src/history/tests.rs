@@ -79,19 +79,33 @@ impl Editor {
         Self { text: text.to_string(), selections: cursor(0), history: History::new() }
     }
 
-    /// Apply `patch`, leave the selections at `after`, record the step.
-    fn change(&mut self, patch: Patch, after: SelectionSet) {
+    /// Apply `patch`, leave the selections at `after`, record the step:
+    /// merged into the last one if `merge` and it can be. Returns whether
+    /// it was merged.
+    fn change(&mut self, patch: Patch, after: SelectionSet, merge: bool) -> bool {
         let before = self.selections.clone();
         let t = Transaction::new(self.text.as_str(), patch, before, after.clone()).unwrap();
         self.text = t.patch().apply(&self.text).unwrap();
         self.selections = after;
-        self.history.record(t);
+        if merge {
+            self.history.record_merged(t)
+        } else {
+            self.history.record(t);
+            false
+        }
     }
 
-    /// Type `text` at `at` with a single cursor.
+    /// Type `text` at `at` with a single cursor, as a new step.
     fn type_at(&mut self, at: usize, text: &'static str) {
         let p = patch(&self.text, &[(at..at, text)]);
-        self.change(p, cursor(at + text.len()));
+        self.change(p, cursor(at + text.len()), false);
+    }
+
+    /// Type `text` at the cursor, merged into the last step if it can be.
+    fn type_merged(&mut self, text: &'static str) -> bool {
+        let at = self.selections.primary().head;
+        let p = patch(&self.text, &[(at..at, text)]);
+        self.change(p, cursor(at + text.len()), true)
     }
 
     fn undo(&mut self) -> bool {
@@ -153,6 +167,43 @@ fn a_change_after_undo_drops_the_redo_steps() {
     assert_eq!(editor.text, "abXY"); // "cd" is gone for good
 }
 
+#[test]
+fn typed_letters_become_one_step() {
+    let mut editor = Editor::new("");
+    assert!(!editor.type_merged("a")); // nothing to merge into yet
+    assert!(editor.type_merged("b"));
+    assert!(editor.type_merged("c"));
+    assert_eq!(editor.text, "abc");
+    assert!(editor.undo());
+    assert_eq!((editor.text.as_str(), &editor.selections), ("", &cursor(0)));
+    assert!(!editor.undo()); // it was one step
+    assert!(editor.redo());
+    assert_eq!((editor.text.as_str(), &editor.selections), ("abc", &cursor(3)));
+}
+
+#[test]
+fn a_cursor_moved_elsewhere_starts_a_new_step() {
+    let mut editor = Editor::new("");
+    editor.type_merged("ab");
+    editor.selections = cursor(0); // a click at the start
+    assert!(!editor.type_merged("x"));
+    assert_eq!(editor.text, "xab");
+    editor.undo();
+    assert_eq!((editor.text.as_str(), &editor.selections), ("ab", &cursor(0)));
+}
+
+#[test]
+fn no_merging_into_a_step_that_can_be_redone() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "a");
+    editor.type_at(1, "b");
+    editor.undo(); // "a", cursor at 1: where step "a" left it
+    assert!(!editor.type_merged("x")); // "b" could still be redone
+    assert_eq!(editor.text, "ax");
+    editor.undo();
+    assert_eq!(editor.text, "a"); // "x" is its own step, "a" untouched
+}
+
 proptest! {
     /// Undo after the change gives the old document, redo after undo the
     /// new one.
@@ -200,7 +251,7 @@ proptest! {
                 Action::Change(raw) => {
                     let p = Patch::from_edits(editor.text.as_str(), make_edits(&editor.text, raw)).unwrap();
                     let new_len = p.len_after();
-                    editor.change(p, cursor(new_len));
+                    editor.change(p, cursor(new_len), false);
                     versions.truncate(at + 1);
                     versions.push((editor.text.clone(), cursor(new_len)));
                     at += 1;
@@ -220,6 +271,47 @@ proptest! {
             prop_assert_eq!(editor.history.can_redo(), at + 1 < versions.len());
         }
     }
+    /// With merging, undo still goes back to the versions the model
+    /// keeps: a merged change replaces the model's last version instead
+    /// of adding one. Merges only happen with nothing to redo and a step
+    /// to merge into.
+    #[test]
+    fn merged_steps_undo_together(
+        start in text(10),
+        actions in prop::collection::vec(grouping_action(), 0..20),
+    ) {
+        let mut editor = Editor::new(&start);
+        let mut versions = vec![start.clone()];
+        let mut at = 0;
+        for action in actions {
+            match action {
+                GroupingAction::Change(raw, merge) => {
+                    let p = Patch::from_edits(editor.text.as_str(), make_edits(&editor.text, raw)).unwrap();
+                    let new_len = p.len_after();
+                    let could_merge = merge && at > 0 && at + 1 == versions.len();
+                    let merged = editor.change(p, cursor(new_len), merge);
+                    prop_assert!(!merged || could_merge);
+                    versions.truncate(at + 1);
+                    if merged {
+                        versions[at] = editor.text.clone();
+                    } else {
+                        versions.push(editor.text.clone());
+                        at += 1;
+                    }
+                }
+                GroupingAction::Move(pos) => editor.selections = cursor(pos.index(editor.text.len() + 1)),
+                GroupingAction::Undo => {
+                    prop_assert_eq!(editor.undo(), at > 0);
+                    at = at.saturating_sub(1);
+                }
+                GroupingAction::Redo => {
+                    prop_assert_eq!(editor.redo(), at + 1 < versions.len());
+                    at = (at + 1).min(versions.len() - 1);
+                }
+            }
+            prop_assert_eq!(&editor.text, &versions[at]);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -234,5 +326,24 @@ fn action() -> impl Strategy<Value = Action> {
         2 => raw_edits().prop_map(Action::Change),
         1 => Just(Action::Undo),
         1 => Just(Action::Redo),
+    ]
+}
+
+#[derive(Debug, Clone)]
+enum GroupingAction {
+    /// Edits, and whether to ask for a merge.
+    Change(Vec<crate::testing::RawEdit>, bool),
+    /// Put the cursor somewhere, without a change.
+    Move(proptest::sample::Index),
+    Undo,
+    Redo,
+}
+
+fn grouping_action() -> impl Strategy<Value = GroupingAction> {
+    prop_oneof![
+        3 => (raw_edits(), any::<bool>()).prop_map(|(raw, merge)| GroupingAction::Change(raw, merge)),
+        1 => any::<proptest::sample::Index>().prop_map(GroupingAction::Move),
+        1 => Just(GroupingAction::Undo),
+        1 => Just(GroupingAction::Redo),
     ]
 }

@@ -47,7 +47,7 @@ src/
 │   ├── position.rs       Point, Bias, PositionError (shared with the tree)
 │   └── table/{mod,tests}.rs
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
-├── history/{mod,tests}.rs     Transaction, History (grouping next)
+├── history/{mod,tests}.rs     Transaction, History, grouping
 └── document.rs               (stub)
 ```
 
@@ -341,7 +341,11 @@ reader:
   transactions and never touches the text. Linear: a change after undo
   drops the redo steps.
 - Undo restores text and cursors.
-- Consecutive typing is grouped via `compose`.
+- Grouping (done: `History::record_merged`): merges into the last step
+  only with nothing to redo, when the selections continue (before ==
+  last after), and when the patches compose. History knows no time or
+  keys; the document decides when to ask (same kind of edit, no pause,
+  within a word).
 - Start with a linear stack; undo tree maybe later.
 - Later option: whole tree versions instead of patches (see "Snapshots
   and `Arc`"); for an undo tree with snapshots `Rc` would be enough.
