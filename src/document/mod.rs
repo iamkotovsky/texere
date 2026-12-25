@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use crate::change::{Edit, Operation, Patch};
 use crate::history::{History, Transaction};
-use crate::selection::SelectionSet;
-use crate::text::PieceTree;
+use crate::selection::{Selection, SelectionSet};
+use crate::text::{Bias, PieceTree};
 
 /// A document being edited: its text, its selections and its history,
 /// always describing the same version.
@@ -82,6 +82,33 @@ impl Document {
     /// The undo history.
     pub fn history(&self) -> &History {
         &self.history
+    }
+
+    /// Put the selections at `selections`, e.g. after a click or a drag.
+    ///
+    /// Positions from outside may be imprecise (a click mapped into the
+    /// middle of a char, past the end of the text), so they are snapped
+    /// to the nearest valid position rather than rejected: past the end →
+    /// the end, inside a char → its start. Selections that collide after
+    /// snapping merge.
+    pub fn set_selections(&mut self, selections: SelectionSet) {
+        self.selections = selections.transform(|s| self.clip(s));
+    }
+
+    /// Add a cursor at `pos` (snapped like `set_selections`), e.g. after
+    /// an alt+click. It becomes the primary selection; if it lands in or
+    /// at the edge of an existing selection, they merge.
+    pub fn add_cursor(&mut self, pos: usize) {
+        let cursor = Selection::cursor(self.text.clip(pos, Bias::Left));
+        self.selections = SelectionSet::new(cursor, self.selections.iter().copied());
+    }
+
+    /// `selection` with both ends on valid positions.
+    fn clip(&self, selection: Selection) -> Selection {
+        Selection::new(
+            self.text.clip(selection.anchor, Bias::Left),
+            self.text.clip(selection.head, Bias::Left),
+        )
     }
 
     /// Type `text` at every selection: it replaces what is selected, or

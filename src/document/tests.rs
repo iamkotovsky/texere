@@ -3,7 +3,7 @@ use proptest::sample::Index;
 
 use super::*;
 use crate::selection::Selection;
-use crate::testing::{char_boundaries, text};
+use crate::testing::text;
 
 fn cursor(pos: usize) -> Selection {
     Selection::cursor(pos)
@@ -12,7 +12,7 @@ fn cursor(pos: usize) -> Selection {
 /// A document holding `text` with these selections, the first primary.
 fn doc_with(text: &str, selections: &[Selection]) -> Document {
     let mut doc = Document::from_str(text);
-    doc.selections = SelectionSet::new(selections[0], selections[1..].iter().copied());
+    doc.set_selections(SelectionSet::new(selections[0], selections[1..].iter().copied()));
     doc
 }
 
@@ -192,7 +192,7 @@ fn a_paste_is_a_step_of_its_own() {
 fn moving_the_cursor_starts_a_new_step() {
     let mut doc = doc_with("ab", &[cursor(2)]);
     doc.insert("x");
-    doc.selections = SelectionSet::single(cursor(0)); // a click
+    doc.set_selections(SelectionSet::single(cursor(0))); // a click
     doc.insert("y");
     doc.undo();
     assert_eq!(doc.text().to_string(), "abx");
@@ -212,6 +212,43 @@ fn break_group_and_undo_close_the_step() {
     assert_eq!(doc.text().to_string(), "ab");
 }
 
+// ---- selections from outside ----
+
+#[test]
+fn positions_from_outside_are_snapped() {
+    // "aé🦀" (boundaries 0, 1, 3, 7): 2 is inside é, 5 inside 🦀.
+    let mut doc = Document::from_str("aé🦀");
+    doc.set_selections(SelectionSet::new(Selection::new(2, 99), [cursor(0)]));
+    assert_eq!(selections(&doc), [cursor(0), Selection::new(1, 7)]);
+    assert_eq!(doc.selections().primary(), Selection::new(1, 7));
+}
+
+#[test]
+fn selections_that_meet_after_snapping_merge() {
+    let mut doc = Document::from_str("ab");
+    doc.set_selections(SelectionSet::new(cursor(5), [cursor(9)])); // both past the end
+    assert_eq!(selections(&doc), [cursor(2)]);
+}
+
+#[test]
+fn an_added_cursor_becomes_the_primary() {
+    let mut doc = doc_with("ab cd ef", &[cursor(0)]);
+    doc.add_cursor(4);
+    doc.add_cursor(99);
+    assert_eq!(selections(&doc), [cursor(0), cursor(4), cursor(8)]);
+    assert_eq!(doc.selections().primary(), cursor(8));
+    doc.insert("!");
+    assert_eq!(doc.text().to_string(), "!ab c!d ef!");
+}
+
+#[test]
+fn a_cursor_added_inside_a_selection_merges_into_it() {
+    let mut doc = doc_with("hello", &[Selection::new(1, 4), cursor(5)]);
+    doc.add_cursor(2);
+    assert_eq!(selections(&doc), [Selection::new(1, 4), cursor(5)]);
+    assert_eq!(doc.selections().primary(), Selection::new(1, 4)); // the merged one
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
@@ -220,8 +257,11 @@ enum Action {
     Paste(String),
     /// A pause: close the undo step.
     BreakGroup,
-    /// Put the selections here (positions picked on the current text).
+    /// Put the selections here, as clicks would: anywhere, even inside
+    /// a char or past the end.
     Select(Vec<(Index, Index, bool)>),
+    /// Add a cursor here (anywhere, as `Select`).
+    AddCursor(Index),
     /// Backspace.
     DeleteBackward,
     /// The Delete key.
@@ -236,6 +276,7 @@ fn action() -> impl Strategy<Value = Action> {
         1 => text(3).prop_map(Action::Paste),
         1 => Just(Action::BreakGroup),
         1 => prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..5).prop_map(Action::Select),
+        1 => any::<Index>().prop_map(Action::AddCursor),
         1 => Just(Action::DeleteBackward),
         1 => Just(Action::DeleteForward),
         1 => Just(Action::Undo),
@@ -243,12 +284,12 @@ fn action() -> impl Strategy<Value = Action> {
     ]
 }
 
-/// Selections on char boundaries of `text`, picked by `picks`.
+/// Selections picked by `picks` the way a click would: any offset up to
+/// a little past the end of `text`, inside a char or not.
 fn pick_selections(text: &str, picks: &[(Index, Index, bool)]) -> SelectionSet {
-    let boundaries = char_boundaries(text);
     let mut all = picks.iter().map(|(a, h, is_cursor)| {
-        let anchor = *a.get(&boundaries);
-        Selection::new(anchor, if *is_cursor { anchor } else { *h.get(&boundaries) })
+        let anchor = a.index(text.len() + 3);
+        Selection::new(anchor, if *is_cursor { anchor } else { h.index(text.len() + 3) })
     });
     let primary = all.next().unwrap();
     SelectionSet::new(primary, all)
@@ -352,7 +393,13 @@ proptest! {
                     let kind = if backward { "backward" } else { "forward" };
                     model.edit(kind, new != old, new, before, doc.selections().clone());
                 }
-                Action::Select(picks) => doc.selections = pick_selections(&old, &picks),
+                Action::Select(picks) => doc.set_selections(pick_selections(&old, &picks)),
+                Action::AddCursor(pos) => {
+                    let pos = pos.index(old.len() + 3);
+                    doc.add_cursor(pos);
+                    let snapped = (0..=pos.min(old.len())).rev().find(|&i| old.is_char_boundary(i)).unwrap();
+                    prop_assert!(doc.selections().primary().range().contains(&snapped) || doc.selections().primary().end() == snapped);
+                }
                 Action::BreakGroup => {
                     doc.break_group();
                     model.open = None;

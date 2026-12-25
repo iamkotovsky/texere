@@ -302,7 +302,9 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   the application, so no clock in the library. A moved cursor ends a
   group through history's continuity check. Word boundaries (undo one
   word at a time) could join the same decision later.
-- Positions from outside (clicks) are clipped, not rejected.
+- Positions from outside (clicks) are clipped, not rejected (done:
+  `set_selections`, `add_cursor`; inside a char → its start, past the end
+  → the end, then merged). An added cursor becomes the primary.
 - Selections belong to a view, not to the document (later). A document
   can be shown in several panes, each with its own cursors, or in none
   (a background buffer changed by an LSP rename). Not `Option<SelectionSet>`:
