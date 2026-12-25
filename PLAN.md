@@ -116,10 +116,11 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
 - Each buffer keeps `newlines: Vec<usize>`, the offsets of its `\n`s
   (not VS Code's `line_starts`: same information shifted by one, but
   "newlines in a range" needs no ±1). `Buffer::append` extends it, and
-  is the only way to change a buffer. Found with
-  `str::match_indices('\n')` for now; try `memchr` when benchmarking.
-- A piece's line-break count is two binary searches in its buffer's
-  `newlines`.
+  is the only way to change a buffer. Found with `memchr` (SIMD).
+- Each piece stores its line-break count (in its padding: still 24
+  bytes). A new piece of appended text gets it from the append
+  (`Piece::append`, O(1)); a part of an existing piece counts it with
+  two binary searches in its buffer's `newlines`.
 - Each tree node stores subtree aggregates: `bytes`, `line_breaks`.
   Kept in a generic `Metrics` struct so new metrics are a local change.
 
@@ -290,67 +291,141 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
    `insert_at_cursors`, `delete_backward`, `undo`, `redo`.
 8. **Conversions** — char and UTF-16 columns.
 9. **Benchmarks** (`criterion`) — large file load, random edits,
-   100 cursors typing (see the Benchmarks section); still to check:
-   `memchr` for loading.
+   100 cursors typing, real editing traces, `ropey` and `crop` as
+   baselines (see the Benchmarks section).
 10. **Later** — mmap loading of big files, persistent tree snapshots,
     undo tree, grapheme helpers.
 
-## Benchmarks (in progress: `benches/text.rs`)
+## Benchmarks (`benches/`)
 
-Fixtures are random but reproducible: a seeded xorshift `Rng`, a 1 MiB
-document cut up by scattered inserts (`fragmented(edits)`, about
-2 pieces per edit), and 100 fixed random offsets instead of one
-position (one position is a sample of one, kept warm in the cache).
+Two benchmark files share one interface, `benches/common`'s `Doc`
+trait, implemented for the table, the tree, `ropey` and `crop`, so
+every workload runs on all four (`insert/tree/1000`,
+`insert/crop/1000`...). A check before the benchmarks makes sure all
+four end with the same text and line numbers.
 
-Results so far (laptop, per operation):
+- `benches/text.rs`: synthetic workloads. A seeded xorshift `Rng`, a
+  1 MiB document cut up by scattered inserts (`fragmented(edits)`,
+  about 2 pieces per edit in a piece structure; a rope doesn't
+  fragment), and 100 fixed random offsets instead of one position
+  (one position is a sample of one, kept warm in the cache).
+- `benches/traces.rs`: real editing sessions replayed keystroke by
+  keystroke from an empty document, the traces published rope
+  benchmarks use (`benches/traces/`, ASCII-only variants from
+  josephg/editing-traces, CC BY 4.0, attribution in its README).
+  Each replay is checked once against the recorded final text.
 
-| | table | tree (first) | tree (now) |
-|---|---|---|---|
-| load 1 MiB | ~270–318 µs | ~265–316 µs | same |
-| insert + delete, 200 → 200k pieces | 0.35 µs → 443 µs | 0.51 → 0.86 µs | 0.21 → 0.32 µs |
-| `offset_to_point`, 200 → 200k pieces | 2.2 µs → 1.9 ms | 0.17 → 0.38 µs | 0.13 → 0.18 µs |
-| keystroke, 1000 cursors, 20k pieces | 24 ms | 1.43 ms | 0.44 ms |
-| read everything, 200k pieces | 0.49 ms | 13.8 ms | 1.98 ms |
+### Results (laptop, December 2026)
 
-"Now" is after: `map_positions`, entries stored inline in nodes
-(`ArrayVec`, one allocation and one pointer hop per node), line
-breaks stored in each piece (fits in its padding: still 24 bytes),
-and `MAX_ENTRIES` = 16 outside tests (4, 8, 16, 32 benchmarked; 32
-reads faster but slows lookups and single-cursor typing).
+Editing traces, whole replay:
 
-The tree now beats the table at every size for edits and lookups.
-The table only wins full reads of fragmented documents, by ~4×.
+| trace | edits | table | tree | ropey | crop |
+|---|---|---|---|---|---|
+| automerge-paper | 259,778 | 314 ms | 30.0 ms | 36.3 ms | 15.8 ms |
+| seph-blog1 | 137,993 | 169 ms | 15.6 ms | 20.0 ms | 9.0 ms |
+| rustcode | 40,173 | 18.0 ms | 5.9 ms | 7.3 ms | 3.7 ms |
+| sveltecomponent | 19,749 | 5.5 ms | 2.6 ms | 3.1 ms | 1.1 ms |
+| friendsforever | 26,078 | 15.6 ms | 2.7 ms | 3.4 ms | 1.0 ms |
+| clownschool | 23,182 | 21.6 ms | 2.5 ms | 3.1 ms | 0.96 ms |
 
-Found and fixed: moving N cursors with `map_pos` was O(N²) per
-keystroke (80% of a 1000-cursor keystroke on the tree). Now
-`Patch::map_positions` maps sorted positions in one pass; it is the
-building block for mapping a `SelectionSet`.
+The tree takes about 115 ns per edit, crop about 60, ropey 140. (The
+tree started at 40.3 ms on automerge-paper, see "Profiling".)
 
-To investigate later:
+Synthetic workloads, measured before profiling (the tree's edits are
+now about 25% faster, loading 27%):
 
-- **Per-cursor cost still grows with the cursor count**: 0.21 µs per
-  cursor at 1 cursor, 0.44 µs at 1000 (`typing`); `multi_cursor`
-  shows the same ~2× without any `map_pos`. Hypothesis: the working
-  set (1000 leaves, paths and lane buffers per keystroke) no longer
-  fits in cache. Check with a profiler counting cache misses (`perf`,
-  from Nix via `devenv.nix`).
-- **Reading the whole tree on fragmented documents** (`read_all`):
-  ~10 ns per piece at 200k pieces, the table ~2.5 ns (was 72 ns
-  before inline nodes and width 16). Leaves are allocated in random
-  order by scattered inserts, so a walk in document order misses the
-  cache once per leaf. Left to try: a compacting rebuild that copies
-  the tree into freshly allocated, ordered nodes.
+| | table | tree | ropey | crop |
+|---|---|---|---|---|
+| load 1 MiB (now) | 200 µs | 199 µs | 408 µs | 149 µs |
+| 100 insert + delete, 200k pieces | 43.7 ms | 32 µs | 33 µs | 16 µs |
+| 100 line lookups, 200k pieces | 190 ms | 17.6 µs | 11.1 µs | 9.4 µs |
+| keystroke + backspace, 100 cursors | 6.8 ms | 45 µs | 53 µs | 29 µs |
+| keystroke + backspace, 1000 cursors | 71 ms | 1.05 ms | 0.68 ms | 0.57 ms |
+| continuous typing, 1000 cursors | 24 ms | 0.38 ms | 0.50 ms | 0.52 ms |
+| read everything, 200 pieces | 0.47 µs | 0.77 µs | 9.1 µs | 6.0 µs |
+| read everything, 200k pieces | 0.49 ms | 1.75 ms | 16 µs | 14 µs |
+
+What it says:
+
+- Where the piece design was meant to win, it does: continuous typing
+  with lanes, and reading a lightly edited document.
+- Edits and lookups cost about 2× crop's. crop's leaves are 2 KB gap
+  buffers in a shallow tree; ours hold 16 short pieces, so the tree
+  is deeper and each edit touches more nodes.
+- Reading a heavily edited document is ~100× slower than a rope,
+  which never fragments (see "To do").
+
+### Profiling (valgrind's callgrind)
+
+`debug = "line-tables-only"` in `[profile.bench]` keeps function and
+line names in the optimized build. To count one replay exactly:
+
+```sh
+valgrind --tool=callgrind \
+  --toggle-collect='traces::replay::<texere::text::tree::PieceTree>' \
+  <traces bench binary> --bench --profile-time 1 automerge-paper/crop
+callgrind_annotate --inclusive=yes callgrind.out.<pid>
+```
+
+(Selecting crop's benchmark while collecting only inside the tree's
+`replay` counts the single correctness-check replay of the tree. The
+binary path is printed by `cargo bench --no-run`; the demangled
+function names by `nm -C`.)
+
+Changes, automerge-paper (instructions per replay, time):
+
+| change | instructions | time |
+|---|---|---|
+| start | 626.5M | 40.3 ms |
+| `Piece::append`: an inserted piece's line breaks come from the append, no binary search | 544.5M | 33.6 ms |
+| `cut` in place: a delete touches only the affected pieces | 506.7M | 30.2 ms |
+| `memchr` for newlines in `Buffer::append` (load −27%) | 514.8M | 30.0 ms |
+
+Tried and dropped:
+
+- Checking char boundaries during the edit's own descent instead of a
+  separate `locate` walk: −4% instructions, but time −2…−7% on short
+  traces and +2% on automerge-paper. The checking walk visits the
+  same nodes the edit visits next, so the edit finds them in cache:
+  many instructions, little time.
+- Counting a split piece's line breaks by scanning up to 64 bytes
+  near its ends instead of binary searching: deletes −7%
+  instructions, but net time ±2–4%.
+
+Lessons:
+
+- Instructions are not time. Removing mispredicted binary searches
+  saved more time than instructions; removing a walk over cached
+  nodes saved instructions but little time. Always time it too.
+- rustc splits the crate into codegen units; inlining across them is
+  weaker. An unrelated change can move a small hot function out of
+  line (+2% on inserts once). `#[inline]` on small functions called
+  from other modules makes that independent of the split.
+- `#[inline(never)]` on helpers, in a profiling build only, shows
+  costs that inlining otherwise hides in their callers.
+- On this laptop, differences under ~3% are within noise and code
+  layout effects; balanced power mode varies more than power saving.
+
+### To do
+
+- **Fragmentation and full reads** (`read_all`): ~9 ns per piece at
+  200k pieces, the table ~2.5 ns, a rope reads 1 MiB in 15 µs however
+  edited. Ideas: a compacting rebuild into freshly allocated, ordered
+  nodes; merging adjacent small pieces into a fresh buffer.
+- **Per-cursor cost grows with the cursor count**: keystroke +
+  backspace with 1000 cursors is 1.8× crop, while at 100 cursors it is
+  even with ropey. Hypothesis: the working set no longer fits in cache.
+  Needs a profiler counting cache misses (`perf` via `devenv.nix`).
+- **The structural gap to crop** (~2× on edits): larger leaves, or a
+  cached last-edit position (a "finger") so local edits skip the
+  descent. A design discussion, not a micro-optimization.
 - **The tests cover width 4 only.** At 16 the proptests pass, but
   their documents are too small for deep trees, and the unit tests
-  assume width-4 shapes. Consider a cfg flag to run larger random
+  assume width-4 shapes. Consider a cfg flag for larger random
   documents at the release width.
-- **Table: boundary checks cost more than the edit** (each
-  `is_char_boundary` is an O(pieces) `locate`), and `offset_to_point`
-  runs a binary search per piece. Not worth fixing if the table
-  stays only as a test model.
-
-Still to measure: a 10 MB file, memory use (counting allocator),
-maybe `ropey` as an outside baseline.
+- **Table: boundary checks cost more than the edit.** Not worth
+  fixing if the table stays only as a test model.
+- Still to measure: a 10 MB file, memory use (counting allocator).
 
 ## Testing strategy
 
