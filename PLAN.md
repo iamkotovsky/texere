@@ -48,7 +48,7 @@ src/
 │   └── table/{mod,tests}.rs
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
-└── document/{mod,tests}.rs    Document (insert, undo, redo; more next)
+└── document/{mod,tests}.rs    Document (insert, delete, undo, redo)
 ```
 
 Only `document` knows about all the others. The shared currency between

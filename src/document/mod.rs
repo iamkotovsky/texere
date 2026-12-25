@@ -1,6 +1,8 @@
 //! The editor-facing API: text, selections and history tied together.
 
-use crate::change::{Operation, Patch};
+use std::ops::Range;
+
+use crate::change::{Edit, Operation, Patch};
 use crate::history::{History, Transaction};
 use crate::selection::SelectionSet;
 use crate::text::PieceTree;
@@ -66,6 +68,40 @@ impl Document {
     pub fn insert(&mut self, text: &str) -> Patch {
         let patch = Patch::from_edits(&self.text, self.selections.edits(text))
             .expect("edits from the selections fit the text");
+        self.change(patch)
+    }
+
+    /// Backspace: delete every selection's text, and the char before
+    /// every cursor. A cursor at the start deletes nothing; if nothing is
+    /// deleted at all, no step is recorded.
+    ///
+    /// ```text
+    /// "ab|c [de]f|"  →  "a|c |"  (two chars and a selection)
+    /// ```
+    ///
+    /// The ranges never overlap: a selection ends on a char boundary, so
+    /// not between a cursor and the char before it, and one touching a
+    /// cursor has already merged with it. Neighbouring cursors give
+    /// touching ranges, which is fine.
+    pub fn delete_backward(&mut self) -> Patch {
+        self.delete(|text, pos| Some(text.prev_char_boundary(pos)?..pos))
+    }
+
+    /// Delete key: delete every selection's text, and the char after
+    /// every cursor. A cursor at the end deletes nothing; if nothing is
+    /// deleted at all, no step is recorded.
+    pub fn delete_forward(&mut self) -> Patch {
+        self.delete(|text, pos| Some(pos..text.next_char_boundary(pos)?))
+    }
+
+    /// Delete every selection's text, and for every cursor the range
+    /// `around_cursor` gives (none: nothing to delete there).
+    fn delete(&mut self, around_cursor: impl Fn(&PieceTree, usize) -> Option<Range<usize>>) -> Patch {
+        let edits = self.selections.iter().filter_map(|s| {
+            let range = if s.is_cursor() { around_cursor(&self.text, s.head)? } else { s.range() };
+            Some(Edit::new(range, ""))
+        });
+        let patch = Patch::from_edits(&self.text, edits).expect("deletes from the selections fit the text");
         self.change(patch)
     }
 

@@ -79,12 +79,73 @@ fn typing_nothing_at_cursors_is_not_a_step() {
     assert!(doc.history().can_undo());
 }
 
+#[test]
+fn backspace_deletes_a_char_before_every_cursor_and_every_selection() {
+    // "ab|c [de]f|"
+    let mut doc = doc_with("abc def", &[cursor(2), Selection::new(4, 6), cursor(7)]);
+    doc.delete_backward();
+    assert_eq!(doc.text().to_string(), "ac ");
+    assert_eq!(selections(&doc), [cursor(1), cursor(3)]);
+}
+
+#[test]
+fn delete_removes_a_char_after_every_cursor_and_every_selection() {
+    // "|ab [cd]ef|": the cursor at the end has nothing after it.
+    let mut doc = doc_with("ab cdef", &[cursor(0), Selection::new(3, 5), cursor(7)]);
+    doc.delete_forward();
+    assert_eq!(doc.text().to_string(), "b ef");
+    assert_eq!(selections(&doc), [cursor(0), cursor(2), cursor(4)]);
+}
+
+#[test]
+fn a_char_is_deleted_whole() {
+    // "aé🦀|": backspace removes the 4 bytes of 🦀, delete the 2 of é.
+    let mut doc = doc_with("aé🦀", &[cursor(7)]);
+    doc.delete_backward();
+    assert_eq!((doc.text().to_string(), selections(&doc)), ("aé".into(), vec![cursor(3)]));
+    let mut doc = doc_with("aé🦀", &[cursor(1)]);
+    doc.delete_forward();
+    assert_eq!(doc.text().to_string(), "a🦀");
+}
+
+#[test]
+fn neighbouring_cursors_both_delete() {
+    // "ab|c|d": the ranges 1..2 and 2..3 touch.
+    let mut doc = doc_with("abcd", &[cursor(2), cursor(3)]);
+    doc.delete_backward();
+    assert_eq!(doc.text().to_string(), "ad");
+    assert_eq!(selections(&doc), [cursor(1)]); // they met and merged
+}
+
+#[test]
+fn deleting_nothing_is_not_a_step() {
+    let mut doc = doc_with("ab", &[cursor(0)]);
+    doc.delete_backward();
+    let mut at_end = doc_with("ab", &[cursor(2)]);
+    at_end.delete_forward();
+    assert!(!doc.history().can_undo() && !at_end.history().can_undo());
+    assert_eq!(doc.text().to_string(), "ab");
+}
+
+#[test]
+fn undo_brings_deleted_text_back() {
+    let mut doc = doc_with("hello world", &[cursor(5), cursor(11)]);
+    doc.delete_backward();
+    assert_eq!(doc.text().to_string(), "hell worl");
+    doc.undo();
+    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![cursor(5), cursor(11)]));
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
     Insert(String),
     /// Put the selections here (positions picked on the current text).
     Select(Vec<(Index, Index, bool)>),
+    /// Backspace.
+    DeleteBackward,
+    /// The Delete key.
+    DeleteForward,
     Undo,
     Redo,
 }
@@ -93,6 +154,8 @@ fn action() -> impl Strategy<Value = Action> {
     prop_oneof![
         3 => text(3).prop_map(Action::Insert),
         1 => prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..5).prop_map(Action::Select),
+        1 => Just(Action::DeleteBackward),
+        1 => Just(Action::DeleteForward),
         1 => Just(Action::Undo),
         1 => Just(Action::Redo),
     ]
@@ -115,6 +178,21 @@ fn typed_by_hand(text: &str, selections: &SelectionSet, typed: &str) -> String {
     let mut out = text.to_string();
     for s in selections.iter().rev() {
         out.replace_range(s.range(), typed);
+    }
+    out
+}
+
+/// `text` after Backspace (`backward`) or Delete, done by hand: every
+/// selection's text goes, and the char before (after) every cursor.
+fn deleted_by_hand(text: &str, selections: &SelectionSet, backward: bool) -> String {
+    let mut out = text.to_string();
+    for s in selections.iter().rev() {
+        let range = match (s.is_cursor(), backward) {
+            (false, _) => s.range(),
+            (true, true) => s.head - text[..s.head].chars().next_back().map_or(0, char::len_utf8)..s.head,
+            (true, false) => s.head..s.head + text[s.head..].chars().next().map_or(0, char::len_utf8),
+        };
+        out.replace_range(range, "");
     }
     out
 }
@@ -144,6 +222,21 @@ proptest! {
                         prop_assert_eq!(&new[s.head - typed.len()..s.head], typed.as_str());
                     }
                     if new != old || before.iter().any(|s| !s.is_cursor()) {
+                        versions.truncate(at + 1);
+                        steps.truncate(at);
+                        versions.push(new);
+                        steps.push((before, doc.selections().clone()));
+                        at += 1;
+                    }
+                }
+                Action::DeleteBackward | Action::DeleteForward => {
+                    let backward = matches!(action, Action::DeleteBackward);
+                    let before = doc.selections().clone();
+                    let patch = if backward { doc.delete_backward() } else { doc.delete_forward() };
+                    let new = deleted_by_hand(&old, &before, backward);
+                    prop_assert_eq!(patch.apply(&old).unwrap(), new.clone());
+                    prop_assert!(doc.selections().iter().all(|s| s.is_cursor()));
+                    if new != old {
                         versions.truncate(at + 1);
                         steps.truncate(at);
                         versions.push(new);
