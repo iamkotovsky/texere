@@ -402,7 +402,7 @@ impl PieceTree {
     ///            offset 3 → (1, 0)   offset 5 → (1, 2)  (end of document)
     /// ```
     ///
-    /// Two walks down the tree, O(log n): `line_of` for the line, then
+    /// Two walks down the tree, O(log n): `line_of_unchecked` for the line, then
     /// `line_start` for where it starts.
     ///
     /// # Errors
@@ -410,7 +410,7 @@ impl PieceTree {
     /// `OutOfBounds` or `NotCharBoundary` for an invalid offset.
     pub fn offset_to_point(&self, offset: usize) -> Result<Point, PositionError> {
         self.check_position(offset)?;
-        let line = self.line_of(offset);
+        let line = self.line_of_unchecked(offset);
         let line_start = self.line_start(line).expect("the line of an offset exists");
         Ok(Point::new(line, offset - line_start))
     }
@@ -442,10 +442,38 @@ impl PieceTree {
             .ok_or(column_error.clone())?;
         self.check_position(offset)?;
         // Past the end of the line, the offset lands on a later line.
-        if self.line_of(offset) != point.line {
+        if self.line_of_unchecked(offset) != point.line {
             return Err(column_error);
         }
         Ok(offset)
+    }
+
+    /// The line `offset` is on: the number of `\n`s before it. `None` past
+    /// the end of the document.
+    ///
+    /// An offset inside a char is fine: its line doesn't depend on char
+    /// boundaries. One walk down the tree, O(log n), without the checks
+    /// `offset_to_point` makes.
+    ///
+    /// ```text
+    /// "ab\ncd":  line_of(2) = 0 (the \n ends line 0)   line_of(3) = 1   line_of(9) = None
+    /// ```
+    pub fn line_of(&self, offset: usize) -> Option<usize> {
+        (offset <= self.len()).then(|| self.line_of_unchecked(offset))
+    }
+
+    /// Where `line` starts and ends, without its `\n` (the last line ends
+    /// at the document end). `None` if there is no such line.
+    ///
+    /// ```text
+    /// "ab\ncd\n":  line 0 → 0..2   line 1 → 3..5   line 2 → 6..6 (empty)   line 3 → None
+    /// ```
+    ///
+    /// Two walks down the tree, O(log n). Both ends are char boundaries.
+    pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
+        let start = self.line_start(line)?;
+        let end = self.line_start(line + 1).map_or(self.len(), |next| next - 1);
+        Some(start..end)
     }
 
     /// The line `offset` is on: the number of `\n` before it.
@@ -457,7 +485,7 @@ impl PieceTree {
     /// Requires `offset <= len`. Boundaries go left, so that `len` itself
     /// (the end of the last child) can be sought; at a boundary both
     /// sides give the same count anyway.
-    fn line_of(&self, offset: usize) -> usize {
+    fn line_of_unchecked(&self, offset: usize) -> usize {
         let mut node = &*self.root;
         let mut offset = offset;
         let mut line = 0;
@@ -633,21 +661,16 @@ impl PieceTree {
     /// "ab\né":  (0, 9) → (0, 2)    (1, 1) Left → (1, 0)    (5, 0) → (1, 2)
     /// ```
     pub fn clip_point(&self, point: Point, bias: Bias) -> Point {
-        let Some(line_start) = self.line_start(point.line) else {
+        let Some(line) = self.line_range(point.line) else {
             return self
                 .offset_to_point(self.len())
                 .expect("the document end is a valid position");
         };
-        // The line ends at its `\n` (one before the next line's start),
-        // or at the document end on the last line.
-        let line_end = self
-            .line_start(point.line + 1)
-            .map_or(self.len(), |next_start| next_start - 1);
-        let offset = line_start.saturating_add(point.byte_col).min(line_end);
+        let offset = line.start.saturating_add(point.byte_col).min(line.end);
         // Line starts and ends are char boundaries, so snapping stays
         // on the same line.
         let offset = self.clip(offset, bias);
-        Point::new(point.line, offset - line_start)
+        Point::new(point.line, offset - line.start)
     }
 
     /// The document's text as `&str` chunks, one per piece, in order.

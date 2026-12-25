@@ -749,6 +749,31 @@ fn points_in_a_deep_tree() {
     assert_eq!(tree.line_start(8), None);
 }
 
+#[test]
+fn line_of_and_line_range_in_a_deep_tree() {
+    let text = "ab\ncd\n\nefghij\nk\nlmnopqrstu\nvwxyz\n";
+    let cuts: Vec<usize> = (1..text.len()).collect(); // one piece per byte
+    let tree = tree_with_cuts(text, &cuts);
+    let mut start = 0;
+    for (line, content) in text.split('\n').enumerate() {
+        let range = start..start + content.len();
+        assert_eq!(tree.line_range(line), Some(range.clone()), "line {line}");
+        for offset in range.start..=range.end {
+            assert_eq!(tree.line_of(offset), Some(line), "offset {offset}");
+        }
+        start = range.end + 1;
+    }
+    assert_eq!(tree.line_range(8), None);
+    assert_eq!(tree.line_of(text.len() + 1), None);
+}
+
+#[test]
+fn line_of_works_inside_a_char() {
+    let tree = PieceTree::from_str("é\nü");
+    assert_eq!(tree.line_of(1), Some(0)); // inside é
+    assert_eq!(tree.line_of(4), Some(1)); // inside ü
+}
+
 // ---- char boundaries and clip (the same expectations as the table's) ----
 
 #[test]
@@ -1211,6 +1236,28 @@ mod props {
     }
 
     proptest! {
+        /// `line_of` and `line_range` agree with the `String`, in a deep
+        /// tree (one piece per byte) of a text with many lines.
+        #[test]
+        fn line_of_and_line_range_agree_with_the_string(
+            text in prop::collection::vec(prop_oneof![Just('\n'), Just('a'), Just('é')], 0..40)
+                .prop_map(String::from_iter)
+        ) {
+            let cuts: Vec<usize> = char_boundaries(&text).into_iter().filter(|&i| i > 0 && i < text.len()).collect();
+            // `tree_with_cuts` needs a piece; an empty text has none.
+            let tree = if text.is_empty() { PieceTree::new() } else { tree_with_cuts(&text, &cuts) };
+            for offset in 0..=text.len() + 1 {
+                let expected = (offset <= text.len()).then(|| text.as_bytes()[..offset].iter().filter(|&&b| b == b'\n').count());
+                prop_assert_eq!(tree.line_of(offset), expected, "offset {}", offset);
+            }
+            let mut start = 0;
+            for (line, content) in text.split('\n').enumerate() {
+                prop_assert_eq!(tree.line_range(line), Some(start..start + content.len()));
+                start += content.len() + 1;
+            }
+            prop_assert_eq!(tree.line_range(tree.line_count()), None);
+        }
+
         #[test]
         fn from_str_round_trips(text in any::<String>()) {
             let tree = PieceTree::from_str(&text);
