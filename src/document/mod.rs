@@ -261,20 +261,22 @@ impl Document {
     /// change only these two.
     fn line_and_column(&self, offset: usize) -> (usize, usize) {
         let line = self.text.line_of(offset).expect("selections fit the text");
-        let line_start = self.line_range(line).start;
+        let line_start = self.text.line_start(line).expect("the line of an offset exists");
         let chars = self.text.chunks_in(line_start..offset).expect("a range in the text");
         (line, chars.map(|chunk| chunk.chars().count()).sum())
     }
 
     /// The offset of char `column` on `line` (an existing line), or the
-    /// line's end if it is shorter.
+    /// line's end if it is shorter. Walks from the line start and stops
+    /// at the column or the line's `\n`, so the line end isn't looked up.
     fn offset_at_column(&self, line: usize, column: usize) -> usize {
-        let range = self.line_range(line);
-        let mut offset = range.start;
+        let start = self.text.line_start(line).expect("the line exists");
+        let mut offset = start;
         let mut chars_left = column;
-        for chunk in self.text.chunks_in(range).expect("a range in the text") {
+        let rest = self.text.chunks_in(start..self.text.len()).expect("a range in the text");
+        for chunk in rest {
             for c in chunk.chars() {
-                if chars_left == 0 {
+                if chars_left == 0 || c == '\n' {
                     return offset;
                 }
                 chars_left -= 1;

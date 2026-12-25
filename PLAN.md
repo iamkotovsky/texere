@@ -556,9 +556,9 @@ line (`benches/document.rs`):
 |---|---|---|---|---|
 | type a word (8 keys) + undo | 3.7 µs | 23.7 µs | 196 µs | 2.65 ms |
 | type a char + undo | 370 ns | 3.0 µs | 29 µs | 415 µs |
-| down + up | 578 ns | 6.0 µs | 61 µs | 601 µs |
+| down + up | 397 ns | 3.9 µs | 40 µs | 399 µs |
 | right + left | 119 ns | 487 ns | 4.1 µs | 40 µs |
-| End + Home | 224 ns | 2.6 µs | 26 µs | 267 µs |
+| End + Home | 203 ns | 2.0 µs | 21 µs | 207 µs |
 
 About 0.3 µs per cursor per keystroke; a vertical move costs about as
 much as a keystroke. Not because of `chunks_in`: checking its start in
@@ -566,7 +566,13 @@ the walk that finds it (one walk less) measured no change. callgrind
 shows `line_start` at 49% of the instructions, nearly all binary
 searches: the benchmark's fresh document is one 1 MiB piece, so every
 line lookup searches its 17 000 newline offsets, twice (`newlines_in`
-looks up both ends), about 10 searches per cursor and move.
+looks up both ends), about 10 searches per cursor and move. Fixed
+in part: `line_start` does one search (`Buffer::nth_newline_from`), the
+document asks only for the line start when it needs a column, and the
+walk to the goal column stops at the `\n` instead of looking up the line
+end. About 4 searches are left per cursor and move (`line_of` needs two);
+down + up went from 578 ns to 397 ns per cursor, End + Home from 224 to
+203 ns.
 
 **Grouping cost.** Merging a keystroke into the open undo step composes
 the whole step again (`Transaction::merge`), copying all the text typed
