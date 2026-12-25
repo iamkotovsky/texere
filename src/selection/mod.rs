@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::slice;
 
-use crate::change::{Assoc, Patch};
+use crate::change::{Assoc, Edit, Patch};
 
 /// A selected range of the document, or a cursor when it is empty, in
 /// byte offsets.
@@ -195,6 +195,24 @@ impl SelectionSet {
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.selections.len()
+    }
+
+    /// Typing `text` at every selection, as an edit list for
+    /// `Patch::from_edits`: each selection's text is replaced by `text`,
+    /// each cursor gets it inserted.
+    ///
+    /// ```text
+    /// "ab|cd [ef]", edits("!")  →  [2..2 → "!", 5..7 → "!"]
+    /// applied:                     "ab!cd !"
+    /// ```
+    ///
+    /// Always a valid list: the set is sorted and has no overlaps, which
+    /// is what `from_edits` asks for (touching edits are fine). Mapping
+    /// the set through the resulting patch leaves a cursor after every
+    /// copy of `text` (see `map`). An empty `text` deletes every
+    /// selection's text.
+    pub fn edits<'a>(&self, text: &'a str) -> impl Iterator<Item = Edit<'a>> {
+        self.selections.iter().map(move |s| Edit::new(s.range(), text))
     }
 
     /// The set in the document after `patch`: every selection mapped as

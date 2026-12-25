@@ -3,6 +3,7 @@ use proptest::sample::Index;
 
 use super::*;
 use crate::change::Edit;
+use crate::text::PieceTree;
 use crate::testing::{char_boundaries, make_edits, raw_edits, text};
 
 #[test]
@@ -283,6 +284,46 @@ fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Selection>)> {
     )
 }
 
+// ---- typing at a SelectionSet ----
+
+#[test]
+fn edits_replace_every_selection() {
+    // "ab|cd [ef]"
+    let set = set(&[cursor(2), sel(7, 5)]);
+    let edits: Vec<Edit<'_>> = set.edits("!").collect();
+    assert_eq!(edits, [Edit::new(2..2, "!"), Edit::new(5..7, "!")]);
+    let patch = Patch::from_edits("abcd ef", edits).unwrap();
+    assert_eq!(patch.apply("abcd ef").unwrap(), "ab!cd !");
+}
+
+/// One keystroke the way the document layer will do it: the set's
+/// edits become a patch, the text applies it, the set maps through it.
+fn type_text(tree: &mut PieceTree, set: &SelectionSet, text: &str) -> SelectionSet {
+    let patch = Patch::from_edits(&*tree, set.edits(text)).unwrap();
+    tree.apply(&patch).unwrap();
+    set.map(&patch).unwrap()
+}
+
+#[test]
+fn typing_with_two_cursors_on_a_tree() {
+    let mut tree = PieceTree::from_str("abcdef");
+    let mut cursors = set(&[cursor(2), cursor(4)]);
+    for key in ["!", "?"] {
+        cursors = type_text(&mut tree, &cursors, key);
+    }
+    assert_eq!(tree.to_string(), "ab!?cd!?ef");
+    assert_eq!(cursors.as_slice(), [cursor(4), cursor(8)]);
+}
+
+#[test]
+fn typing_over_touching_selections_leaves_one_cursor() {
+    // "he[llo][ wo]rld": both replaced, both cursors end up after "xx".
+    let mut tree = PieceTree::from_str(DOC);
+    let typed = type_text(&mut tree, &set(&[sel(2, 5), sel(5, 8)]), "x");
+    assert_eq!(tree.to_string(), "hexxrld");
+    assert_eq!(typed.as_slice(), [cursor(4)]);
+}
+
 /// Up to 8 cursors and selections in 0..30, and which one is primary.
 fn selections() -> impl Strategy<Value = (Vec<Selection>, usize)> {
     let one = prop_oneof![
@@ -342,5 +383,25 @@ proptest! {
         let others = each.iter().copied().enumerate()
             .filter(|&(i, _)| i != set.primary_index()).map(|(_, s)| s);
         prop_assert_eq!(set.map(&patch), Some(SelectionSet::new(primary, others)));
+    }
+
+    /// The whole loop on a tree: typing replaces every selection, and
+    /// leaves only cursors, each right after a copy of what was typed.
+    #[test]
+    fn typing_leaves_a_cursor_after_every_copy(
+        (doc, input) in doc_and_selections(),
+        typed in text(3),
+    ) {
+        let mut tree = PieceTree::from_str(&doc);
+        let set = set(&input);
+        let expected = Patch::from_edits(doc.as_str(), set.edits(&typed)).unwrap().apply(&doc).unwrap();
+        let after = type_text(&mut tree, &set, &typed);
+        let new_doc = tree.to_string();
+        prop_assert_eq!(&new_doc, &expected);
+        prop_assert!(after.len() <= set.len());
+        for s in after.iter() {
+            prop_assert!(s.is_cursor(), "{s:?}");
+            prop_assert_eq!(&new_doc[s.head - typed.len()..s.head], typed.as_str());
+        }
     }
 }
