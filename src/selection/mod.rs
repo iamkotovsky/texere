@@ -294,6 +294,13 @@ impl SelectionSet {
     }
 }
 
+impl Default for SelectionSet {
+    /// A cursor at 0: the selections of a new document.
+    fn default() -> Self {
+        Self::single(Selection::cursor(0))
+    }
+}
+
 /// Must `b` merge into `a`? `a` starts no later than `b`.
 fn collide(a: Selection, b: Selection) -> bool {
     b.start() < a.end() || (b.start() == a.end() && (a.is_cursor() || b.is_cursor()))

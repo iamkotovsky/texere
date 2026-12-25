@@ -48,7 +48,7 @@ src/
 │   └── table/{mod,tests}.rs
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
-└── document.rs               (stub)
+└── document/{mod,tests}.rs    Document (insert, undo, redo; more next)
 ```
 
 Only `document` knows about all the others. The shared currency between
@@ -282,6 +282,23 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   `After` and one for all ends with `Before`, then merged again).
   Tested against mapping each selection on its own.
 - Goal (sticky) column handled at the document/editor level.
+
+### Document
+
+- `Document { text, selections, history }` (started): keeps all three on
+  the same version. Every change goes through one private `change`:
+  make the transaction (inverse read before applying), apply to the
+  text, map the selections, record. Undo and redo apply a step the same
+  way.
+- Commands never fail: edits come from the selections, which the
+  document keeps valid; a failure inside is a texere bug (panic).
+- Every command returns the patch it applied (undo: the inverse), for
+  the language server, highlighting and the view. No callbacks.
+- A patch that changes nothing (typing "" at cursors) is not recorded.
+- Grouping policy here, not in history: same kind of edit merges, paste
+  never; undo/redo end a group; pauses via `break_group()` called by the
+  application, so no clock in the library.
+- Positions from outside (clicks) are clipped, not rejected.
 
 ### Snapshots and `Arc` (later)
 
