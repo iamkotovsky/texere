@@ -763,19 +763,19 @@ impl PieceTree {
     /// `OutOfBounds` or `NotCharBoundary` for an invalid offset; the
     /// tree is unchanged then.
     pub fn insert(&mut self, offset: usize, text: &str) -> Result<(), PositionError> {
-        self.insert_in_lane(offset, text, 0)
+        self.check_position(offset)?;
+        self.insert_in_lane(offset, text, 0);
+        Ok(())
     }
 
-    /// `insert`, appending the text to the add buffer of `lane`.
-    fn insert_in_lane(
-        &mut self,
-        offset: usize,
-        text: &str,
-        lane: usize,
-    ) -> Result<(), PositionError> {
-        self.check_position(offset)?;
+    /// `insert` without checking `offset`, appending the text to the add
+    /// buffer of `lane`. The caller has checked that `offset` is a char
+    /// boundary in the document: `insert` just before, `apply` for the
+    /// whole patch at once (see there why that matters).
+    fn insert_in_lane(&mut self, offset: usize, text: &str, lane: usize) {
+        debug_assert_eq!(self.check_position(offset), Ok(()));
         if text.is_empty() {
-            return Ok(());
+            return;
         }
         let buffer = self.lane_buffer(lane);
         let new = Piece::append(buffer, &mut self.buffers[buffer.index()], text);
@@ -785,7 +785,6 @@ impl PieceTree {
         if let Some(sibling) = root.insert(offset, new, added, &self.buffers) {
             self.grow_root(sibling);
         }
-        Ok(())
     }
 
     /// Put a new root above the old root and `sibling`, the right half
@@ -833,6 +832,19 @@ impl PieceTree {
     /// The k-th insert goes to the add buffer of lane k. With N cursors
     /// typing, each cursor then appends to its own buffer and its piece
     /// keeps growing, instead of N new pieces per keystroke.
+    ///
+    /// # Checked once
+    ///
+    /// `check_patch` checks every boundary of the patch up front, so the
+    /// edits skip the checks `insert` and `delete` would repeat. Every
+    /// check walks down from the root; with many cursors the checks of
+    /// one pass have pushed the earlier leaves out of the cache before the
+    /// next pass comes back to them, so repeating them cost much more
+    /// than their instructions.
+    ///
+    /// The early checks stay valid while the patch is applied: everything
+    /// before `pos` is new text whose ends are boundaries, everything
+    /// after it is old text, checked in the old document.
     pub fn apply(&mut self, patch: &Patch) -> Result<(), ApplyError> {
         self.check_patch(patch)?;
 
@@ -841,12 +853,9 @@ impl PieceTree {
         for op in patch.ops() {
             match op {
                 Operation::Retain(n) => pos += n,
-                Operation::Delete(n) => {
-                    self.delete(pos..pos + n).expect("checked by check_patch");
-                }
+                Operation::Delete(n) => self.delete_unchecked(pos..pos + n),
                 Operation::Insert(text) => {
-                    self.insert_in_lane(pos, text, lane)
-                        .expect("checked by check_patch");
+                    self.insert_in_lane(pos, text, lane);
                     pos += text.len();
                     lane += 1;
                 }
@@ -904,6 +913,14 @@ impl PieceTree {
     /// unchanged then.
     pub fn delete(&mut self, range: Range<usize>) -> Result<(), PositionError> {
         self.check_range(&range)?;
+        self.delete_unchecked(range);
+        Ok(())
+    }
+
+    /// `delete` without checking `range`: the caller has checked that it
+    /// is ordered and both ends are char boundaries in the document.
+    fn delete_unchecked(&mut self, range: Range<usize>) {
+        debug_assert_eq!(self.check_range(&range), Ok(()));
         let Range { start, mut end } = range;
         while start < end {
             let root = Arc::make_mut(&mut self.root);
@@ -916,7 +933,6 @@ impl PieceTree {
                 self.shrink_root();
             }
         }
-        Ok(())
     }
 
     /// While the root is an internal node with a single child, make that
