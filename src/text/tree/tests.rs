@@ -983,6 +983,27 @@ fn slice_errors() {
 }
 
 #[test]
+#[allow(clippy::reversed_empty_ranges)]
+fn chunks_in_checks_ranges_like_check_range() {
+    // Multi-byte chars split across pieces and leaves: every range, valid
+    // or not, gets the same verdict (and the same error) as `check_range`,
+    // although `chunks_in` checks its start inside its own walk.
+    let text = "aé🦀b\nü€x";
+    let cuts: Vec<usize> = char_boundaries(text).into_iter().filter(|&i| i > 0 && i < text.len()).collect();
+    let tree = tree_with_cuts(text, &cuts);
+    for start in 0..=text.len() + 1 {
+        for end in 0..=text.len() + 1 {
+            let range = start..end;
+            let verdict = tree.chunks_in(range.clone()).map(|chunks| chunks.collect::<String>());
+            match tree.check_range(&range) {
+                Ok(()) => assert_eq!(verdict, Ok(text[range.clone()].to_string()), "{range:?}"),
+                Err(error) => assert_eq!(verdict, Err(error), "{range:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn every_range_of_a_deep_tree() {
     // Ranges starting and ending in different leaves and subtrees, so the
     // walk starts in the middle of the tree and climbs to go on.
