@@ -46,7 +46,8 @@ src/
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
 │   ├── position.rs       Point, Bias, PositionError (shared with the tree)
 │   └── table/{mod,tests}.rs
-└── selection.rs, history.rs, document.rs   (stubs)
+├── selection/{mod,tests}.rs   Selection (SelectionSet next)
+└── history.rs, document.rs     (stubs)
 ```
 
 Only `document` knows about all the others. The shared currency between
