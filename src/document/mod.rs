@@ -24,11 +24,33 @@ use crate::text::PieceTree;
 ///
 /// Every command returns the patch it applied, for whoever else follows
 /// the text (a language server, syntax highlighting, the view).
+///
+/// # Undo steps
+///
+/// Edits of the same kind in a row make one undo step: typing a word,
+/// pressing Backspace several times. A new step starts when the kind
+/// changes, when the cursor moved elsewhere in between (history checks
+/// that the selections continue), after undo or redo, and when the
+/// application calls [`break_group`](Self::break_group) (on a pause, a
+/// save, losing focus). A paste is always a step of its own.
 #[derive(Debug, Default)]
 pub struct Document {
     text: PieceTree,
     selections: SelectionSet,
     history: History,
+    /// The kind of the last edit while its undo step is still open for
+    /// more of the same; `None` once it is closed.
+    open_group: Option<EditKind>,
+}
+
+/// What a command does, for grouping edits into undo steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditKind {
+    Typing,
+    DeleteBackward,
+    DeleteForward,
+    /// Never grouped: a paste, or anything that should undo on its own.
+    Single,
 }
 
 impl Document {
@@ -62,13 +84,30 @@ impl Document {
         &self.history
     }
 
-    /// Type or paste `text` at every selection: it replaces what is
-    /// selected, or goes in at the cursor. Every selection becomes a
-    /// cursor right after its copy of `text`.
+    /// Type `text` at every selection: it replaces what is selected, or
+    /// goes in at the cursor. Every selection becomes a cursor right after
+    /// its copy of `text`. Typing in a row makes one undo step.
     pub fn insert(&mut self, text: &str) -> Patch {
+        self.insert_as(text, EditKind::Typing)
+    }
+
+    /// Paste `text` at every selection: as `insert`, but always an undo
+    /// step of its own.
+    pub fn paste(&mut self, text: &str) -> Patch {
+        self.insert_as(text, EditKind::Single)
+    }
+
+    /// Close the current undo step: the next edit starts a new one, even
+    /// if it is of the same kind. For the application to call on a pause
+    /// in typing, a save, or losing focus; the document has no clock.
+    pub fn break_group(&mut self) {
+        self.open_group = None;
+    }
+
+    fn insert_as(&mut self, text: &str, kind: EditKind) -> Patch {
         let patch = Patch::from_edits(&self.text, self.selections.edits(text))
             .expect("edits from the selections fit the text");
-        self.change(patch)
+        self.change(patch, kind)
     }
 
     /// Backspace: delete every selection's text, and the char before
@@ -84,31 +123,32 @@ impl Document {
     /// cursor has already merged with it. Neighbouring cursors give
     /// touching ranges, which is fine.
     pub fn delete_backward(&mut self) -> Patch {
-        self.delete(|text, pos| Some(text.prev_char_boundary(pos)?..pos))
+        self.delete(EditKind::DeleteBackward, |text, pos| Some(text.prev_char_boundary(pos)?..pos))
     }
 
     /// Delete key: delete every selection's text, and the char after
     /// every cursor. A cursor at the end deletes nothing; if nothing is
     /// deleted at all, no step is recorded.
     pub fn delete_forward(&mut self) -> Patch {
-        self.delete(|text, pos| Some(pos..text.next_char_boundary(pos)?))
+        self.delete(EditKind::DeleteForward, |text, pos| Some(pos..text.next_char_boundary(pos)?))
     }
 
     /// Delete every selection's text, and for every cursor the range
     /// `around_cursor` gives (none: nothing to delete there).
-    fn delete(&mut self, around_cursor: impl Fn(&PieceTree, usize) -> Option<Range<usize>>) -> Patch {
+    fn delete(&mut self, kind: EditKind, around_cursor: impl Fn(&PieceTree, usize) -> Option<Range<usize>>) -> Patch {
         let edits = self.selections.iter().filter_map(|s| {
             let range = if s.is_cursor() { around_cursor(&self.text, s.head)? } else { s.range() };
             Some(Edit::new(range, ""))
         });
         let patch = Patch::from_edits(&self.text, edits).expect("deletes from the selections fit the text");
-        self.change(patch)
+        self.change(patch, kind)
     }
 
     /// Take back the last step: the text and the selections return to
     /// how they were before it. Returns the patch applied (the step's
     /// inverse), or `None` if there is nothing to undo.
     pub fn undo(&mut self) -> Option<Patch> {
+        self.open_group = None;
         let step = self.history.undo()?;
         self.text.apply(step.inverse()).expect("a step undoes into the text it left");
         self.selections = step.selections_before().clone();
@@ -119,6 +159,7 @@ impl Document {
     /// to how they were after it. Returns the patch applied, or `None`
     /// if there is nothing to redo.
     pub fn redo(&mut self) -> Option<Patch> {
+        self.open_group = None;
         let step = self.history.redo()?;
         self.text.apply(step.patch()).expect("a step redoes from the text it started on");
         self.selections = step.selections_after().clone();
@@ -131,7 +172,10 @@ impl Document {
     ///
     /// A patch that changes nothing (typing "" at cursors) is not
     /// recorded: undo would seem to do nothing.
-    fn change(&mut self, patch: Patch) -> Patch {
+    ///
+    /// The step joins the last one if that is still open for edits of
+    /// this `kind`; history refuses if the selections don't continue.
+    fn change(&mut self, patch: Patch, kind: EditKind) -> Patch {
         if changes_nothing(&patch) {
             return patch;
         }
@@ -141,7 +185,12 @@ impl Document {
         self.text.apply(step.patch()).expect("the patch was made for this text");
         self.selections = after;
         let patch = step.patch().clone();
-        self.history.record(step);
+        if kind != EditKind::Single && self.open_group == Some(kind) {
+            self.history.record_merged(step);
+        } else {
+            self.history.record(step);
+        }
+        self.open_group = Some(kind);
         patch
     }
 }

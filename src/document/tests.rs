@@ -50,6 +50,7 @@ fn typing_replaces_a_selection() {
 fn undo_and_redo_restore_text_and_selections() {
     let mut doc = doc_with("hello world", &[Selection::new(6, 11)]);
     doc.insert("there");
+    doc.break_group(); // two steps
     doc.insert("!");
 
     let undone = doc.undo().unwrap();
@@ -136,10 +137,89 @@ fn undo_brings_deleted_text_back() {
     assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![cursor(5), cursor(11)]));
 }
 
+// ---- undo steps ----
+
+#[test]
+fn a_typed_word_is_one_step() {
+    let mut doc = Document::new();
+    for letter in ["w", "o", "r", "d"] {
+        doc.insert(letter);
+    }
+    doc.undo();
+    assert_eq!((doc.text().to_string(), selections(&doc)), (String::new(), vec![cursor(0)]));
+    assert!(!doc.history().can_undo());
+}
+
+#[test]
+fn backspaces_in_a_row_are_one_step() {
+    let mut doc = doc_with("hello", &[cursor(5)]);
+    for _ in 0..3 {
+        doc.delete_backward();
+    }
+    assert_eq!(doc.text().to_string(), "he");
+    doc.undo();
+    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello".into(), vec![cursor(5)]));
+}
+
+#[test]
+fn a_new_kind_of_edit_starts_a_new_step() {
+    let mut doc = Document::new();
+    doc.insert("ab");
+    doc.insert("c");
+    doc.delete_backward();
+    doc.delete_forward(); // nothing after the cursor: no step at all
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "abc");
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "");
+}
+
+#[test]
+fn a_paste_is_a_step_of_its_own() {
+    let mut doc = Document::new();
+    doc.insert("a");
+    doc.paste("BIG");
+    doc.paste("BIG");
+    doc.insert("b");
+    let mut texts = vec![doc.text().to_string()];
+    while doc.undo().is_some() {
+        texts.push(doc.text().to_string());
+    }
+    assert_eq!(texts, ["aBIGBIGb", "aBIGBIG", "aBIG", "a", ""]);
+}
+
+#[test]
+fn moving_the_cursor_starts_a_new_step() {
+    let mut doc = doc_with("ab", &[cursor(2)]);
+    doc.insert("x");
+    doc.selections = SelectionSet::single(cursor(0)); // a click
+    doc.insert("y");
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "abx");
+}
+
+#[test]
+fn break_group_and_undo_close_the_step() {
+    let mut doc = Document::new();
+    doc.insert("a");
+    doc.break_group(); // a pause
+    doc.insert("b");
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "a");
+    doc.redo();
+    doc.insert("c"); // after redo: a new step
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "ab");
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
     Insert(String),
+    /// Paste this text.
+    Paste(String),
+    /// A pause: close the undo step.
+    BreakGroup,
     /// Put the selections here (positions picked on the current text).
     Select(Vec<(Index, Index, bool)>),
     /// Backspace.
@@ -153,6 +233,8 @@ enum Action {
 fn action() -> impl Strategy<Value = Action> {
     prop_oneof![
         3 => text(3).prop_map(Action::Insert),
+        1 => text(3).prop_map(Action::Paste),
+        1 => Just(Action::BreakGroup),
         1 => prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..5).prop_map(Action::Select),
         1 => Just(Action::DeleteBackward),
         1 => Just(Action::DeleteForward),
@@ -197,74 +279,106 @@ fn deleted_by_hand(text: &str, selections: &SelectionSet, backward: bool) -> Str
     out
 }
 
+/// The model of the history: every version of the text, the selections
+/// before and after each step, and which kind of edit may still join
+/// the last step.
+struct Model {
+    versions: Vec<String>,
+    /// steps[i]: the selections before and after versions[i] → versions[i + 1].
+    steps: Vec<(SelectionSet, SelectionSet)>,
+    at: usize,
+    open: Option<&'static str>,
+}
+
+impl Model {
+    /// An edit of `kind` took the text from the current version to `new`
+    /// (`changed`: it was recorded), the selections from `before` to
+    /// `after`. It joins the last step when that is open for `kind`,
+    /// nothing was undone, and the selections continue.
+    fn edit(&mut self, kind: &'static str, changed: bool, new: String, before: SelectionSet, after: SelectionSet) {
+        if !changed {
+            return;
+        }
+        let joins = kind != "paste"
+            && self.open == Some(kind)
+            && self.at > 0
+            && self.at + 1 == self.versions.len()
+            && self.steps[self.at - 1].1 == before;
+        if joins {
+            self.versions[self.at] = new;
+            self.steps[self.at - 1].1 = after;
+        } else {
+            self.versions.truncate(self.at + 1);
+            self.steps.truncate(self.at);
+            self.versions.push(new);
+            self.steps.push((before, after));
+            self.at += 1;
+        }
+        self.open = Some(kind);
+    }
+}
+
 proptest! {
-    /// Typing, selecting, undo and redo, against a model that keeps every
-    /// version of the text and the selections of every step. Every
-    /// returned patch takes the previous text to the new one.
+    /// Typing, pasting, deleting, selecting, pauses, undo and redo,
+    /// against the model. Every returned patch takes the previous text to
+    /// the new one.
     #[test]
-    fn the_document_agrees_with_a_model(start in text(10), actions in prop::collection::vec(action(), 0..20)) {
+    fn the_document_agrees_with_a_model(start in text(10), actions in prop::collection::vec(action(), 0..30)) {
         let mut doc = Document::from_str(&start);
-        let mut versions = vec![start.clone()];
-        // steps[i]: the selections before and after the step from
-        // versions[i] to versions[i + 1].
-        let mut steps: Vec<(SelectionSet, SelectionSet)> = Vec::new();
-        let mut at = 0;
+        let mut model = Model { versions: vec![start.clone()], steps: Vec::new(), at: 0, open: None };
         for action in actions {
             let old = doc.text().to_string();
+            let before = doc.selections().clone();
             match action {
-                Action::Insert(typed) => {
-                    let before = doc.selections().clone();
-                    let patch = doc.insert(&typed);
-                    let new = typed_by_hand(&old, &before, &typed);
+                Action::Insert(ref typed) | Action::Paste(ref typed) => {
+                    let paste = matches!(action, Action::Paste(_));
+                    let patch = if paste { doc.paste(typed) } else { doc.insert(typed) };
+                    let new = typed_by_hand(&old, &before, typed);
                     prop_assert_eq!(patch.apply(&old).unwrap(), new.clone());
                     for s in doc.selections().iter() {
                         prop_assert!(s.is_cursor());
                         prop_assert_eq!(&new[s.head - typed.len()..s.head], typed.as_str());
                     }
-                    if new != old || before.iter().any(|s| !s.is_cursor()) {
-                        versions.truncate(at + 1);
-                        steps.truncate(at);
-                        versions.push(new);
-                        steps.push((before, doc.selections().clone()));
-                        at += 1;
-                    }
+                    let changed = new != old || before.iter().any(|s| !s.is_cursor());
+                    let kind = if paste { "paste" } else { "typing" };
+                    model.edit(kind, changed, new, before, doc.selections().clone());
                 }
                 Action::DeleteBackward | Action::DeleteForward => {
                     let backward = matches!(action, Action::DeleteBackward);
-                    let before = doc.selections().clone();
                     let patch = if backward { doc.delete_backward() } else { doc.delete_forward() };
                     let new = deleted_by_hand(&old, &before, backward);
                     prop_assert_eq!(patch.apply(&old).unwrap(), new.clone());
                     prop_assert!(doc.selections().iter().all(|s| s.is_cursor()));
-                    if new != old {
-                        versions.truncate(at + 1);
-                        steps.truncate(at);
-                        versions.push(new);
-                        steps.push((before, doc.selections().clone()));
-                        at += 1;
-                    }
+                    let kind = if backward { "backward" } else { "forward" };
+                    model.edit(kind, new != old, new, before, doc.selections().clone());
                 }
                 Action::Select(picks) => doc.selections = pick_selections(&old, &picks),
+                Action::BreakGroup => {
+                    doc.break_group();
+                    model.open = None;
+                }
                 Action::Undo => {
                     let patch = doc.undo();
-                    prop_assert_eq!(patch.is_some(), at > 0);
+                    model.open = None;
+                    prop_assert_eq!(patch.is_some(), model.at > 0);
                     if let Some(patch) = patch {
-                        at -= 1;
-                        prop_assert_eq!(patch.apply(&old).unwrap(), versions[at].clone());
-                        prop_assert_eq!(doc.selections(), &steps[at].0);
+                        model.at -= 1;
+                        prop_assert_eq!(patch.apply(&old).unwrap(), model.versions[model.at].clone());
+                        prop_assert_eq!(doc.selections(), &model.steps[model.at].0);
                     }
                 }
                 Action::Redo => {
                     let patch = doc.redo();
-                    prop_assert_eq!(patch.is_some(), at + 1 < versions.len());
+                    model.open = None;
+                    prop_assert_eq!(patch.is_some(), model.at + 1 < model.versions.len());
                     if let Some(patch) = patch {
-                        at += 1;
-                        prop_assert_eq!(patch.apply(&old).unwrap(), versions[at].clone());
-                        prop_assert_eq!(doc.selections(), &steps[at - 1].1);
+                        model.at += 1;
+                        prop_assert_eq!(patch.apply(&old).unwrap(), model.versions[model.at].clone());
+                        prop_assert_eq!(doc.selections(), &model.steps[model.at - 1].1);
                     }
                 }
             }
-            prop_assert_eq!(doc.text().to_string(), versions[at].clone());
+            prop_assert_eq!(doc.text().to_string(), model.versions[model.at].clone());
             for s in doc.selections().iter() {
                 prop_assert!(s.end() <= doc.text().len() && doc.text().is_char_boundary(s.start()) && doc.text().is_char_boundary(s.end()));
             }

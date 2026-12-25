@@ -48,7 +48,7 @@ src/
 │   └── table/{mod,tests}.rs
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
-└── document/{mod,tests}.rs    Document (insert, delete, undo, redo)
+└── document/{mod,tests}.rs    Document (insert, paste, delete, undo, redo, grouping)
 ```
 
 Only `document` knows about all the others. The shared currency between
@@ -295,9 +295,13 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 - Every command returns the patch it applied (undo: the inverse), for
   the language server, highlighting and the view. No callbacks.
 - A patch that changes nothing (typing "" at cursors) is not recorded.
-- Grouping policy here, not in history: same kind of edit merges, paste
-  never; undo/redo end a group; pauses via `break_group()` called by the
-  application, so no clock in the library.
+- Grouping policy here, not in history (done): edits of the same kind in
+  a row (typing, Backspace, Delete) make one step; `paste` is always its
+  own step (`insert` and `paste` make the same edits, only grouping
+  differs); undo/redo end a group; pauses via `break_group()` called by
+  the application, so no clock in the library. A moved cursor ends a
+  group through history's continuity check. Word boundaries (undo one
+  word at a time) could join the same decision later.
 - Positions from outside (clicks) are clipped, not rejected.
 - Selections belong to a view, not to the document (later). A document
   can be shown in several panes, each with its own cursors, or in none
