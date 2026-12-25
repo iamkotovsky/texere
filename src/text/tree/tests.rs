@@ -1261,6 +1261,21 @@ mod props {
             }
         }
 
+        #[test]
+        fn first_non_boundary_agrees_with_is_char_boundary(
+            (tree, model) in edited_tree(),
+            picks in prop::collection::vec(any::<Index>(), 0..20),
+        ) {
+            // All offsets: the first one inside a char, if any.
+            let expected = (0..=model.len()).find(|&o| !model.is_char_boundary(o));
+            prop_assert_eq!(tree.first_non_boundary(0..=model.len()), expected);
+            // A sparse ascending selection: leaves get skipped in between.
+            let mut offsets: Vec<usize> = picks.iter().map(|i| i.index(model.len() + 1)).collect();
+            offsets.sort_unstable();
+            let expected = offsets.iter().copied().find(|&o| !model.is_char_boundary(o));
+            prop_assert_eq!(tree.first_non_boundary(offsets), expected);
+        }
+
         /// Every char boundary maps to the point the `String` says, and
         /// back. Trees shaped by inserts and deletes have newlines spread
         /// over many leaves, and leaves without any.

@@ -873,16 +873,71 @@ impl PieceTree {
                 actual: self.len(),
             });
         }
-        let mut old = 0; // position in the old document
-        for op in patch.ops() {
+        // The end of every Retain and Delete, in the old document.
+        let ends = patch.ops().scan(0, |old, op| {
             if let Operation::Retain(n) | Operation::Delete(n) = op {
-                old += n;
-                if !self.is_char_boundary(old) {
-                    return Err(ApplyError::NotCharBoundary(old));
+                *old += n;
+                Some(Some(*old))
+            } else {
+                Some(None)
+            }
+        });
+        match self.first_non_boundary(ends.flatten()) {
+            Some(offset) => Err(ApplyError::NotCharBoundary(offset)),
+            None => Ok(()),
+        }
+    }
+
+    /// The first of `offsets` (ascending, at most the length) that is not
+    /// a char boundary, or `None` if all are.
+    ///
+    /// Like `is_char_boundary` for each offset, but it remembers the leaf
+    /// of the last one: the next offset, if it is in the same leaf, is
+    /// found by scanning that leaf's pieces instead of walking down from
+    /// the root again. (A backspace patch checks the end of a Retain and
+    /// of a Delete one byte apart: one walk for both.)
+    fn first_non_boundary(&self, offsets: impl IntoIterator<Item = usize>) -> Option<usize> {
+        let mut leaf: &[Piece] = &[];
+        let mut leaf_start = 0; // document offset of the leaf's first byte
+        let mut leaf_end = 0; // and just past its last
+        for offset in offsets {
+            debug_assert!(offset >= leaf_start && offset <= self.len());
+            if offset >= self.len() {
+                continue; // the end is always a boundary
+            }
+            if offset >= leaf_end {
+                (leaf, leaf_start, leaf_end) = self.leaf_at(offset);
+            }
+            let (index, inner) = find_entry(leaf, offset - leaf_start, |p| p.len, Bias::Right);
+            // Piece starts are always boundaries (invariant).
+            if inner != 0 && !self.piece_text(&leaf[index]).is_char_boundary(inner) {
+                return Some(offset);
+            }
+        }
+        None
+    }
+
+    /// The pieces of the leaf holding byte `offset` (< the length), and
+    /// the document offsets where the leaf starts and ends.
+    fn leaf_at(&self, offset: usize) -> (&[Piece], usize, usize) {
+        let mut node = &*self.root;
+        let mut inner = offset;
+        let mut bytes = self.len(); // of `node`
+        loop {
+            match node {
+                Node::Internal(children) => {
+                    let (index, rest) =
+                        find_entry(children, inner, |c| c.metrics.bytes, Bias::Right);
+                    node = &children[index].node;
+                    bytes = children[index].metrics.bytes;
+                    inner = rest;
+                }
+                Node::Leaf(pieces) => {
+                    let start = offset - inner;
+                    return (pieces, start, start + bytes);
                 }
             }
         }
-        Ok(())
     }
 
     /// The add buffer of `lane`, creating lanes up to it if needed.
