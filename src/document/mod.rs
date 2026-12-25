@@ -5,7 +5,7 @@ use std::ops::Range;
 use crate::change::{Edit, Patch};
 use crate::history::{History, Transaction};
 use crate::selection::{Selection, SelectionSet};
-use crate::text::{Bias, PieceTree, Point};
+use crate::text::{Bias, PieceTree};
 
 /// A document being edited: its text, its selections and its history,
 /// always describing the same version.
@@ -236,10 +236,10 @@ impl Document {
     /// is: counting display cells instead (tab width, wide chars) would
     /// change only these two.
     fn line_and_column(&self, offset: usize) -> (usize, usize) {
-        let point = self.text.offset_to_point(offset).expect("selections fit the text");
-        let line_start = offset - point.byte_col;
+        let line = self.text.line_of(offset).expect("selections fit the text");
+        let line_start = self.line_range(line).start;
         let chars = self.text.chunks_in(line_start..offset).expect("a range in the text");
-        (point.line, chars.map(|chunk| chunk.chars().count()).sum())
+        (line, chars.map(|chunk| chunk.chars().count()).sum())
     }
 
     /// The offset of char `column` on `line` (an existing line), or the
@@ -262,19 +262,12 @@ impl Document {
 
     /// Where `line` (an existing line) starts and ends, without its `\n`.
     fn line_range(&self, line: usize) -> Range<usize> {
-        let start = self.text.point_to_offset(Point::new(line, 0)).expect("the line exists");
-        let end = if line + 1 < self.text.line_count() {
-            self.text.point_to_offset(Point::new(line + 1, 0)).expect("the next line exists") - 1 // its \n
-        } else {
-            self.text.len()
-        };
-        start..end
+        self.text.line_range(line).expect("the line exists")
     }
 
     /// The range of the line `offset` (a valid position) is on.
     fn line_range_at(&self, offset: usize) -> Range<usize> {
-        let line = self.text.offset_to_point(offset).expect("selections fit the text").line;
-        self.line_range(line)
+        self.line_range(self.text.line_of(offset).expect("selections fit the text"))
     }
 
     /// Move every head to `step(head)` (none: it stays), keeping anchors
