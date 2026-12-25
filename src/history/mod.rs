@@ -101,6 +101,14 @@ impl Transaction {
     ///
     /// [`ApplyError::LengthMismatch`] if `next` was not made for the
     /// document `self` leaves (see [`Patch::compose`]).
+    /// Roughly the bytes this step keeps: its own size plus the content
+    /// of its patches and selections. What history's size limit counts.
+    pub fn size(&self) -> usize {
+        let selections = (self.selections_before.len() + self.selections_after.len())
+            * std::mem::size_of::<crate::selection::Selection>();
+        std::mem::size_of::<Self>() + self.patch.size() + self.inverse.size() + selections
+    }
+
     pub fn merge(&self, next: &Self) -> Result<Self, ApplyError> {
         Ok(Self {
             patch: self.patch.compose(&next.patch)?,
@@ -140,13 +148,20 @@ pub struct History {
     /// The value of `current` when the text was last saved, or `None`
     /// if no point in history has the saved text any more.
     saved: Option<usize>,
+    /// The sum of the steps' sizes ([`Transaction::size`]).
+    size: usize,
+    /// Above this many bytes, the oldest steps are dropped.
+    limit: usize,
 }
+
+/// The default size limit: 64 MiB of steps.
+pub const DEFAULT_LIMIT: usize = 64 << 20;
 
 impl Default for History {
     /// An empty history whose start is saved: a document just opened (or
     /// just created) has nothing to save.
     fn default() -> Self {
-        Self { steps: Vec::new(), current: 0, saved: Some(0) }
+        Self { steps: Vec::new(), current: 0, saved: Some(0), size: 0, limit: DEFAULT_LIMIT }
     }
 }
 
@@ -156,15 +171,55 @@ impl History {
         Self::default()
     }
 
+    /// The bytes the steps keep, roughly ([`Transaction::size`]).
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The most bytes the steps may keep ([`DEFAULT_LIMIT`] unless set).
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+
+    /// Set the most bytes the steps may keep. Applies from the next
+    /// change: the oldest steps are dropped then, until the rest fit.
+    pub fn set_limit(&mut self, bytes: usize) {
+        self.limit = bytes;
+    }
+
     /// Record a change that was just applied. Steps undone before it are
     /// dropped: redo can't bring them back after a new change.
     pub fn record(&mut self, transaction: Transaction) {
         if self.saved > Some(self.current) {
             self.saved = None; // the saved text was in the steps dropped
         }
-        self.steps.truncate(self.current);
+        let dropped: usize = self.steps.drain(self.current..).map(|step| step.size()).sum();
+        self.size = self.size - dropped + transaction.size();
         self.steps.push(transaction);
         self.current += 1;
+        self.trim();
+    }
+
+    /// Drop the oldest steps until the rest fit the limit, but keep the
+    /// newest one: the change just made can always be undone, however
+    /// big. Only done steps are dropped (redo replays steps in order);
+    /// right after recording, that is all of them.
+    ///
+    /// The indices shift down by the number dropped, the saved one too;
+    /// if the saved text was before the first step kept, it is gone.
+    fn trim(&mut self) {
+        let mut drop = 0;
+        let mut size = self.size;
+        while size > self.limit && drop + 1 < self.steps.len().min(self.current + 1) {
+            size -= self.steps[drop].size();
+            drop += 1;
+        }
+        if drop > 0 {
+            self.steps.drain(..drop);
+            self.size = size;
+            self.current -= drop;
+            self.saved = self.saved.and_then(|saved| saved.checked_sub(drop));
+        }
     }
 
     /// Record a change that was just applied, as part of the last step
@@ -199,7 +254,9 @@ impl History {
             && last.selections_after() == transaction.selections_before()
             && let Ok(merged) = last.merge(&transaction)
         {
+            self.size = self.size - last.size() + merged.size();
             *last = merged;
+            self.trim();
             return true;
         }
         self.record(transaction);

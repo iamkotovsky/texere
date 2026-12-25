@@ -452,7 +452,13 @@ reader:
   closes the open group; `is_modified` is `!is_saved`. Only the path
   counts: typing a char and deleting it is "modified" (as in most
   editors).
-- Still to do: a size limit (inverses keep every deleted text).
+- Size limit in bytes (`DEFAULT_LIMIT`, 64 MiB; `set_limit`,
+  `Document::set_history_limit`): history sums `Transaction::size`
+  (content of patches and selections, `len` not `capacity`) and, after
+  recording, drops the oldest steps until the rest fit. Never the newest
+  (one huge paste can still be undone) and never an undone step (redo
+  replays in order). Indices shift; a saved step dropped means `None`.
+  Bytes rather than a step count, because a count doesn't bound memory.
 - Later option: whole tree versions instead of patches (see "Snapshots
   and `Arc`"); for an undo tree with snapshots `Rc` would be enough.
 
@@ -479,7 +485,7 @@ reader:
 9. **Next** — small, in roughly this order:
    - movement by word (and "smart" Home), with a definition of word chars;
    - ✅ the saved marker in history (`is_modified`);
-   - a size limit for history;
+   - ✅ a size limit for history (bytes);
    - an API review before publishing: re-exports in `lib.rs`, public
      fields (`Selection` `#[non_exhaustive]`?), docs and examples;
    - `line(n)` (without its `\n`, and a trailing `\r`).

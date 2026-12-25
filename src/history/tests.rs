@@ -245,6 +245,35 @@ fn no_merging_into_the_step_that_ends_in_the_saved_text() {
     assert!(editor.history.is_saved());
 }
 
+#[test]
+fn past_the_limit_the_oldest_steps_are_dropped() {
+    let mut editor = Editor::new("");
+    editor.history.set_limit(0); // keeps only the newest step
+    editor.type_at(0, "a");
+    editor.type_at(1, "b");
+    editor.type_at(2, "c");
+    assert!(editor.undo());
+    assert_eq!(editor.text, "ab");
+    assert!(!editor.undo()); // "a" and "b" were dropped
+    assert!(editor.redo());
+    assert_eq!(editor.history.size(), editor.history.steps[0].size());
+}
+
+#[test]
+fn the_saved_text_goes_when_its_step_does() {
+    let mut editor = Editor::new("");
+    editor.history.set_limit(0);
+    editor.type_at(0, "a");
+    editor.history.mark_saved();
+    editor.type_at(1, "b"); // drops the step to "a", not the text after it
+    editor.undo();
+    assert!(editor.history.is_saved()); // "a": still reachable
+    editor.redo();
+    editor.type_at(2, "c"); // now the step from "a" to "ab" goes too
+    editor.undo();
+    assert!(!editor.history.is_saved()); // "ab"
+}
+
 proptest! {
     /// Undo after the change gives the old document, redo after undo the
     /// new one.
@@ -277,12 +306,19 @@ proptest! {
     /// Random changes, undos and redos agree with a model that keeps
     /// every version of the text: undo goes to the version before, redo
     /// to the one after, and a change drops the versions after it.
+    ///
+    /// With a small size limit, the oldest steps go: the model drops as
+    /// many of its oldest versions, and the rest must still agree. The
+    /// size is the sum of the steps', and within the limit unless only
+    /// the newest step is left.
     #[test]
     fn history_agrees_with_a_list_of_versions(
         start in text(10),
         actions in prop::collection::vec(action(), 0..20),
+        limit in 0..3000usize,
     ) {
         let mut editor = Editor::new(&start);
+        editor.history.set_limit(limit);
         editor.selections = cursor(start.len());
         // Every version: the text and the selections left with it.
         let mut versions = vec![(start.clone(), cursor(start.len()))];
@@ -296,6 +332,14 @@ proptest! {
                     versions.truncate(at + 1);
                     versions.push((editor.text.clone(), cursor(new_len)));
                     at += 1;
+                    let history = &editor.history;
+                    let dropped = versions.len() - 1 - history.steps.len();
+                    prop_assert!(dropped <= at, "only done steps are dropped");
+                    versions.drain(..dropped);
+                    at -= dropped;
+                    let sum: usize = history.steps.iter().map(Transaction::size).sum();
+                    prop_assert_eq!(history.size(), sum);
+                    prop_assert!(history.size() <= limit || history.steps.len() == 1);
                 }
                 Action::Undo => {
                     prop_assert_eq!(editor.undo(), at > 0);

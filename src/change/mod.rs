@@ -191,6 +191,12 @@ impl Patch {
         matches!(self.ops.as_slice(), [] | [Op::Retain(_)])
     }
 
+    /// Roughly the bytes this patch keeps besides its own struct: its ops
+    /// and its inserted text.
+    pub fn size(&self) -> usize {
+        self.ops.len() * std::mem::size_of::<Op>() + self.text.len()
+    }
+
     /// The operations, in canonical form (see [`Patch`]).
     pub fn ops(&self) -> Ops<'_> {
         Ops {

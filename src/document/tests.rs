@@ -512,6 +512,14 @@ fn saving_marks_the_text_unmodified_and_undo_comes_back_to_it() {
     assert!(doc.is_modified()); // the opened text, but not the saved one
 }
 
+#[test]
+fn a_small_history_limit_keeps_the_newest_steps() {
+    let mut doc = Document::new();
+    doc.set_history_limit(0);
+    type_chars(&mut doc, "one two three");
+    assert_eq!(undo_all(&mut doc), ["one two three", "one two"]);
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
