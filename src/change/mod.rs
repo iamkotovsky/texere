@@ -179,6 +179,18 @@ impl Patch {
         self.len_after
     }
 
+    /// Does this change leave the document as it is? In canonical form
+    /// that means no operations at all (an empty document) or a single
+    /// `Retain`. O(1).
+    ///
+    /// It checks what the change *is*, not what it does: replacing "a"
+    /// with "a" (`Insert("a") Delete(1)`) is not the identity, though the
+    /// text stays the same. For an editor that is right: the user made
+    /// that edit.
+    pub fn is_identity(&self) -> bool {
+        matches!(self.ops.as_slice(), [] | [Op::Retain(_)])
+    }
+
     /// The operations, in canonical form (see [`Patch`]).
     pub fn ops(&self) -> Ops<'_> {
         Ops {
@@ -570,7 +582,8 @@ fn char_boundary<D: TextSource + ?Sized>(doc: &D, pos: usize) -> Result<usize, A
 
 /// A change doesn't fit what it is used with: the document it is applied
 /// to or inverted against, or the change it is composed with. Returned
-/// by `Patch::apply`, `invert`, `compose` and `PieceTable::apply`.
+/// by `Patch::apply`, `invert`, `compose`, and the text structures'
+/// `apply` (`PieceTree::apply`, `PieceTable::apply`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyError {
     /// The document length differs from `Patch::len_before`.

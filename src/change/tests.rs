@@ -411,6 +411,18 @@ fn strings_and_references_are_text_sources() {
 
 // ---- property tests ----
 
+#[test]
+fn an_identity_patch_changes_nothing() {
+    assert!(Patch::new().is_identity()); // for an empty document
+    assert!(Patch::from_edits("hello", []).unwrap().is_identity());
+    // Inserting nothing and deleting nothing are no edits at all.
+    let nothing = [Edit::new(1..1, ""), Edit::new(3..3, "")];
+    assert!(Patch::from_edits("hello", nothing).unwrap().is_identity());
+    assert!(!Patch::from_edits("hello", [Edit::new(5..5, "!")]).unwrap().is_identity());
+    // Replacing "h" with "h" is an edit, though the text stays the same.
+    assert!(!Patch::from_edits("hello", [Edit::new(0..1, "h")]).unwrap().is_identity());
+}
+
 mod props {
     use super::*;
     use crate::testing::{char_boundaries, make_edits, raw_edits, text};
@@ -474,6 +486,18 @@ mod props {
     }
 
     proptest! {
+        /// The identity is exactly the patch without inserts and deletes,
+        /// and it leaves the document as it is.
+        #[test]
+        fn the_identity_has_no_inserts_or_deletes((doc, edits) in doc_and_edits()) {
+            let patch = Patch::from_edits(&doc, edits).unwrap();
+            let only_retains = patch.ops().all(|op| matches!(op, Retain(_)));
+            prop_assert_eq!(patch.is_identity(), only_retains);
+            if patch.is_identity() {
+                prop_assert_eq!(patch.apply(&doc), Ok(doc));
+            }
+        }
+
         #[test]
         fn from_edits_then_apply_matches_model((doc, edits) in doc_and_edits()) {
             let expected = apply_to_string(&doc, &edits);

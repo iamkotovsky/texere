@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::change::{Edit, Operation, Patch};
+use crate::change::{Edit, Patch};
 use crate::history::{History, Transaction};
 use crate::selection::{Selection, SelectionSet};
 use crate::text::{Bias, PieceTree, Point};
@@ -14,9 +14,10 @@ use crate::text::{Bias, PieceTree, Point};
 /// - The last step done in the history ends in exactly this text.
 ///
 /// The layers below can't promise this, each seeing only its own part,
-/// so every change goes through one place (`change`) that applies the
-/// patch to the text, maps the selections and records the step, in that
-/// order. Undo and redo apply a recorded step the same way.
+/// so every change goes through one place (`change`): it maps the
+/// selections, makes the undo step (reading the inverse from the text
+/// before it changes), applies the patch to the text and records the
+/// step. Undo and redo apply a recorded step the same way.
 ///
 /// Commands never fail: they build their edits from the selections,
 /// which the document keeps valid. A failure inside would be a bug in
@@ -390,7 +391,7 @@ impl Document {
     /// The step joins the last one if that is still open for edits of
     /// this `kind`; history refuses if the selections don't continue.
     fn change(&mut self, patch: Patch, kind: EditKind) -> Patch {
-        if changes_nothing(&patch) {
+        if patch.is_identity() {
             return patch;
         }
         let after = self.selections.map(&patch).expect("the selections fit the text");
@@ -407,12 +408,6 @@ impl Document {
         self.open_group = Some(kind);
         patch
     }
-}
-
-/// Does `patch` leave every document as it was? Then it has no deletes
-/// and no inserts (canonical form: an empty patch or one `Retain`).
-fn changes_nothing(patch: &Patch) -> bool {
-    patch.ops().all(|op| matches!(op, Operation::Retain(_)))
 }
 
 #[cfg(test)]
