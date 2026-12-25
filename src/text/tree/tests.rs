@@ -358,6 +358,46 @@ fn internal_nodes_split_and_the_tree_keeps_growing() {
 }
 
 #[test]
+fn compact_makes_one_piece_of_a_fragmented_tree() {
+    let (text, mut tree) = one_piece_per_char(20);
+    tree.insert(5, "x\ny").unwrap(); // also gives the tree an add buffer
+    let expected = format!("{}x\ny{}", &text[..5], &text[5..]);
+    assert!(tree.chunks().count() > 20 && depth(&tree.root) > 1);
+
+    tree.compact();
+    tree.check_invariants();
+    assert_eq!(tree.to_string(), expected);
+    assert_eq!(tree.line_count(), 2);
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), [expected.as_str()]);
+    assert_eq!(depth(&tree.root), 1);
+    // The old original and add buffers are gone: one buffer, no lanes.
+    assert_eq!(tree.buffers.len(), 1);
+    assert_eq!(tree.buffers[0].text, expected);
+    assert!(tree.lanes.is_empty());
+}
+
+#[test]
+fn compact_an_empty_tree() {
+    let mut tree = PieceTree::new();
+    tree.compact();
+    tree.check_invariants();
+    assert!(tree.is_empty());
+    assert_eq!(tree.chunks().count(), 0);
+}
+
+#[test]
+fn editing_goes_on_after_compact() {
+    let (_, mut tree) = one_piece_per_char(20);
+    tree.compact();
+    tree.insert(3, "XY").unwrap(); // splits the single piece
+    tree.insert(5, "Z").unwrap(); // typing: extends "XY"
+    tree.delete(0..1).unwrap();
+    tree.check_invariants();
+    assert_eq!(tree.to_string(), "bcXYZdefghijklmnopqrst");
+    assert_eq!(tree.chunks().collect::<Vec<_>>(), ["bc", "XYZ", "defghijklmnopqrst"]);
+}
+
+#[test]
 fn fresh_trees_pass_the_checker() {
     PieceTree::new().check_invariants();
     PieceTree::from_str("héllo\nwörld").check_invariants();
@@ -1200,6 +1240,24 @@ mod props {
                 let tree_chunks: Vec<&str> = tree.chunks().collect();
                 let table_chunks: Vec<&str> = table.chunks().collect();
                 prop_assert_eq!(tree_chunks, table_chunks);
+            }
+        }
+
+        #[test]
+        fn compact_keeps_the_document((mut tree, mut model) in edited_tree(), edits in raw_edits()) {
+            tree.compact();
+            tree.check_invariants();
+            prop_assert_eq!(tree.to_string(), model.clone());
+            prop_assert_eq!(tree.line_count(), model.matches('\n').count() + 1);
+            prop_assert!(tree.chunks().count() <= 1);
+
+            // And it edits like any tree afterwards.
+            let mut table = PieceTable::from_str(&model);
+            let mut cursor = 0;
+            for edit in edits {
+                cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
+                tree.check_invariants();
+                prop_assert_eq!(tree.to_string(), model.clone());
             }
         }
 

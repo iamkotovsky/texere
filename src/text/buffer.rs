@@ -44,6 +44,15 @@ impl Buffer {
         buffer
     }
 
+    /// An empty buffer with room for `capacity` bytes, for text about to be
+    /// appended piece by piece (see `PieceTree::compact`).
+    pub(super) fn with_capacity(capacity: usize) -> Self {
+        Buffer {
+            text: String::with_capacity(capacity),
+            newlines: Vec::new(),
+        }
+    }
+
     /// Append `text` and return the offset where it starts. The only way
     /// to change a buffer, which keeps it append-only.
     ///

@@ -331,19 +331,50 @@ impl PieceTree {
     /// The whole text is one piece, so the tree starts as a single leaf.
     #[allow(clippy::should_implement_trait)] // FromStr can fail; this can't
     pub fn from_str(text: &str) -> Self {
+        Self::from_buffer(Buffer::new(text))
+    }
+
+    /// A document whose text is all of `buffer`, as one piece.
+    fn from_buffer(buffer: Buffer) -> Self {
+        let len = buffer.text.len();
         let mut tree = Self {
-            buffers: vec![Buffer::new(text)],
+            buffers: vec![buffer],
             root: Arc::new(Node::Leaf(Entries::new())),
             metrics: Metrics::default(),
             lanes: Vec::new(),
         };
-        if !text.is_empty() {
+        if len > 0 {
             // no empty pieces
-            let piece = Piece::new(BufferId::new(0), &tree.buffers[0], 0, text.len());
+            let piece = Piece::new(BufferId::new(0), &tree.buffers[0], 0, len);
             tree.metrics = piece_metrics(&piece);
             tree.root = Arc::new(Node::Leaf([piece].into_iter().collect()));
         }
         tree
+    }
+
+    /// Undo fragmentation: copy the text into one fresh buffer and make it
+    /// a single piece again, as if the document had just been loaded.
+    ///
+    /// Edits cut a document into many small pieces (a document written in
+    /// an editor ends up with one piece per 5 to 40 bytes), which makes
+    /// reading slower and the tree deeper, and the add buffers keep every
+    /// byte ever typed. Compacting fixes all three: one piece, one leaf,
+    /// and the old buffers are dropped (unless a snapshot still holds
+    /// them; nodes are shared through `Arc`).
+    ///
+    /// O(n) in the document's length: one copy, and the newline offsets
+    /// found again (with `memchr`), about the cost of loading the text.
+    /// So it is for the editor to call at a good moment (when saving,
+    /// when idle, or when the pieces get small), not after every edit.
+    ///
+    /// Undo is unaffected: a `Patch` keeps its own text and doesn't point
+    /// into the buffers.
+    pub fn compact(&mut self) {
+        let mut buffer = Buffer::with_capacity(self.len());
+        for chunk in self.chunks() {
+            buffer.append(chunk);
+        }
+        *self = Self::from_buffer(buffer);
     }
 
     /// Length of the document in bytes. O(1).
