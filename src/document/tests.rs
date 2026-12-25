@@ -446,6 +446,53 @@ fn home_and_end_forget_the_goal() {
     assert_eq!(selections(&doc), [cursor(5)]);
 }
 
+/// Type `text` one char at a time, as keystrokes.
+fn type_chars(doc: &mut Document, text: &str) {
+    for c in text.chars() {
+        doc.insert(c.encode_utf8(&mut [0; 4]));
+    }
+}
+
+/// The texts undo goes through, from now back to the first version.
+fn undo_all(doc: &mut Document) -> Vec<String> {
+    let mut texts = vec![doc.text().to_string()];
+    while doc.undo().is_some() {
+        texts.push(doc.text().to_string());
+    }
+    texts
+}
+
+#[test]
+fn whitespace_after_a_word_starts_a_new_step() {
+    let mut doc = Document::new();
+    type_chars(&mut doc, "hello  big\nworld");
+    // A run of spaces stays together; a newline is whitespace too.
+    assert_eq!(undo_all(&mut doc), ["hello  big\nworld", "hello  big", "hello", ""]);
+}
+
+#[test]
+fn a_typed_text_starting_with_whitespace_is_a_boundary_too() {
+    let mut doc = Document::new();
+    doc.insert("ab");
+    doc.insert(" cd"); // e.g. from an input method
+    assert_eq!(undo_all(&mut doc), ["ab cd", "ab", ""]);
+}
+
+#[test]
+fn a_step_holds_at_most_max_group_edits() {
+    let mut doc = Document::new();
+    type_chars(&mut doc, &"a".repeat(MAX_GROUP_EDITS * 2 + 1));
+    let lengths: Vec<usize> = undo_all(&mut doc).iter().map(String::len).collect();
+    let max = MAX_GROUP_EDITS;
+    assert_eq!(lengths, [2 * max + 1, 2 * max, max, 0]);
+    // Holding Backspace down, too.
+    let mut doc = doc_with(&"a".repeat(max + 5), &[cursor(max + 5)]);
+    for _ in 0..max + 5 {
+        doc.delete_backward();
+    }
+    assert_eq!(undo_all(&mut doc).len(), 3); // "", 5 left, all back
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
@@ -591,31 +638,38 @@ struct Model {
     steps: Vec<(SelectionSet, SelectionSet)>,
     at: usize,
     open: Option<&'static str>,
+    /// Edits in the open step.
+    count: usize,
+    /// Did the last typed text end with whitespace?
+    typed_whitespace: bool,
 }
 
 impl Model {
     /// An edit of `kind` took the text from the current version to `new`
     /// (`changed`: it was recorded), the selections from `before` to
-    /// `after`. It joins the last step when that is open for `kind`,
-    /// nothing was undone, and the selections continue.
+    /// `after`. It joins the last step when that is open for `kind` and
+    /// not full, nothing was undone, and the selections continue.
     fn edit(&mut self, kind: &'static str, changed: bool, new: String, before: SelectionSet, after: SelectionSet) {
         if !changed {
             return;
         }
         let joins = kind != "paste"
             && self.open == Some(kind)
+            && self.count < MAX_GROUP_EDITS
             && self.at > 0
             && self.at + 1 == self.versions.len()
             && self.steps[self.at - 1].1 == before;
         if joins {
             self.versions[self.at] = new;
             self.steps[self.at - 1].1 = after;
+            self.count += 1;
         } else {
             self.versions.truncate(self.at + 1);
             self.steps.truncate(self.at);
             self.versions.push(new);
             self.steps.push((before, after));
             self.at += 1;
+            self.count = 1;
         }
         self.open = Some(kind);
     }
@@ -628,7 +682,14 @@ proptest! {
     #[test]
     fn the_document_agrees_with_a_model(start in lines_text(12), actions in prop::collection::vec(action(), 0..30)) {
         let mut doc = Document::from_str(&start);
-        let mut model = Model { versions: vec![start.clone()], steps: Vec::new(), at: 0, open: None };
+        let mut model = Model {
+            versions: vec![start.clone()],
+            steps: Vec::new(),
+            at: 0,
+            open: None,
+            count: 0,
+            typed_whitespace: false,
+        };
         for action in actions {
             let old = doc.text().to_string();
             let before = doc.selections().clone();
@@ -643,6 +704,13 @@ proptest! {
                         prop_assert_eq!(&new[s.head - typed.len()..s.head], typed.as_str());
                     }
                     let changed = new != old || before.iter().any(|s| !s.is_cursor());
+                    // A word boundary closes the step before typing.
+                    if !paste && !typed.is_empty() {
+                        if typed.starts_with(char::is_whitespace) && !model.typed_whitespace {
+                            model.open = None;
+                        }
+                        model.typed_whitespace = typed.ends_with(char::is_whitespace);
+                    }
                     let kind = if paste { "paste" } else { "typing" };
                     model.edit(kind, changed, new, before, doc.selections().clone());
                 }

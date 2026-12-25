@@ -350,8 +350,10 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   own step (`insert` and `paste` make the same edits, only grouping
   differs); undo/redo end a group; pauses via `break_group()` called by
   the application, so no clock in the library. A moved cursor ends a
-  group through history's continuity check. Word boundaries (undo one
-  word at a time) could join the same decision later.
+  group through history's continuity check. Typing whitespace after
+  something else starts a new step (undo one word at a time), and a step
+  holds at most `MAX_GROUP_EDITS` (100) edits, which also bounds the cost
+  of merging (see "Grouping cost").
 - Positions from outside (clicks) are clipped, not rejected (done:
   `set_selections`, `add_cursor`; inside a char → its start, past the end
   → the end, then merged). An added cursor becomes the primary.
@@ -566,8 +568,12 @@ the whole step again (`Transaction::merge`), copying all the text typed
 in it: O(group) per keystroke, quadratic over a group. Fine for words
 (8 keys: nothing to see), but a group that never closes gets slower:
 13.8 µs per keystroke after 100 000 keys in one step, against 0.3 µs as
-a step of its own. Open: close groups at word boundaries and at a size
-limit, or compose a group once when it closes.
+a step of its own. Fixed by bounding steps: the document closes them at
+word boundaries and after `MAX_GROUP_EDITS` (100) edits; now about
+0.6 µs per keystroke however long typing goes on. (The alternative,
+composing an open group once when it closes, would keep steps unbounded
+but needs an "open group" state in history; not needed while steps stay
+small.)
 
 ### Fragmentation and `compact()`
 

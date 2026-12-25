@@ -29,11 +29,22 @@ use crate::text::{Bias, PieceTree};
 /// # Undo steps
 ///
 /// Edits of the same kind in a row make one undo step: typing a word,
-/// pressing Backspace several times. A new step starts when the kind
-/// changes, when the cursor moved elsewhere in between (history checks
-/// that the selections continue), after undo or redo, and when the
-/// application calls [`break_group`](Self::break_group) (on a pause, a
-/// save, losing focus). A paste is always a step of its own.
+/// pressing Backspace several times. A new step starts
+///
+/// - when the kind changes, or the cursor moved elsewhere in between
+///   (history checks that the selections continue),
+/// - at a word boundary: typing whitespace after something else, so
+///   "hello world" undoes as "hello" and " world",
+/// - after [`MAX_GROUP_EDITS`] edits, so holding a key down still makes
+///   steps of bounded size,
+/// - after undo or redo, and when the application calls
+///   [`break_group`](Self::break_group) (on a pause, a save, losing
+///   focus).
+///
+/// A paste is always a step of its own.
+///
+/// Bounding steps matters for speed too: every edit merged into a step
+/// composes the whole step again, so its cost grows with the step.
 #[derive(Debug, Default)]
 pub struct Document {
     text: PieceTree,
@@ -42,7 +53,20 @@ pub struct Document {
     /// The kind of the last edit while its undo step is still open for
     /// more of the same; `None` once it is closed.
     open_group: Option<EditKind>,
+    /// How many edits the open undo step holds.
+    group_edits: usize,
+    /// Did the last typed text end with whitespace? Typing whitespace
+    /// after something else starts a new word, and a new undo step.
+    typed_whitespace: bool,
 }
+
+/// The most edits one undo step holds. Merging an edit composes the
+/// step anew, copying all its text, so a step that never closed would
+/// make every keystroke slower (13.8 µs instead of 0.3 µs after 100 000
+/// keys, see "Grouping cost" in PLAN.md). Word boundaries close steps
+/// long before this; it only stops a key held down, or a word without
+/// end.
+pub const MAX_GROUP_EDITS: usize = 100;
 
 /// What a command does, for grouping edits into undo steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -313,6 +337,12 @@ impl Document {
     }
 
     fn insert_as(&mut self, text: &str, kind: EditKind) -> Patch {
+        if kind == EditKind::Typing && !text.is_empty() {
+            if text.starts_with(char::is_whitespace) && !self.typed_whitespace {
+                self.break_group(); // a word ended
+            }
+            self.typed_whitespace = text.ends_with(char::is_whitespace);
+        }
         let patch = Patch::from_edits(&self.text, self.selections.edits(text))
             .expect("edits from the selections fit the text");
         self.change(patch, kind)
@@ -393,11 +423,17 @@ impl Document {
         self.text.apply(step.patch()).expect("the patch was made for this text");
         self.selections = after;
         let patch = step.patch().clone();
-        if kind != EditKind::Single && self.open_group == Some(kind) {
-            self.history.record_merged(step);
+        let open = kind != EditKind::Single
+            && self.open_group == Some(kind)
+            && self.group_edits < MAX_GROUP_EDITS;
+        // `record_merged` records a new step itself if it can't merge.
+        let merged = if open {
+            self.history.record_merged(step)
         } else {
             self.history.record(step);
-        }
+            false
+        };
+        self.group_edits = if merged { self.group_edits + 1 } else { 1 };
         self.open_group = Some(kind);
         patch
     }
