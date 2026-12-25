@@ -493,6 +493,25 @@ fn a_step_holds_at_most_max_group_edits() {
     assert_eq!(undo_all(&mut doc).len(), 3); // "", 5 left, all back
 }
 
+#[test]
+fn saving_marks_the_text_unmodified_and_undo_comes_back_to_it() {
+    let mut doc = Document::from_str("ab");
+    assert!(!doc.is_modified()); // just opened
+    doc.move_text_end(false);
+    type_chars(&mut doc, "cd");
+    assert!(doc.is_modified());
+    doc.mark_saved();
+    assert!(!doc.is_modified());
+    type_chars(&mut doc, "ef"); // same word, but a new step after a save
+    assert!(doc.is_modified());
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "abcd");
+    assert!(!doc.is_modified());
+    doc.undo();
+    assert_eq!(doc.text().to_string(), "ab");
+    assert!(doc.is_modified()); // the opened text, but not the saved one
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.

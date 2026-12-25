@@ -331,6 +331,20 @@ impl Document {
         self.insert_as(text, EditKind::Single)
     }
 
+    /// Mark the text as saved, for the application to call after writing
+    /// it out. Closes the open undo step, so that undo comes back to
+    /// exactly what was saved.
+    pub fn mark_saved(&mut self) {
+        self.break_group();
+        self.history.mark_saved();
+    }
+
+    /// Has the text changed since it was last saved (or opened)? Undoing
+    /// back to the saved text makes it unmodified again.
+    pub fn is_modified(&self) -> bool {
+        !self.history.is_saved()
+    }
+
     /// Close the current undo step: the next edit starts a new one, even
     /// if it is of the same kind. For the application to call on a pause
     /// in typing, a save, or losing focus; the document has no clock.

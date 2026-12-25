@@ -204,6 +204,47 @@ fn no_merging_into_a_step_that_can_be_redone() {
     assert_eq!(editor.text, "a"); // "x" is its own step, "a" untouched
 }
 
+#[test]
+fn undo_and_redo_come_back_to_the_saved_text() {
+    let mut editor = Editor::new("");
+    assert!(editor.history.is_saved()); // just opened
+    editor.type_at(0, "a");
+    assert!(!editor.history.is_saved());
+    editor.history.mark_saved();
+    editor.type_at(1, "b");
+    assert!(!editor.history.is_saved());
+    editor.undo(); // "a", as saved
+    assert!(editor.history.is_saved());
+    editor.undo(); // "", before the save
+    assert!(!editor.history.is_saved());
+    editor.redo();
+    assert!(editor.history.is_saved());
+}
+
+#[test]
+fn a_change_after_undoing_past_the_save_loses_it() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "a");
+    editor.history.mark_saved();
+    editor.undo();
+    editor.type_at(0, "c"); // drops the step to "a"
+    editor.undo();
+    assert!(!editor.history.is_saved()); // "": not what was saved
+    editor.redo();
+    assert!(!editor.history.is_saved()); // "c": nor this
+}
+
+#[test]
+fn no_merging_into_the_step_that_ends_in_the_saved_text() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "a");
+    editor.history.mark_saved();
+    assert!(!editor.type_merged("b")); // would change what "a" undoes to
+    editor.undo();
+    assert_eq!(editor.text, "a");
+    assert!(editor.history.is_saved());
+}
+
 proptest! {
     /// Undo after the change gives the old document, redo after undo the
     /// new one.
@@ -274,7 +315,9 @@ proptest! {
     /// With merging, undo still goes back to the versions the model
     /// keeps: a merged change replaces the model's last version instead
     /// of adding one. Merges only happen with nothing to redo and a step
-    /// to merge into.
+    /// to merge into. The saved marker follows a model too: saved while
+    /// the model is at the version that was saved, and that version is
+    /// still the text it was then.
     #[test]
     fn merged_steps_undo_together(
         start in text(10),
@@ -283,12 +326,22 @@ proptest! {
         let mut editor = Editor::new(&start);
         let mut versions = vec![start.clone()];
         let mut at = 0;
+        // The index of the saved version and its text then.
+        let mut saved = Some((0, start.clone()));
         for action in actions {
             match action {
+                GroupingAction::Save => {
+                    editor.history.mark_saved();
+                    saved = Some((at, editor.text.clone()));
+                }
                 GroupingAction::Change(raw, merge) => {
                     let p = Patch::from_edits(editor.text.as_str(), make_edits(&editor.text, raw)).unwrap();
                     let new_len = p.len_after();
-                    let could_merge = merge && at > 0 && at + 1 == versions.len();
+                    let ends_saved = saved.as_ref().is_some_and(|(i, _)| *i == at);
+                    let could_merge = merge && at > 0 && at + 1 == versions.len() && !ends_saved;
+                    if saved.as_ref().is_some_and(|(i, _)| *i > at) {
+                        saved = None; // dropped with the redo steps
+                    }
                     let merged = editor.change(p, cursor(new_len), merge);
                     prop_assert!(!merged || could_merge);
                     versions.truncate(at + 1);
@@ -310,6 +363,8 @@ proptest! {
                 }
             }
             prop_assert_eq!(&editor.text, &versions[at]);
+            let is_saved = saved.as_ref().is_some_and(|(i, text)| *i == at && *text == editor.text);
+            prop_assert_eq!(editor.history.is_saved(), is_saved);
         }
     }
 }
@@ -335,6 +390,8 @@ enum GroupingAction {
     Change(Vec<crate::testing::RawEdit>, bool),
     /// Put the cursor somewhere, without a change.
     Move(proptest::sample::Index),
+    /// Mark the text as saved.
+    Save,
     Undo,
     Redo,
 }
@@ -343,6 +400,7 @@ fn grouping_action() -> impl Strategy<Value = GroupingAction> {
     prop_oneof![
         3 => (raw_edits(), any::<bool>()).prop_map(|(raw, merge)| GroupingAction::Change(raw, merge)),
         1 => any::<proptest::sample::Index>().prop_map(GroupingAction::Move),
+        1 => Just(GroupingAction::Save),
         1 => Just(GroupingAction::Undo),
         1 => Just(GroupingAction::Redo),
     ]

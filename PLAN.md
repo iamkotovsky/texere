@@ -445,9 +445,14 @@ reader:
   last after), and when the patches compose. History knows no time or
   keys; the document decides when to ask (same kind of edit, no pause,
   within a word).
-- Still to do: a saved marker (`is_modified`: the position at the last
-  save is just another index) and a size limit (inverses keep every
-  deleted text).
+- Saved marker: `saved: Option<usize>`, the value of `current` at the
+  last save; saved means `saved == Some(current)`, so undo and redo come
+  back to it. A change after undoing past it drops it (`None`), and no
+  edit merges into the step that ends in it. `Document::mark_saved`
+  closes the open group; `is_modified` is `!is_saved`. Only the path
+  counts: typing a char and deleting it is "modified" (as in most
+  editors).
+- Still to do: a size limit (inverses keep every deleted text).
 - Later option: whole tree versions instead of patches (see "Snapshots
   and `Arc`"); for an undo tree with snapshots `Rc` would be enough.
 
@@ -473,7 +478,8 @@ reader:
    profiled and tuned (see the Benchmarks section).
 9. **Next** — small, in roughly this order:
    - movement by word (and "smart" Home), with a definition of word chars;
-   - the saved marker in history (`is_modified`);
+   - ✅ the saved marker in history (`is_modified`);
+   - a size limit for history;
    - an API review before publishing: re-exports in `lib.rs`, public
      fields (`Selection` `#[non_exhaustive]`?), docs and examples;
    - `line(n)` (without its `\n`, and a trailing `\r`).

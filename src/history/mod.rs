@@ -131,12 +131,23 @@ impl Transaction {
 ///
 /// One list and an index rather than an undo and a redo stack: undo and
 /// redo only move the index, nothing moves between lists.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct History {
     steps: Vec<Transaction>,
     /// The number of steps done: `steps[..current]` are done,
     /// `steps[current..]` are undone and can be redone.
     current: usize,
+    /// The value of `current` when the text was last saved, or `None`
+    /// if no point in history has the saved text any more.
+    saved: Option<usize>,
+}
+
+impl Default for History {
+    /// An empty history whose start is saved: a document just opened (or
+    /// just created) has nothing to save.
+    fn default() -> Self {
+        Self { steps: Vec::new(), current: 0, saved: Some(0) }
+    }
 }
 
 impl History {
@@ -148,6 +159,9 @@ impl History {
     /// Record a change that was just applied. Steps undone before it are
     /// dropped: redo can't bring them back after a new change.
     pub fn record(&mut self, transaction: Transaction) {
+        if self.saved > Some(self.current) {
+            self.saved = None; // the saved text was in the steps dropped
+        }
         self.steps.truncate(self.current);
         self.steps.push(transaction);
         self.current += 1;
@@ -167,6 +181,8 @@ impl History {
     /// - the change continues the last step: its selections before are
     ///   the last step's selections after, so the cursor did not move
     ///   elsewhere in between (a click, an arrow key);
+    /// - the last step doesn't end in the saved text: merging would change
+    ///   it, and undo could no longer go back to what was saved;
     /// - the two fit together (`Transaction::merge`).
     ///
     /// ```text
@@ -178,6 +194,7 @@ impl History {
     /// group of typed letters stays small, as does the work.
     pub fn record_merged(&mut self, transaction: Transaction) -> bool {
         if !self.can_redo()
+            && self.saved != Some(self.current)
             && let Some(last) = self.steps.last_mut()
             && last.selections_after() == transaction.selections_before()
             && let Ok(merged) = last.merge(&transaction)
@@ -203,6 +220,26 @@ impl History {
         let step = self.steps.get(self.current)?;
         self.current += 1;
         Some(step)
+    }
+
+    /// Mark the text as it is now, after the steps done, as saved.
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.current);
+    }
+
+    /// Is the text as it was when last marked saved? Undo and redo can
+    /// come back to it; a change after undoing past it can't.
+    ///
+    /// ```text
+    /// type "a", save, type "b"    is_saved: false
+    /// undo                        is_saved: true  ("a", as saved)
+    /// undo, type "c"              is_saved: false, for good
+    /// ```
+    ///
+    /// Only the path through history counts: typing "x" and deleting it
+    /// again gives the saved text back, but two steps away from it.
+    pub fn is_saved(&self) -> bool {
+        self.saved == Some(self.current)
     }
 
     /// Is there a step to undo?
