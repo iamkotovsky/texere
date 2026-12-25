@@ -26,29 +26,38 @@ project and the foundation for my own editor.
 ```
 texere
 ├── change/      Edit, Patch: build, apply, map_pos, invert, compose
-├── text/        PieceTable (later PieceTree), buffers, positions
-├── selection/   Selection { anchor, head }, SelectionSet
-├── history/     Transaction, undo/redo, grouping
+├── text/        PieceTree (and PieceTable, the test model), buffers, positions
+├── selection/   Selection { anchor, head, goal }, SelectionSet
+├── history/     Transaction, History (undo/redo, grouping)
 └── document/    Document = text + selections + history (editor-facing API)
 ```
 
 File layout: a module with tests is a folder, `mod.rs` for the code and
-`tests.rs` for its tests (`src/change/`, `src/text/table/`). Helpers
+`tests.rs` for its tests (`src/change/`, `src/text/tree/`). Helpers
 shared by several modules' tests live in `src/testing.rs`.
 
 ```
 src/
 ├── lib.rs
 ├── testing.rs            proptest strategies, make_edits (#[cfg(test)])
-├── change/{mod,tests}.rs
+├── change/
+│   ├── mod.rs            Edit, Patch, Assoc, errors
+│   ├── source.rs         TextSource (read access for from_edits / invert)
+│   └── tests.rs
 ├── text/
-│   ├── mod.rs            re-exports: PieceTable, Point, Bias, PositionError
+│   ├── mod.rs            re-exports: PieceTree, PieceTable, Point, Bias, PositionError
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
-│   ├── position.rs       Point, Bias, PositionError (shared with the tree)
-│   └── table/{mod,tests}.rs
+│   ├── piece.rs          Piece (24 bytes, with its line-break count)
+│   ├── position.rs       Point, Bias, PositionError (shared by both)
+│   ├── tree/{mod,metrics,tests}.rs   PieceTree, Metrics
+│   └── table/{mod,tests}.rs          PieceTable
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
-└── document/{mod,tests}.rs    Document (insert, paste, delete, undo, redo, grouping)
+└── document/{mod,tests}.rs    Document: editing, undo/redo, selections, movement
+benches/
+├── common/mod.rs         Doc trait over table, tree, ropey, crop
+├── text.rs               synthetic workloads
+└── traces.rs, traces/    real editing traces
 ```
 
 Only `document` knows about all the others. The shared currency between
@@ -58,10 +67,11 @@ layers is the `Patch`:
 user types "!" with 2 cursors
         │
         ▼
-document:  build Patch from cursor positions
-        ├──► text:      tree.apply(&patch)
-        ├──► selection: sel.map(&patch, Assoc::After)
-        └──► history:   push(patch, patch.invert(&old_text))
+document:  edits from the selections → Patch::from_edits(&text, …)
+        ├──► history:   Transaction::new(&text, patch, …)   inverse read first
+        ├──► text:      text.apply(&patch)
+        ├──► selection: selections.map(&patch)
+        └──► history:   record(step) or record_merged(step)
 ```
 
 Start as one crate with modules; split into a workspace only if needed.
@@ -223,10 +233,35 @@ loading of big files.
   - `compose(&b) -> Result<Patch, ApplyError>`: two-pointer walk, b
     consumes a's output. Undo of "a then b" is `inv_b.compose(&inv_a)`.
 
+### Piece tree (done: `src/text/tree/`)
+
+The text structure `Document` uses. A B-tree of pieces (not the
+red-black tree first planned: B-tree nodes hold many entries side by
+side, which suits the cache):
+
+- Nodes hold up to 16 entries inline (`ArrayVec`), 4 under `cfg(test)`
+  so small test documents still make deep trees; at least half full
+  except the root. Leaves hold pieces, internal nodes `Child { metrics,
+  node }`. Nodes sit behind `Arc` (see "Snapshots and `Arc`").
+- `Metrics { bytes, line_breaks }` per subtree: offset and line lookups
+  are one descent, O(log n).
+- The same API as the table (edit, read, lines, positions), plus
+  `compact()`. `apply(&Patch)` checks every boundary once up front
+  (`check_patch`, remembering the last leaf), then edits unchecked;
+  inserts go to lanes as in the table.
+- A delete cuts the touched leaf in place (`cut`); an underfull node is
+  merged with a neighbour and split again if too big (`rebalance`), which
+  covers both textbook cases, merge and borrow.
+- Invariants (fill, all leaves at one depth, metrics sums, pieces in
+  their buffers, on char boundaries) are checked by `check_invariants` after operations in the
+  tests; every operation is also tested against a `String` and against
+  the table.
+
 ### Piece table (done: `src/text/table/`)
 
-`Vec<Piece>` with `Piece { buffer, start, len }`; O(pieces) lookups
-(`locate`), which the tree will make O(log n). Invariants (checked by
+Kept as a simple second implementation: a test model for the tree and a
+benchmark baseline. `Vec<Piece>` with `Piece { buffer, start, len }`;
+O(pieces) lookups (`locate`). Invariants (checked by
 `check_invariants` in tests): no empty pieces, pieces inside their
 buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 
@@ -243,16 +278,20 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   there (`locate` → `inner == 0` means "at a boundary"); `Span` +
   `touched()` locate a range's pieces for `delete` and `chunks_in`.
 
+### Decided
+
+- **`TextSource` trait** (done: `change/source.rs`): read-only access
+  (`len`, `is_char_boundary`, `slice_into`) for `from_edits` and
+  `invert`, implemented by `str`, `String`, `PieceTable` and
+  `PieceTree`, so `change` stays independent of `text`. `apply` stays
+  unabstracted: each structure has its own.
+- **Inverse computed when:** before applying, `patch.invert(&text)`
+  then `text.apply(&patch)` (two passes, clean layering); done in
+  `Transaction::new`. The alternative, `apply` returning the inverse in
+  one pass, only if measurements ask for it.
+
 ### Open questions
 
-- **`TextSource` trait.** `from_edits` and `invert` take `&str` today.
-  When the piece tree exists, introduce a read-only trait (`len`,
-  `is_char_boundary`, `slice_into`) implemented by `str` and
-  `PieceTree`, so `change` stays independent of `text`. Not before:
-  wait for the second real implementation. `apply` stays unabstracted.
-- **Inverse computed when?** (A) `patch.invert(&tree)` then
-  `tree.apply(&patch)`: two passes, clean layering. (B) `tree.apply(&patch)`
-  returns the inverse: one pass. Start with A.
 - **Piece-based inverse.** Deleted text is still in the append-only
   buffers, so an inverse could reference pieces instead of copying
   text (deleting 100 MB would cost bytes, not 100 MB). Breaks layering
@@ -260,9 +299,11 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 
 ### Selections
 
-- `Selection { anchor, head }` in byte offsets; cursor = empty
-  selection. `SelectionSet` keeps them sorted, merges overlaps, tracks a
-  primary selection.
+- `Selection { anchor, head, goal }` in byte offsets (done); cursor =
+  empty selection. `SelectionSet` (done) keeps them sorted, merges
+  collisions, tracks a primary selection, is never empty. `edits(text)`
+  turns it into the edits of typing; `transform(f)` changes every
+  selection and merges again (snapping, movement).
 - Mapping keeps the selected text (done: `Selection::map`): text
   inserted exactly at an edge stays outside, so the start maps `After`,
   the end `Before`; a cursor maps `After` (moves past typed text). A
@@ -281,7 +322,7 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   `SelectionSet::map`, one `map_positions` walk for all starts with
   `After` and one for all ends with `Before`, then merged again).
   Tested against mapping each selection on its own.
-- Goal (sticky) column (field done: `Selection::goal`, `with_goal`): on
+- Goal (sticky) column (done: `Selection::goal`, `with_goal`): on
   each selection, as Zed and Helix do, so it travels with merges and
   sorting. An intention, not a position: mapping, merging and building a
   selection anew forget it; part of `==`. Counted in chars for now; one
@@ -294,7 +335,7 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 
 ### Document
 
-- `Document { text, selections, history }` (started): keeps all three on
+- `Document { text, selections, history }` (done): keeps all three on
   the same version. Every change goes through one private `change`:
   make the transaction (inverse read before applying), apply to the
   text, map the selections, record. Undo and redo apply a step the same
@@ -317,8 +358,11 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 - Movement by chars (done: `move_left`/`move_right(extend)`): a cursor
   moves one char (stays at an edge); a selection collapses to its start
   or end instead of moving; with `extend` the head moves and the anchor
-  stays. Each is a `SelectionSet::transform`. Up/down with a goal column
-  next.
+  stays. Each is a `SelectionSet::transform`. Up/down with a goal
+  column: see "Selections".
+- Commands so far: `insert`, `paste`, `delete_backward`,
+  `delete_forward`, `undo`, `redo`, `break_group`, `set_selections`,
+  `add_cursor`, `move_left`, `move_right`, `move_up`, `move_down`.
 - Selections belong to a view, not to the document (later). A document
   can be shown in several panes, each with its own cursors, or in none
   (a background buffer changed by an LSP rename). Not `Option<SelectionSet>`:
@@ -390,14 +434,15 @@ reader:
   (steps before it done, after it redoable) instead of two stacks; undo
   and redo move the index, `record` truncates after it. It hands out
   transactions and never touches the text. Linear: a change after undo
-  drops the redo steps.
-- Undo restores text and cursors.
+  drops the redo steps; an undo tree maybe later.
 - Grouping (done: `History::record_merged`): merges into the last step
   only with nothing to redo, when the selections continue (before ==
   last after), and when the patches compose. History knows no time or
   keys; the document decides when to ask (same kind of edit, no pause,
   within a word).
-- Start with a linear stack; undo tree maybe later.
+- Still to do: a saved marker (`is_modified`: the position at the last
+  save is just another index) and a size limit (inverses keep every
+  deleted text).
 - Later option: whole tree versions instead of patches (see "Snapshots
   and `Arc`"); for an undo tree with snapshots `Rc` would be enough.
 
@@ -410,20 +455,27 @@ reader:
 3. ✅ **text, part 1: piece table** — `Vec<Piece>`, insert / delete /
    slice / len / line counts, `BufferId`, offset ↔ point, char-boundary
    navigation, clip, `apply(&Patch)`, multi-cursor lanes.
-4. **text, part 2: piece tree** ← next — balanced tree (red-black) with
-   `Metrics` aggregates, same API, tested against the model and the
-   piece table. Line API: `line_count`, `offset_to_point`,
-   `point_to_offset`, `line(n)`, chunk iterator.
-5. **selection** — `Selection`, `SelectionSet`, normalize / merge / map.
-6. **history** — transactions, undo/redo, typing grouping.
-7. **document** — ties everything together: `add_cursor`,
-   `insert_at_cursors`, `delete_backward`, `undo`, `redo`.
-8. **Conversions** — char and UTF-16 columns.
-9. **Benchmarks** (`criterion`) — large file load, random edits,
-   100 cursors typing, real editing traces, `ropey` and `crop` as
-   baselines (see the Benchmarks section).
-10. **Later** — mmap loading of big files, persistent tree snapshots,
-    undo tree, grapheme helpers.
+4. ✅ **text, part 2: piece tree** — a B-tree with `Metrics`
+   aggregates, same API as the table plus `compact()`, tested against
+   the model and the table.
+5. ✅ **selection** — `Selection` (with goal column), `SelectionSet`,
+   merge rules, mapping, `edits`, `transform`.
+6. ✅ **history** — `Transaction`, linear `History`, grouping.
+7. ✅ **document** — editing, undo/redo with grouping, selections from
+   outside, movement by char and line.
+8. ✅ **Benchmarks** (`criterion`) — load, edits, line lookups, cursors,
+   reading, real editing traces, `ropey` and `crop` as baselines;
+   profiled and tuned (see the Benchmarks section).
+9. **Next** — small, in roughly this order:
+   - more movement: Home/End (line start/end), text start/end, by word;
+   - the saved marker in history (`is_modified`);
+   - an API review before publishing: re-exports in `lib.rs`, public
+     fields (`Selection` `#[non_exhaustive]`?), docs and examples;
+   - `line(n)` (without its `\n`, and a trailing `\r`).
+10. **Conversions** — char and UTF-16 columns (UTF-16 for LSP);
+    display cells (tab width, wide chars) for the goal column.
+11. **Later** — views (per-view selections), real snapshots, compaction
+    policy, mmap loading of big files, undo tree, grapheme helpers.
 
 ## Benchmarks (`benches/`)
 
@@ -646,8 +698,15 @@ Lessons:
 - Commit `proptest-regressions/`: failing seeds found once are re-run
   forever.
 - The piece tree is additionally checked against the piece table.
-- Tree invariants (balance, aggregate sums, UTF-8 validity of pieces)
-  are checked after every operation in debug/test builds.
+- Tree invariants (fill, aggregate sums, pieces on char boundaries) are
+  checked by `check_invariants` after operations in the tests.
+- Layers above text get a model of their own: the history and document
+  tests keep every version of the text in a list (undo = one back);
+  edits and movement are redone by hand on a `String` (`typed_by_hand`,
+  `moved_by_hand`), not through the code under test.
+- Make sure the generator reaches the interesting cases: `text()` picks
+  any char and almost never a `\n`, so tests about lines use
+  `lines_text()`.
 
 ## References
 
@@ -656,3 +715,7 @@ Lessons:
 - Charles Crowley, "Data Structures for Text Sequences" (1998).
 - Helix `helix-core/src/transaction.rs` — ChangeSet / Transaction.
 - CodeMirror 6 `@codemirror/state` — ChangeSet and position mapping.
+- Zed — selections with a goal (`SelectionGoal`), snapping (`clip`),
+  text separate from editors.
+- ropey, crop — rope baselines; josephg/editing-traces — real editing
+  sessions for benchmarks.
