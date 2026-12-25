@@ -287,9 +287,10 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   selection anew forget it; part of `==`. Counted in chars for now; one
   measuring place, so display cells (tab width, `unicode-width`) can
   replace it. Soft-wrapped (visual) movement is the view's job: it knows
-  the layout and puts the result in with `set_selections`. Next:
-  `move_up`/`move_down(extend)`; first/last line → text start/end, a
-  plain move collapses a selection from its start/end.
+  the layout and puts the result in with `set_selections`.
+  `move_up`/`move_down(extend)` done: first/last line → text start/end
+  (goal kept), a plain move collapses a selection from its start/end;
+  columns are measured only in `line_and_column` and `offset_at_column`.
 
 ### Document
 

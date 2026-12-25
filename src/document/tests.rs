@@ -3,7 +3,6 @@ use proptest::sample::Index;
 
 use super::*;
 use crate::selection::Selection;
-use crate::testing::text;
 
 fn cursor(pos: usize) -> Selection {
     Selection::cursor(pos)
@@ -317,6 +316,89 @@ fn moving_between_edits_starts_a_new_undo_step() {
     assert_eq!(doc.text().to_string(), "axb");
 }
 
+// ---- moving by lines ----
+
+const LINES: &str = "a long line\nshort\nanother long line";
+
+#[test]
+fn a_cursor_comes_back_to_its_column_after_a_short_line() {
+    let mut doc = doc_with(LINES, &[cursor(11)]); // end of line 0, column 11
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(17).with_goal(11)]); // the end of "short"
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(18 + 11).with_goal(11)]); // column 11 again
+    doc.move_up(false);
+    doc.move_up(false);
+    assert_eq!(selections(&doc), [cursor(11).with_goal(11)]);
+}
+
+#[test]
+fn columns_are_counted_in_chars() {
+    // "aé|b": column 2 (3 bytes in); below, column 2 is "xy|z".
+    let mut doc = doc_with("aéb\nxyz", &[cursor(3)]);
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(5 + 2).with_goal(2)]);
+    doc.move_up(false);
+    assert_eq!(selections(&doc), [cursor(3).with_goal(2)]);
+}
+
+#[test]
+fn past_the_first_or_last_line_goes_to_the_text_edge_and_keeps_the_goal() {
+    let mut doc = doc_with("abc\ndef", &[cursor(2)]);
+    doc.move_up(false);
+    assert_eq!(selections(&doc), [cursor(0).with_goal(2)]);
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(6).with_goal(2)]); // back in column 2
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(7).with_goal(2)]);
+}
+
+#[test]
+fn an_empty_last_line_is_a_line() {
+    let mut doc = doc_with("ab\n", &[cursor(1)]);
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(3).with_goal(1)]);
+}
+
+#[test]
+fn a_vertical_arrow_collapses_a_selection_from_its_side() {
+    // "ab[c\nde]f\nghi": up starts at column 2 of line 0, down at column 2 of line 1.
+    let mut doc = doc_with("abc\ndef\nghi", &[Selection::new(2, 6)]);
+    doc.move_up(false);
+    assert_eq!(selections(&doc), [cursor(0).with_goal(2)]);
+    let mut doc = doc_with("abc\ndef\nghi", &[Selection::new(2, 6)]);
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(10).with_goal(2)]);
+}
+
+#[test]
+fn shift_down_selects_lines() {
+    let mut doc = doc_with(LINES, &[cursor(2)]);
+    doc.move_down(true);
+    doc.move_down(true);
+    assert_eq!(selections(&doc), [Selection::new(2, 20).with_goal(2)]);
+}
+
+#[test]
+fn other_moves_and_edits_forget_the_goal() {
+    let mut doc = doc_with(LINES, &[cursor(11)]);
+    doc.move_down(false);
+    doc.move_left(false);
+    assert_eq!(selections(&doc), [cursor(16)]);
+    doc.move_down(false);
+    assert_eq!(selections(&doc), [cursor(18 + 4).with_goal(4)]); // the column it had, not 11
+    doc.insert("X");
+    assert_eq!(selections(&doc), [cursor(23)]);
+}
+
+/// Text with many lines: newlines, a few ASCII letters, and any char
+/// now and then (multi-byte ones included). `text()` alone almost never
+/// makes a `\n`.
+fn lines_text(max: usize) -> impl Strategy<Value = String> {
+    let c = prop_oneof![2 => Just('\n'), 3 => prop::char::range('a', 'c'), 1 => any::<char>()];
+    prop::collection::vec(c, 0..=max).prop_map(String::from_iter)
+}
+
 #[derive(Debug, Clone)]
 enum Action {
     /// Type this text.
@@ -332,6 +414,8 @@ enum Action {
     AddCursor(Index),
     /// An arrow key: left or right, extending or not.
     Move { left: bool, extend: bool },
+    /// An up or down arrow, extending or not.
+    Vertical { up: bool, extend: bool },
     /// Backspace.
     DeleteBackward,
     /// The Delete key.
@@ -342,12 +426,13 @@ enum Action {
 
 fn action() -> impl Strategy<Value = Action> {
     prop_oneof![
-        3 => text(3).prop_map(Action::Insert),
-        1 => text(3).prop_map(Action::Paste),
+        3 => lines_text(3).prop_map(Action::Insert),
+        1 => lines_text(3).prop_map(Action::Paste),
         1 => Just(Action::BreakGroup),
         1 => prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..5).prop_map(Action::Select),
         1 => any::<Index>().prop_map(Action::AddCursor),
         2 => (any::<bool>(), any::<bool>()).prop_map(|(left, extend)| Action::Move { left, extend }),
+        2 => (any::<bool>(), any::<bool>()).prop_map(|(up, extend)| Action::Vertical { up, extend }),
         1 => Just(Action::DeleteBackward),
         1 => Just(Action::DeleteForward),
         1 => Just(Action::Undo),
@@ -408,6 +493,31 @@ fn moved_by_hand(text: &str, selections: &SelectionSet, left: bool, extend: bool
     })
 }
 
+/// `selections` after an up or down arrow, worked out by hand on the
+/// `String`: lines from `split('\n')`, columns as char counts.
+fn vertical_by_hand(text: &str, selections: &SelectionSet, up: bool, extend: bool) -> SelectionSet {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let starts: Vec<usize> = lines.iter().scan(0, |at, l| { let s = *at; *at += l.len() + 1; Some(s) }).collect();
+    let line_of = |pos: usize| text[..pos].matches('\n').count();
+    let column_of = |pos: usize| text[starts[line_of(pos)]..pos].chars().count();
+    let at_column = |line: usize, col: usize| {
+        starts[line] + lines[line].chars().take(col).map(char::len_utf8).sum::<usize>()
+    };
+    selections.transform(|s| {
+        let from = if extend || s.is_cursor() { s.head } else if up { s.start() } else { s.end() };
+        let goal = if from == s.head { s.goal } else { None }.unwrap_or(column_of(from));
+        let line = line_of(from);
+        let target = if up {
+            if line == 0 { 0 } else { at_column(line - 1, goal) }
+        } else if line + 1 < lines.len() {
+            at_column(line + 1, goal)
+        } else {
+            text.len()
+        };
+        Selection::new(if extend { s.anchor } else { target }, target).with_goal(goal)
+    })
+}
+
 /// The model of the history: every version of the text, the selections
 /// before and after each step, and which kind of edit may still join
 /// the last step.
@@ -452,7 +562,7 @@ proptest! {
     /// against the model. Every returned patch takes the previous text to
     /// the new one.
     #[test]
-    fn the_document_agrees_with_a_model(start in text(10), actions in prop::collection::vec(action(), 0..30)) {
+    fn the_document_agrees_with_a_model(start in lines_text(12), actions in prop::collection::vec(action(), 0..30)) {
         let mut doc = Document::from_str(&start);
         let mut model = Model { versions: vec![start.clone()], steps: Vec::new(), at: 0, open: None };
         for action in actions {
@@ -491,6 +601,10 @@ proptest! {
                 Action::Move { left, extend } => {
                     if left { doc.move_left(extend) } else { doc.move_right(extend) }
                     prop_assert_eq!(doc.selections(), &moved_by_hand(&old, &before, left, extend));
+                }
+                Action::Vertical { up, extend } => {
+                    if up { doc.move_up(extend) } else { doc.move_down(extend) }
+                    prop_assert_eq!(doc.selections(), &vertical_by_hand(&old, &before, up, extend));
                 }
                 Action::BreakGroup => {
                     doc.break_group();

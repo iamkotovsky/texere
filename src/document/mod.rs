@@ -5,7 +5,7 @@ use std::ops::Range;
 use crate::change::{Edit, Operation, Patch};
 use crate::history::{History, Transaction};
 use crate::selection::{Selection, SelectionSet};
-use crate::text::{Bias, PieceTree};
+use crate::text::{Bias, PieceTree, Point};
 
 /// A document being edited: its text, its selections and its history,
 /// always describing the same version.
@@ -134,6 +134,95 @@ impl Document {
     /// collapses to its end; a cursor at the end stays.
     pub fn move_right(&mut self, extend: bool) {
         self.move_heads(extend, Selection::end, |text, pos| text.next_char_boundary(pos));
+    }
+
+    /// The up arrow. Every cursor moves to the line above, into the
+    /// column it aims for (its goal), or the line end if that line is
+    /// shorter; on the first line it goes to the start of the text. A
+    /// selection collapses and moves from its start.
+    ///
+    /// The first vertical move sets the goal to the current column; the
+    /// next ones keep it, so a cursor passing a short line comes back to
+    /// its column on a longer one:
+    ///
+    /// ```text
+    /// "a long line|"     ↓   "short|"     ↓   "another long| line"
+    /// ```
+    ///
+    /// With `extend` (shift+up) the head moves and the anchor stays.
+    ///
+    /// Columns are counted in chars for now: right for plain text, not
+    /// for tabs or wide chars. Lines are text lines: moving through
+    /// soft-wrapped rows needs the layout, which only the view knows.
+    pub fn move_up(&mut self, extend: bool) {
+        self.move_vertically(extend, true);
+    }
+
+    /// The down arrow: as `move_up`, to the line below; on the last line
+    /// a cursor goes to the end of the text, and a selection collapses
+    /// and moves from its end.
+    pub fn move_down(&mut self, extend: bool) {
+        self.move_vertically(extend, false);
+    }
+
+    fn move_vertically(&mut self, extend: bool, up: bool) {
+        self.selections = self.selections.transform(|s| {
+            let from = if extend || s.is_cursor() {
+                s.head
+            } else if up {
+                s.start()
+            } else {
+                s.end()
+            };
+            let (line, column) = self.line_and_column(from);
+            // The goal belongs to the head; moving from the other end
+            // starts afresh.
+            let goal = s.goal.filter(|_| from == s.head).unwrap_or(column);
+            let target = match (up, line.checked_sub(1)) {
+                (true, Some(above)) => self.offset_at_column(above, goal),
+                (true, None) => 0,
+                (false, _) if line + 1 < self.text.line_count() => self.offset_at_column(line + 1, goal),
+                (false, _) => self.text.len(),
+            };
+            let anchor = if extend { s.anchor } else { target };
+            Selection::new(anchor, target).with_goal(goal)
+        });
+    }
+
+    /// The line of `offset` (a valid position) and its column there, in
+    /// chars from the line start.
+    ///
+    /// With `offset_at_column`, the one place that knows what a column
+    /// is: counting display cells instead (tab width, wide chars) would
+    /// change only these two.
+    fn line_and_column(&self, offset: usize) -> (usize, usize) {
+        let point = self.text.offset_to_point(offset).expect("selections fit the text");
+        let line_start = offset - point.byte_col;
+        let chars = self.text.chunks_in(line_start..offset).expect("a range in the text");
+        (point.line, chars.map(|chunk| chunk.chars().count()).sum())
+    }
+
+    /// The offset of char `column` on `line` (an existing line), or the
+    /// line's end if it is shorter.
+    fn offset_at_column(&self, line: usize, column: usize) -> usize {
+        let start = self.text.point_to_offset(Point::new(line, 0)).expect("the line exists");
+        let end = if line + 1 < self.text.line_count() {
+            self.text.point_to_offset(Point::new(line + 1, 0)).expect("the next line exists") - 1 // its \n
+        } else {
+            self.text.len()
+        };
+        let mut offset = start;
+        let mut chars_left = column;
+        for chunk in self.text.chunks_in(start..end).expect("a range in the text") {
+            for c in chunk.chars() {
+                if chars_left == 0 {
+                    return offset;
+                }
+                chars_left -= 1;
+                offset += c.len_utf8();
+            }
+        }
+        offset
     }
 
     /// Move every head to `step(head)` (none: it stays), keeping anchors
