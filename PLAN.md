@@ -493,6 +493,11 @@ four end with the same text and line numbers.
   about 2 pieces per edit in a piece structure; a rope doesn't
   fragment), and 100 fixed random offsets instead of one position
   (one position is a sample of one, kept warm in the cache).
+- `benches/document.rs`: commands through `Document` (typing a word
+  and undoing it, typing and undoing a char, up/down, left/right,
+  Home/End) with 1 to 1000 cursors, one per line. Every workload keeps
+  a steady state (one undo step, or there and back again), so
+  iterations are alike and history doesn't grow.
 - `benches/traces.rs`: real editing sessions replayed keystroke by
   keystroke from an empty document, the traces published rope
   benchmarks use (`benches/traces/`, ASCII-only variants from
@@ -539,6 +544,30 @@ What it says:
 - Reading a heavily edited document is ~100× slower than a rope,
   which never fragments, until `compact()` (see
   "Fragmentation").
+
+### Document commands
+
+Per command, P-core (`taskset -c 2`), 1 MiB document, cursors one per
+line (`benches/document.rs`):
+
+| command | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| type a word (8 keys) + undo | 3.7 µs | 23.7 µs | 196 µs | 2.65 ms |
+| type a char + undo | 370 ns | 3.0 µs | 29 µs | 415 µs |
+| down + up | 578 ns | 6.0 µs | 61 µs | 601 µs |
+| right + left | 119 ns | 487 ns | 4.1 µs | 40 µs |
+| End + Home | 224 ns | 2.6 µs | 26 µs | 267 µs |
+
+About 0.3 µs per cursor per keystroke; a vertical move costs about as
+much as a keystroke (two `chunks_in` per cursor, see the review notes).
+
+**Grouping cost.** Merging a keystroke into the open undo step composes
+the whole step again (`Transaction::merge`), copying all the text typed
+in it: O(group) per keystroke, quadratic over a group. Fine for words
+(8 keys: nothing to see), but a group that never closes gets slower:
+13.8 µs per keystroke after 100 000 keys in one step, against 0.3 µs as
+a step of its own. Open: close groups at word boundaries and at a size
+limit, or compose a group once when it closes.
 
 ### Fragmentation and `compact()`
 

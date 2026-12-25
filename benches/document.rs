@@ -1,0 +1,111 @@
+//! Benchmarks of the editor-facing layer: commands through `Document`,
+//! with 1 to 1000 cursors.
+//!
+//! `text.rs` measures the text structures; this measures what the
+//! document adds on top: building the patch from the selections, the
+//! inverse, mapping the selections, history and grouping, and cursor
+//! movement. There is nothing to compare against here, so no `Doc`
+//! trait: each benchmark runs one workload on one `Document`.
+//!
+//! Every workload keeps a steady state, so iterations are alike and
+//! memory doesn't grow: typing stays in one undo step, an edit is
+//! undone again, a movement goes there and back.
+
+use criterion::measurement::WallTime;
+use criterion::{
+    AxisScale, BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
+    criterion_group, criterion_main,
+};
+use texere::document::Document;
+use texere::selection::{Selection, SelectionSet};
+
+const CURSORS: [usize; 4] = [1, 10, 100, 1000];
+
+/// About 1 MiB of text in lines of 61 bytes (60 chars + `\n`), as in
+/// `text.rs`: 17 189 lines.
+fn text() -> String {
+    let line = "the quick brown fox jumps over the lazy dog, again and again\n";
+    line.repeat((1 << 20) / line.len())
+}
+
+/// A document holding `text()` with `cursors` cursors, spread evenly
+/// over the lines, one per line, in column 10: moving up and down never
+/// makes two of them meet.
+fn document(cursors: usize) -> Document {
+    let text = text();
+    let line_len = text.find('\n').unwrap() + 1;
+    let lines = text.len() / line_len;
+    let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
+    let first = Selection::cursor(positions.next().unwrap());
+    let mut doc = Document::from_str(&text);
+    doc.set_selections(SelectionSet::new(first, positions.map(Selection::cursor)));
+    doc
+}
+
+/// One group per command, `cursors` as the parameter, reported per
+/// cursor (one element is one cursor doing the command once).
+fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document)) {
+    let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+    for cursors in CURSORS {
+        let mut doc = document(cursors);
+        group.throughput(Throughput::Elements(cursors as u64));
+        group.bench_function(BenchmarkId::from_parameter(cursors), |b| b.iter(|| command(&mut doc)));
+    }
+    group.finish();
+}
+
+/// Typing a word of 8 letters at every cursor, one keystroke at a time,
+/// and undoing it: the letters are composed into one undo step, as
+/// typing a word is, and one undo takes the word back. Reported per
+/// cursor and word.
+///
+/// (Typing on forever instead would make one ever-growing undo step:
+/// each keystroke composes it anew, so the cost would depend on how
+/// many iterations ran, see "Grouping cost" in PLAN.md.)
+fn typing(c: &mut Criterion) {
+    bench(c, "document_type_word", |doc| {
+        for letter in ["w", "o", "r", "d", "w", "o", "r", "d"] {
+            doc.insert(letter);
+        }
+        doc.undo();
+    });
+}
+
+/// Typing "a" at every cursor and undoing it: a new undo step each
+/// time (undo closes the group), with its inverse, dropped again by the
+/// next keystroke (it truncates the redo step).
+fn type_and_undo(c: &mut Criterion) {
+    bench(c, "document_type_undo", |doc| {
+        doc.insert("a");
+        doc.undo();
+    });
+}
+
+/// Down and up again: a column lookup and a line lookup per cursor, the
+/// goal column kept.
+fn up_down(c: &mut Criterion) {
+    bench(c, "document_up_down", |doc| {
+        doc.move_down(false);
+        doc.move_up(false);
+    });
+}
+
+/// Right and left again: one char boundary per cursor.
+fn left_right(c: &mut Criterion) {
+    bench(c, "document_left_right", |doc| {
+        doc.move_right(false);
+        doc.move_left(false);
+    });
+}
+
+/// End and Home: the line of every cursor and its range.
+fn home_end(c: &mut Criterion) {
+    bench(c, "document_home_end", |doc| {
+        doc.move_line_end(false);
+        doc.move_line_start(false);
+    });
+}
+
+criterion_group!(benches, typing, type_and_undo, up_down, left_right, home_end);
+criterion_main!(benches);
