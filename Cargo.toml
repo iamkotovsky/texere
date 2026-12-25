@@ -9,6 +9,8 @@ license = "MIT OR Apache-2.0"
 # Fixed-capacity vectors stored inline: the piece tree keeps a node's
 # entries inside the node instead of in a separate heap allocation.
 arrayvec = "0.7"
+# SIMD byte search: finding the `\n`s of text appended to a buffer.
+memchr = "2.8.4"
 
 [dev-dependencies]
 proptest = "1"

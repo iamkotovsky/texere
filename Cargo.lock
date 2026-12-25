@@ -833,6 +833,7 @@ dependencies = [
  "criterion",
  "crop",
  "flate2",
+ "memchr",
  "proptest",
  "ropey",
  "serde",

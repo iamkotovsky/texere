@@ -46,10 +46,14 @@ impl Buffer {
 
     /// Append `text` and return the offset where it starts. The only way
     /// to change a buffer, which keeps it append-only.
+    ///
+    /// The `\n`s are found with `memchr`, which checks many bytes at once
+    /// (SIMD). `\n` is a single byte that never occurs inside a multi-byte
+    /// UTF-8 char, so searching bytes finds exactly the line breaks.
     pub(super) fn append(&mut self, text: &str) -> usize {
         let start = self.text.len();
         self.newlines
-            .extend(text.match_indices('\n').map(|(i, _)| start + i));
+            .extend(memchr::memchr_iter(b'\n', text.as_bytes()).map(|i| start + i));
         self.text.push_str(text);
         start
     }
