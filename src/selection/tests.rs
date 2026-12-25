@@ -226,6 +226,63 @@ fn a_merged_selection_points_like_the_first_one() {
     assert_eq!(set(&[sel(2, 7), sel(9, 4)]).as_slice(), [sel(2, 9)]);
 }
 
+// ---- mapping a SelectionSet ----
+
+/// The patch of `edits` on `doc`.
+fn patch(doc: &str, edits: &[(std::ops::Range<usize>, &'static str)]) -> Patch {
+    Patch::from_edits(doc, edits.iter().map(|(r, t)| Edit::new(r.clone(), *t))).unwrap()
+}
+
+#[test]
+fn cursors_move_past_what_they_typed() {
+    // "ab|cd|ef", "!" typed at both cursors.
+    let cursors = set(&[cursor(2), cursor(4)]);
+    let typed = cursors.map(&patch("abcdef", &[(2..2, "!"), (4..4, "!")])).unwrap();
+    assert_eq!(typed.as_slice(), [cursor(3), cursor(6)]);
+}
+
+#[test]
+fn selections_shift_with_edits_around_them() {
+    // "he[llo] [wor]ld", "X" inserted at 0 and between the selections.
+    let words = set(&[sel(2, 5), sel(9, 6)]);
+    let moved = words.map(&patch(DOC, &[(0..0, "X"), (5..6, "__")])).unwrap();
+    assert_eq!(moved.as_slice(), [sel(3, 6), sel(11, 8)]);
+}
+
+#[test]
+fn cursors_merge_when_the_text_between_them_goes() {
+    // "ab|cd|ef": deleting "cd" brings both cursors to 2.
+    let cursors = set(&[cursor(4), cursor(2), cursor(6)]);
+    let merged = cursors.map(&patch("abcdef", &[(2..4, "")])).unwrap();
+    assert_eq!(merged.as_slice(), [cursor(2), cursor(4)]);
+    assert_eq!(merged.primary(), cursor(2)); // the primary merged into it
+}
+
+#[test]
+fn a_set_past_the_document_does_not_map() {
+    let set = set(&[cursor(2), sel(5, 12)]);
+    assert_eq!(set.map(&patch(DOC, &[])), None);
+}
+
+/// A random document and selections on its char boundaries, the first
+/// one primary.
+fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Selection>)> {
+    (text(20), prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..8)).prop_map(
+        |(doc, picks)| {
+            let boundaries = char_boundaries(&doc);
+            let selections = picks
+                .iter()
+                .map(|(a, h, is_cursor)| {
+                    let anchor = *a.get(&boundaries);
+                    let head = if *is_cursor { anchor } else { *h.get(&boundaries) };
+                    Selection::new(anchor, head)
+                })
+                .collect();
+            (doc, selections)
+        },
+    )
+}
+
 /// Up to 8 cursors and selections in 0..30, and which one is primary.
 fn selections() -> impl Strategy<Value = (Vec<Selection>, usize)> {
     let one = prop_oneof![
@@ -272,5 +329,18 @@ proptest! {
         let again = SelectionSet::new(set.primary(), out.iter().copied().enumerate()
             .filter(|&(i, _)| i != set.primary_index()).map(|(_, s)| s));
         prop_assert_eq!(again, set.clone());
+    }
+
+    /// The one-pass mapping gives what mapping each selection on its own
+    /// and building a set from the results gives.
+    #[test]
+    fn mapping_the_set_is_mapping_each_selection((doc, input) in doc_and_selections(), raw in raw_edits()) {
+        let patch = Patch::from_edits(doc.as_str(), make_edits(&doc, raw)).unwrap();
+        let set = set(&input);
+        let each: Vec<Selection> = set.iter().map(|s| s.map(&patch).unwrap()).collect();
+        let primary = each[set.primary_index()];
+        let others = each.iter().copied().enumerate()
+            .filter(|&(i, _)| i != set.primary_index()).map(|(_, s)| s);
+        prop_assert_eq!(set.map(&patch), Some(SelectionSet::new(primary, others)));
     }
 }

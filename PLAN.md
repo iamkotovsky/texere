@@ -276,7 +276,10 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   selections that only touch stay apart (two deliberate choices). A
   merged selection is primary if any part was. `new(primary, others)`
   makes an empty set or a dangling primary index impossible.
-- Mapped through each `Patch` in a single sweep: O(K + E).
+- Mapped through each `Patch` in a single sweep: O(K + E) (done:
+  `SelectionSet::map`, one `map_positions` walk for all starts with
+  `After` and one for all ends with `Before`, then merged again).
+  Tested against mapping each selection on its own.
 - Goal (sticky) column handled at the document/editor level.
 
 ### History

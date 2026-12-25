@@ -197,6 +197,47 @@ impl SelectionSet {
         self.selections.len()
     }
 
+    /// The set in the document after `patch`: every selection mapped as
+    /// `Selection::map` does (text inserted at an edge stays outside, a
+    /// cursor moves past text typed at it), then merged where they now
+    /// collide, e.g. two cursors whose text in between was deleted.
+    /// `None` if a selection reaches past the document `patch` was made
+    /// for.
+    ///
+    /// One walk over the patch for all starts and one for all ends
+    /// (`Patch::map_positions`): O(selections + operations), not
+    /// O(selections × operations) as mapping each selection would be.
+    /// The set is sorted without overlaps, so its starts are ascending,
+    /// and so are its ends. A cursor is a single position and goes with
+    /// the starts, which map `After`.
+    pub fn map(&self, patch: &Patch) -> Option<Self> {
+        let mut starts: Vec<usize> = self.selections.iter().map(Selection::start).collect();
+        let mut ends: Vec<usize> = self
+            .selections
+            .iter()
+            .filter(|s| !s.is_cursor())
+            .map(Selection::end)
+            .collect();
+        patch.map_positions(&mut starts, Assoc::After)?;
+        patch.map_positions(&mut ends, Assoc::Before)?;
+
+        let mut ends = ends.into_iter();
+        let marked = self.selections.iter().zip(starts).enumerate().map(|(i, (old, start))| {
+            let new = if old.is_cursor() {
+                Selection::cursor(start)
+            } else {
+                let end = ends.next().expect("one end per non-cursor selection");
+                if old.is_backward() {
+                    Selection::new(end, start)
+                } else {
+                    Selection::new(start, end)
+                }
+            };
+            (new, i == self.primary)
+        });
+        Some(Self::normalized(marked.collect()))
+    }
+
     /// The set of `marked` selections (`true` marks the primary; exactly
     /// one is marked): sorted, then merged left to right.
     ///
