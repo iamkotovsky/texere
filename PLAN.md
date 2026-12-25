@@ -282,15 +282,59 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   Tested against mapping each selection on its own.
 - Goal (sticky) column handled at the document/editor level.
 
+### Snapshots and `Arc` (later)
+
+Tree nodes sit behind `Arc` (`Arc::make_mut` on the way down), meant
+for cheap snapshots: cloning a tree would clone the root pointer, and
+later edits copy only the nodes on their path. Kept for now, but it
+buys nothing yet:
+
+- `PieceTree` is not `Clone`.
+- The buffers are not shared: `buffers: Vec<Buffer>` belongs to the
+  tree, and an add buffer that grows can reallocate and move bytes a
+  snapshot's pieces point at.
+- History does not need it: it keeps patches, not tree versions.
+
+What it is for: another thread reading a version while the user keeps
+typing.
+
+- Saving: writing a big file to a slow disk can take 100 ms or more
+  (Helix clones its rope, O(1), and writes it from a background task).
+- Syntax highlighting: parsing a big file takes milliseconds (Zed parses
+  on a background thread from a snapshot).
+- Search, word count, a git diff gutter: they scan the whole text.
+
+Ropey and crop both have `Arc` nodes and O(1) clones for this. The
+alternative is copying the text out: a few ms and 10 MB of memory for a
+10 MB file, fine for saving, wasteful for highlighting every keystroke.
+
+Cost: one atomic compare-exchange per tree level per edit (`make_mut`
+checks the count), about 3–4 × 20 cycles against ~1600 for a
+keystroke, so an estimated 0–5%; 16 bytes of counters per ~400-byte
+node. `Box` costs nothing; `Rc` is a plain check but single-threaded.
+
+To make snapshots real, when the document layer needs a background
+reader:
+
+- buffers in storage that never moves: e.g. an append-only list of
+  `Arc<str>` blocks, so old pieces stay valid while new text is added
+  (append-only buffers already make old pieces valid forever, as long
+  as the bytes stay put);
+- `impl Clone for PieceTree` (root pointer, shared buffers), and
+  `Send + Sync` checks;
+- measure `Arc` vs `Box` (trace replays and multi-cursor, pinned with
+  `taskset -c 2`) to know the price;
+- `compact()` on the live tree then must not free what a snapshot uses
+  (shared blocks do that by themselves).
+
 ### History
 
 - `Transaction { changes, inverse, selection_before, selection_after }`.
 - Undo restores text and cursors.
 - Consecutive typing is grouped via `compose`.
 - Start with a linear stack; undo tree maybe later.
-- Later option: persistent (`Arc`, path-copying) tree nodes → a
-  document version is just a root pointer; cheap undo and snapshots for
-  other threads. Append-only buffers make old pieces valid forever.
+- Later option: whole tree versions instead of patches (see "Snapshots
+  and `Arc`"); for an undo tree with snapshots `Rc` would be enough.
 
 ## Phases
 

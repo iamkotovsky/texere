@@ -295,8 +295,9 @@ fn rebalance(children: &mut Entries<Child>, index: usize) {
 ///
 /// `Arc` so that nodes can be shared between versions of the tree:
 /// cloning a tree only clones the root's `Arc`, and an edit copies just
-/// the nodes on its path (`Arc::make_mut`). Not used yet, but switching
-/// from `Box` later would touch every node operation.
+/// the nodes on its path (`Arc::make_mut`). Not possible yet: the tree
+/// is not `Clone` and its buffers are not shared (see "Snapshots and
+/// `Arc`" in PLAN.md).
 #[derive(Debug, Clone)]
 struct Child {
     metrics: Metrics,
@@ -359,8 +360,7 @@ impl PieceTree {
     /// an editor ends up with one piece per 5 to 40 bytes), which makes
     /// reading slower and the tree deeper, and the add buffers keep every
     /// byte ever typed. Compacting fixes all three: one piece, one leaf,
-    /// and the old buffers are dropped (unless a snapshot still holds
-    /// them; nodes are shared through `Arc`).
+    /// and the old buffers are dropped.
     ///
     /// O(n) in the document's length: one copy, and the newline offsets
     /// found again (with `memchr`), about the cost of loading the text.
