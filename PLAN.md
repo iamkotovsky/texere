@@ -262,6 +262,14 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
 - `Selection { anchor, head }` in byte offsets; cursor = empty
   selection. `SelectionSet` keeps them sorted, merges overlaps, tracks a
   primary selection.
+- Mapping keeps the selected text (done: `Selection::map`): text
+  inserted exactly at an edge stays outside, so the start maps `After`,
+  the end `Before`; a cursor maps `After` (moves past typed text). A
+  selection only changes when its own text changes, so it never silently
+  grows over text from undo, a formatter or a collaborator. Typing over
+  a selection needs no special case: the insert comes before the delete
+  in a canonical patch, so both ends land after the typed text and the
+  selection collapses to a cursor there. The ends can never cross.
 - Mapped through each `Patch` in a single sweep: O(K + E).
 - Goal (sticky) column handled at the document/editor level.
 

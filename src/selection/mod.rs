@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use crate::change::{Assoc, Patch};
+
 /// A selected range of the document, or a cursor when it is empty, in
 /// byte offsets.
 ///
@@ -74,6 +76,45 @@ impl Selection {
     /// cursor is not backward.
     pub fn is_backward(&self) -> bool {
         self.head < self.anchor
+    }
+
+    /// This selection in the document after `patch`, or `None` if it
+    /// reaches past the document `patch` was made for.
+    ///
+    /// Text inserted exactly at an edge stays *outside* the selection: a
+    /// selection keeps the text the user chose, and only changes when
+    /// that text changes. So the start maps `After` the insert and the
+    /// end `Before` it. A cursor maps `After`, so it moves past text
+    /// typed at it.
+    ///
+    /// ```text
+    /// "hello world", he[llo] world (2..5)
+    ///   insert "X" at 2:           heX[llo] world   3..6
+    ///   insert "X" at 5:           he[llo]X world   2..5
+    ///   insert "X" at 3:           he[lXlo] world   2..6   (inside: grows)
+    ///   type "x" over "llo":       hex| world       cursor at 3
+    /// ```
+    ///
+    /// Typing over a selection needs no special case: the patch is
+    /// `Retain(2) Insert("x") Delete(3)` (an insert comes before the
+    /// delete next to it), the start sticks after the "x", and the end,
+    /// at the end of deleted text, lands after the replacement too. The
+    /// ends can never cross: an insert only moves positions at or after
+    /// it, and deleted text collapses onto one point.
+    ///
+    /// The direction is kept, unless the selection collapses to a cursor.
+    pub fn map(&self, patch: &Patch) -> Option<Self> {
+        if self.is_cursor() {
+            return patch.map_pos(self.head, Assoc::After).map(Self::cursor);
+        }
+        let start = patch.map_pos(self.start(), Assoc::After)?;
+        let end = patch.map_pos(self.end(), Assoc::Before)?;
+        debug_assert!(start <= end, "mapped ends crossed: {start} > {end}");
+        Some(if self.is_backward() {
+            Self::new(end, start)
+        } else {
+            Self::new(start, end)
+        })
     }
 }
 
