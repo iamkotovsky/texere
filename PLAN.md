@@ -47,7 +47,8 @@ src/
 │   ├── position.rs       Point, Bias, PositionError (shared with the tree)
 │   └── table/{mod,tests}.rs
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
-└── history.rs, document.rs     (stubs)
+├── history/{mod,tests}.rs     Transaction (undo/redo stack next)
+└── document.rs               (stub)
 ```
 
 Only `document` knows about all the others. The shared currency between
@@ -329,7 +330,11 @@ reader:
 
 ### History
 
-- `Transaction { changes, inverse, selection_before, selection_after }`.
+- `Transaction { patch, inverse, selections_before, selections_after }`
+  (done). The inverse is computed when the transaction is made, from the
+  old document (only it holds the deleted text). The selections after
+  are stored, not mapped: a command may leave them anywhere. `merge`
+  composes the patches in order and the inverses in reverse order.
 - Undo restores text and cursors.
 - Consecutive typing is grouped via `compose`.
 - Start with a linear stack; undo tree maybe later.
