@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-/// Index of a buffer in a `PieceTable`'s buffer list.
+/// Index of a buffer in a text structure's buffer list.
 ///
 /// `u32` rather than `usize`: four billion buffers is plenty, and it
 /// keeps the door open to packing pieces smaller later.

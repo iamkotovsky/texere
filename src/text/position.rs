@@ -27,7 +27,7 @@ impl Point {
     }
 }
 
-/// An invalid byte offset or range in a `PieceTable`.
+/// An invalid byte offset, range or point in a text structure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PositionError {
     /// The offset is past the end of the document.

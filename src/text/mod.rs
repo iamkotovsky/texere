@@ -3,7 +3,7 @@
 //! Two implementations with the same API:
 //!
 //! - [`PieceTree`]: a B-tree of pieces with byte and line-break metrics,
-//!   O(log n) lookups and edits. Replacing the table.
+//!   O(log n) lookups and edits. The one `Document` uses.
 //! - [`PieceTable`]: a plain `Vec` of pieces, O(pieces) lookups. Simple
 //!   enough to trust, so it is the model the tree is tested against, and
 //!   the baseline it is benchmarked against.
