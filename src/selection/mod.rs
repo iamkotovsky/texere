@@ -1,4 +1,4 @@
-//! Multi-cursor selections: `Selection { anchor, head }` and a sorted,
+//! Multi-cursor selections: `Selection { anchor, head, goal }` and a sorted,
 //! non-overlapping `SelectionSet`, mapped through `Patch`.
 
 use std::ops::Range;
@@ -28,21 +28,47 @@ use crate::change::{Assoc, Edit, Patch};
 /// The fields are public: any two offsets make a selection. Whether
 /// they fit a document (in bounds, on char boundaries) is up to the
 /// document, which knows the text; a selection doesn't.
+///
+/// # The goal column
+///
+/// Moving up and down keeps a cursor in the column it *wanted*, not the
+/// one a short line pushed it to:
+///
+/// ```text
+/// "a long line|"     ↓   "short|"     ↓   "another long| line"
+///  column 11              column 5         column 11 again
+/// ```
+///
+/// That column is `goal`, set by the first vertical move and kept by
+/// the next ones. It is an intention, not a place in the text, so
+/// nothing can map it: every edit forgets it (a mapped selection has
+/// none), so does a merge (two cursors that ran into each other have no
+/// one goal), and so does any selection built anew (a click, a move left
+/// or right). It is part of `==`: a cursor with a goal moves differently
+/// from one without.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Selection {
     pub anchor: usize,
     pub head: usize,
+    /// The column vertical movement aims for; `None` when no vertical
+    /// movement is going on. Counted in chars from the line start.
+    pub goal: Option<usize>,
 }
 
 impl Selection {
     /// The selection from `anchor` to `head`, in that direction.
     pub fn new(anchor: usize, head: usize) -> Self {
-        Self { anchor, head }
+        Self { anchor, head, goal: None }
     }
 
     /// A cursor at `pos`: an empty selection, anchor and head together.
     pub fn cursor(pos: usize) -> Self {
         Self::new(pos, pos)
+    }
+
+    /// This selection aiming for column `goal` when moving up and down.
+    pub fn with_goal(self, goal: usize) -> Self {
+        Self { goal: Some(goal), ..self }
     }
 
     /// The left end, whichever of anchor and head it is.
@@ -318,9 +344,10 @@ fn collide(a: Selection, b: Selection) -> bool {
 /// `a` and `b` (colliding, `a` starting no later) as one selection. A
 /// cursor disappears into the other selection, which keeps its anchor
 /// and head; two selections become their union, pointing the way `a`
-/// points.
+/// points. Either way without a goal: the two may have aimed for
+/// different columns.
 fn merge(a: Selection, b: Selection) -> Selection {
-    if a.is_cursor() {
+    let merged = if a.is_cursor() {
         b // a is at b's start (or both are the same cursor)
     } else if b.is_cursor() {
         a
@@ -331,7 +358,8 @@ fn merge(a: Selection, b: Selection) -> Selection {
         } else {
             Selection::new(start, end)
         }
-    }
+    };
+    Selection { goal: None, ..merged }
 }
 
 #[cfg(test)]

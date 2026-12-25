@@ -281,7 +281,15 @@ buffer and on char boundaries, cached `len` correct, `newlines` in sync.
   `SelectionSet::map`, one `map_positions` walk for all starts with
   `After` and one for all ends with `Before`, then merged again).
   Tested against mapping each selection on its own.
-- Goal (sticky) column handled at the document/editor level.
+- Goal (sticky) column (field done: `Selection::goal`, `with_goal`): on
+  each selection, as Zed and Helix do, so it travels with merges and
+  sorting. An intention, not a position: mapping, merging and building a
+  selection anew forget it; part of `==`. Counted in chars for now; one
+  measuring place, so display cells (tab width, `unicode-width`) can
+  replace it. Soft-wrapped (visual) movement is the view's job: it knows
+  the layout and puts the result in with `set_selections`. Next:
+  `move_up`/`move_down(extend)`; first/last line → text start/end, a
+  plain move collapses a selection from its start/end.
 
 ### Document
 
