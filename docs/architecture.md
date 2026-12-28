@@ -11,7 +11,7 @@ texere
 ├── text/        PieceTree, buffers, positions
 ├── selection/   Selection { anchor, head, goal }, SelectionSet
 ├── history/     Transaction, History (undo/redo, grouping)
-├── command/     go(…) motions and rules, Command, run by Document::run
+├── command/     Command: motions, modifiers, edit ops, then, step; the engine
 └── document/    Document = text + selections + history (editor-facing API)
 ```
 
@@ -94,29 +94,30 @@ benches/
 └── traces.rs, traces/    real editing traces
 ```
 
-Only `document` knows about all the others. The shared currency between
-layers is the `Patch`:
+The lower layers depend only on `change`, plus `history` on
+`selection` (a step keeps its selections); `change` reads text through
+`TextSource`, so it depends on nothing. `command` and `document` tie
+them together. The shared currency between layers is the `Patch`:
 
 ```
-user types "!" with 2 cursors
+doc.run(insert("!")) with 2 cursors
         │
         ▼
-document:  edits from the selections → Patch::from_edits(&text, …)
+command:   one edit per selection → Patch::from_edits(&text, …)
         ├──► history:   Transaction::new(&text, patch, …)   inverse read first
         ├──► text:      text.apply(&patch)
-        ├──► selection: selections.map(&patch)
-        └──► history:   record(step) or record_merged(step)
+        └──► selection: selections.map(&patch)
+document:  the step's selections after, then
+           history.record(step), or record_merged(step) for Step::Join
 ```
-
-Start as one crate with modules; split into a workspace only if needed.
 
 ## Errors: panic vs. Result
 
 See [ADR 4](adr/0004-result-for-stale-input-panic-for-bugs.md).
 
-- `Result` for anything that can happen with correct code. In an editor
-  stale input is normal (LSP edits or formatter output computed for an
-  older version), and a panic would lose unsaved work.
+- `Result` for anything that can happen with correct code, such as
+  stale input (LSP edits or formatter output computed for an older
+  version).
 - `panic!` / `unreachable!` only for broken internal invariants, i.e.
   bugs in texere itself.
 - One error enum per kind of failure, listing only what that function
