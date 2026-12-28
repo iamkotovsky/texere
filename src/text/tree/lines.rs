@@ -3,7 +3,6 @@
 
 use std::ops::Range;
 
-
 use super::node::{find_entry, Node};
 use super::PieceTree;
 use crate::text::position::{Bias, Point, PositionError};
@@ -25,8 +24,8 @@ impl PieceTree {
     ///            offset 3 → (1, 0)   offset 5 → (1, 2)  (end of document)
     /// ```
     ///
-    /// Two walks down the tree, O(log n): `line_of_unchecked` for the line, then
-    /// `line_start` for where it starts.
+    /// Two walks down the tree, O(log n): `line_of_unchecked` for the
+    /// line, then `line_start` for where it starts.
     ///
     /// # Errors
     ///
@@ -108,7 +107,7 @@ impl PieceTree {
     /// Requires `offset <= len`. Boundaries go left, so that `len` itself
     /// (the end of the last child) can be sought; at a boundary both
     /// sides give the same count anyway.
-    pub(super) fn line_of_unchecked(&self, offset: usize) -> usize {
+    fn line_of_unchecked(&self, offset: usize) -> usize {
         let mut node = &*self.root;
         let mut offset = offset;
         let mut line = 0;

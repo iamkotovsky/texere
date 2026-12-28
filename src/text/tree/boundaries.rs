@@ -3,7 +3,6 @@
 
 use std::ops::Range;
 
-
 use super::node::{find_entry, Node};
 use super::PieceTree;
 use crate::change::TextSource;
@@ -148,7 +147,7 @@ impl PieceTree {
 
     /// The pieces of the leaf holding byte `offset` (< the length), and
     /// the document offsets where the leaf starts and ends.
-    pub(super) fn leaf_at(&self, offset: usize) -> (&[Piece], usize, usize) {
+    fn leaf_at(&self, offset: usize) -> (&[Piece], usize, usize) {
         let mut node = &*self.root;
         let mut inner = offset;
         let mut bytes = self.len(); // of `node`

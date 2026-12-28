@@ -1,7 +1,5 @@
 //! The tree's invariants, checked by the tests after every operation.
 
-
-
 use super::metrics::Metrics;
 use super::node::{piece_metrics, Node, MAX_ENTRIES, MIN_ENTRIES};
 use super::PieceTree;
@@ -19,7 +17,6 @@ impl PieceTree {
     ///   the right count of line breaks,
     /// - metrics: every stored metrics (each `Child`'s and the tree's)
     ///   equals the metrics recomputed from the pieces below it.
-    #[cfg(test)]
     pub(super) fn check_invariants(&self) {
         for buffer in &self.buffers {
             let actual: Vec<usize> = buffer.text.match_indices('\n').map(|(i, _)| i).collect();
@@ -41,18 +38,14 @@ impl PieceTree {
     /// `check_invariants` for one node at `depth` (the root is at 1):
     /// checks it and everything below it, records the depth of every
     /// leaf, and returns the node's metrics, recomputed from its pieces.
-    #[cfg(test)]
-    pub(super) fn check_node(
+    fn check_node(
         &self,
         node: &Node,
         depth: usize,
         is_root: bool,
         leaf_depths: &mut Vec<usize>,
     ) -> Metrics {
-        let entries = match node {
-            Node::Leaf(pieces) => pieces.len(),
-            Node::Internal(children) => children.len(),
-        };
+        let entries = node.entry_count();
         let allowed = match (node, is_root) {
             (_, false) => MIN_ENTRIES..=MAX_ENTRIES,
             (Node::Leaf(_), true) => 0..=MAX_ENTRIES,

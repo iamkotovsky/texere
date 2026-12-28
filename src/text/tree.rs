@@ -26,13 +26,11 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-
 use super::buffer::{Buffer, BufferId};
 use super::piece::Piece;
 use crate::change::TextSource;
 use metrics::Metrics;
 use node::{piece_metrics, Entries, Node};
-
 
 /// A document as a B-tree of pieces.
 ///
@@ -46,7 +44,8 @@ pub struct PieceTree {
     /// `Child` to keep them in, so the tree keeps them.
     metrics: Metrics,
     /// Add buffers, one per lane: lane k is the buffer for the k-th
-    /// insert of a `Patch`, so each cursor's typing stays contiguous. Created on demand; a plain `insert` uses lane 0.
+    /// insert of a `Patch`, so each cursor's typing stays contiguous.
+    /// Created on demand; a plain `insert` uses lane 0.
     lanes: Vec<BufferId>,
 }
 
@@ -111,6 +110,7 @@ impl PieceTree {
         self.metrics.bytes
     }
 
+    /// Is the document empty? O(1).
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

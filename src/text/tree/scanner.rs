@@ -150,8 +150,9 @@ impl<'a> Walk<'a> {
 /// Made with [`PieceTree::scanner`]: one walk down the tree, O(log n).
 /// After that every char is O(1): decoding inside a piece, and stepping
 /// to the next or previous piece at its edge (O(1) in a leaf, a seek from
-/// the root at a leaf's edge, see `Walk`). Nothing is allocated. A char never spans two pieces (every
-/// piece is valid UTF-8 on its own), so a char is always read from one.
+/// the root at a leaf's edge, see `Walk`). Nothing is allocated. A char
+/// never spans two pieces (every piece is valid UTF-8 on its own), so a
+/// char is always read from one.
 ///
 /// It's an [`Iterator`] over the chars ahead, so `take_while`,
 /// `position` and the rest work. Not a `DoubleEndedIterator`: that

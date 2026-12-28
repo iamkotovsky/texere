@@ -39,7 +39,7 @@ pub(super) const MIN_ENTRIES: usize = MAX_ENTRIES / 2;
 ///
 /// `MAX + MIN` covers both (`MIN` is at least 2). Too little room would
 /// panic in `ArrayVec`, never corrupt memory.
-pub(super) const CAPACITY: usize = MAX_ENTRIES + MIN_ENTRIES;
+const CAPACITY: usize = MAX_ENTRIES + MIN_ENTRIES;
 
 /// A node's entries, stored inline in the node: one allocation per
 /// node (its `Arc`) instead of two (the `Arc` and a `Vec`'s buffer), and
@@ -183,7 +183,7 @@ impl Node {
     /// piece); an internal node gains one child. Halving 5 or 6 entries
     /// gives halves of at least `MIN_ENTRIES`; the left one keeps the
     /// extra entry of an odd count.
-    pub(super) fn split_if_overfull(&mut self) -> Option<Child> {
+    fn split_if_overfull(&mut self) -> Option<Child> {
         match self {
             Node::Leaf(pieces) if pieces.len() > MAX_ENTRIES => {
                 let right: Entries<Piece> = pieces.drain(pieces.len().div_ceil(2)..).collect();
@@ -310,7 +310,7 @@ pub(super) struct Child {
 ///
 /// Requires `start < end` and `start` < the leaf's bytes: an empty cut
 /// inside a piece would split it for nothing.
-pub(super) fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize, buffers: &[Buffer]) -> Metrics {
+fn cut(pieces: &mut Entries<Piece>, start: usize, end: usize, buffers: &[Buffer]) -> Metrics {
     debug_assert!(start < end);
     // The first piece that ends after `start`: the first one touched.
     let mut index = 0;

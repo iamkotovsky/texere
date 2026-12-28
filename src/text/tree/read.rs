@@ -4,7 +4,6 @@
 use std::ops::Range;
 use std::slice;
 
-
 use super::node::{find_entry, Child, Node};
 use super::PieceTree;
 use crate::text::piece::Piece;
@@ -155,7 +154,7 @@ impl<'a> Pieces<'a> {
     /// the children to the *right* of the one it enters: exactly what is
     /// left to visit after that child. From there `next` goes on as if
     /// the walk had started at the first piece and come this far.
-    pub(super) fn from_offset(root: &'a Node, mut offset: usize) -> (Self, usize) {
+    fn from_offset(root: &'a Node, mut offset: usize) -> (Self, usize) {
         let mut pieces = Self::empty();
         let mut node = root;
         loop {
@@ -178,7 +177,7 @@ impl<'a> Pieces<'a> {
 
     /// Go down the leftmost path from `node` to a leaf, pushing the
     /// remaining children of every internal node on the way.
-    pub(super) fn descend(&mut self, mut node: &'a Node) {
+    fn descend(&mut self, mut node: &'a Node) {
         loop {
             match node {
                 Node::Internal(children) => {

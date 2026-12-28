@@ -4,7 +4,6 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-
 use super::node::{piece_metrics, Child, Entries, Node};
 use super::PieceTree;
 use crate::change::{ApplyError, Operation, Patch};
@@ -42,7 +41,7 @@ impl PieceTree {
     /// buffer of `lane`. The caller has checked that `offset` is a char
     /// boundary in the document: `insert` just before, `apply` for the
     /// whole patch at once (see there why that matters).
-    pub(super) fn insert_in_lane(&mut self, offset: usize, text: &str, lane: usize) {
+    fn insert_in_lane(&mut self, offset: usize, text: &str, lane: usize) {
         debug_assert_eq!(self.check_position(offset), Ok(()));
         if text.is_empty() {
             return;
@@ -65,7 +64,7 @@ impl PieceTree {
     ///                                           /        \
     ///                                        root      sibling
     /// ```
-    pub(super) fn grow_root(&mut self, sibling: Child) {
+    fn grow_root(&mut self, sibling: Child) {
         let left = Child {
             metrics: self.metrics - sibling.metrics,
             // Take the old root out, leaving a placeholder for a moment.
@@ -136,7 +135,7 @@ impl PieceTree {
 
     /// Check that `patch` fits this document: the right length, and
     /// every Retain/Delete ends on a char boundary (in the old document).
-    pub(super) fn check_patch(&self, patch: &Patch) -> Result<(), ApplyError> {
+    fn check_patch(&self, patch: &Patch) -> Result<(), ApplyError> {
         if patch.len_before() != self.len() {
             return Err(ApplyError::LengthMismatch {
                 expected: patch.len_before(),
@@ -159,7 +158,7 @@ impl PieceTree {
     }
 
     /// The add buffer of `lane`, creating lanes up to it if needed.
-    pub(super) fn lane_buffer(&mut self, lane: usize) -> BufferId {
+    fn lane_buffer(&mut self, lane: usize) -> BufferId {
         while self.lanes.len() <= lane {
             let id = BufferId::new(self.buffers.len());
             self.buffers.push(Buffer::new(""));
@@ -192,7 +191,7 @@ impl PieceTree {
 
     /// `delete` without checking `range`: the caller has checked that it
     /// is ordered and both ends are char boundaries in the document.
-    pub(super) fn delete_unchecked(&mut self, range: Range<usize>) {
+    fn delete_unchecked(&mut self, range: Range<usize>) {
         debug_assert_eq!(self.check_range(&range), Ok(()));
         let Range { start, mut end } = range;
         while start < end {
@@ -211,7 +210,7 @@ impl PieceTree {
     /// While the root is an internal node with a single child, make that
     /// child the root. (Cloning the `Arc` is cheap; the old root is
     /// dropped.)
-    pub(super) fn shrink_root(&mut self) {
+    fn shrink_root(&mut self) {
         loop {
             let only_child = match &*self.root {
                 Node::Internal(children) if children.len() == 1 => Arc::clone(&children[0].node),
