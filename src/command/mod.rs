@@ -19,8 +19,9 @@
 mod motion;
 
 pub use motion::{
-    go, Action, AddRule, By, Chain, Direction, Down, Extend, Go, Heading, Implicit, Left, LineRule,
-    Move, On, Over, Pattern, Right, Rule, Select, Side, Through, Travel, Until, Up,
+    go, Action, AddRule, By, Chain, Direction, Down, Extend, Go, Heading, Implicit, Left, LineEnd,
+    LineRule, LineStart, Move, On, Over, Pattern, Right, Rule, ScanHeading, Select, Side, TextEnd,
+    TextStart, Through, Travel, Until, Up,
 };
 pub use motion::Side::{Anchor, End, Start};
 

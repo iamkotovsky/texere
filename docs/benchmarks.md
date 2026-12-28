@@ -82,6 +82,7 @@ slower.
 | Shift+right + Shift+left | 105 ns | 480 ns | 3.8 µs | 37.9 µs |
 | `go(Right).extend()` + `go(Left).extend()` | 110 ns | 464 ns | 4.0 µs | 41.2 µs |
 | End + Home | 182 ns | 2.0 µs | 20.1 µs | 202 µs |
+| `go(LineEnd)` + `go(LineStart)` | 178 ns | 1.5 µs | 15.7 µs | 155 µs |
 
 Before one codegen unit (16, the default): 3.7 µs, 370 ns, 397 ns,
 119 ns and 203 ns at one cursor.
@@ -89,7 +90,9 @@ Before one codegen unit (16, the default): 3.7 µs, 370 ns, 397 ns,
 `go(Down)` + `go(Up)` is a third faster than the arrows: it reads the
 column only when there is no goal yet, where `move_vertically` computes
 it on every move (a line lookup and a walk along the line) and then
-uses the goal instead.
+uses the goal instead. `go(LineEnd)` + `go(LineStart)` is a fifth faster than
+End + Home at 1000 cursors: each looks up one line start, where
+`move_line_end` and `move_line_start` take the whole line range (two).
 
 About 0.3 µs per cursor per keystroke; a vertical move costs about as
 much as a keystroke. Not because of `chunks_in`: checking its start in

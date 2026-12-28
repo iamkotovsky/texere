@@ -92,7 +92,9 @@ write and still fast ([commands](docs/design/commands.md)).
     `transform`: within 10% at every cursor count (+9.4% at 1000);
   - [x] `Up`/`Down` with the goal column (`Travel`, `LineRule`): fail on
     the first/last line; 37% faster than `move_up`/`move_down`;
-  - [ ] line targets: `LineStart`, `LineEnd`, `TextStart`, `TextEnd`;
+  - [x] line targets: `LineStart`, `LineEnd`, `TextStart`, `TextEnd`
+    (`ScanHeading`): rules after the jump scan into the text; 22% faster
+    than End/Home at 1000 cursors;
   - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),
   then `Step::New`/`Join` and edit ops.

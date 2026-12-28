@@ -88,6 +88,11 @@ impl<F: Fn(char) -> bool> Pattern for F {
 /// Returns `false` if it failed; the motion then leaves the selection
 /// where it was.
 pub trait Rule: Sealed {
+    /// Only for [`Implicit`]: no rules written. A step for a direction
+    /// (one char), nothing for a jump. Known per type, so the check
+    /// compiles away.
+    #[doc(hidden)]
+    const IMPLICIT: bool = false;
     #[doc(hidden)]
     fn apply<D: Direction>(&self, s: &mut Scanner<'_>) -> bool;
 }
@@ -122,6 +127,7 @@ pub struct Through<P>(pub P);
 pub struct Chain<A, B>(pub A, pub B);
 
 impl Rule for Implicit {
+    const IMPLICIT: bool = true;
     #[inline]
     fn apply<D: Direction>(&self, s: &mut Scanner<'_>) -> bool {
         By(1).apply::<D>(s)
@@ -227,13 +233,122 @@ pub trait Travel<R>: Heading {
     fn travel(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>) -> Option<(usize, Option<usize>)>;
 }
 
-/// Char by char: a scanner at `from`, the rules in order. Forgets the
+/// A heading whose rules read chars: the directions [`Left`] and
+/// [`Right`], which step from where they are, and the targets
+/// ([`LineStart`], [`LineEnd`], [`TextStart`], [`TextEnd`]), which jump
+/// first and then scan into the text, away from the edge they jumped to.
+pub trait ScanHeading: Heading {
+    /// The direction the rules scan in.
+    #[doc(hidden)]
+    type Scan: Direction;
+    /// Does it jump? A jump without rules is only the jump; a direction
+    /// without rules steps one char.
+    #[doc(hidden)]
+    const JUMPS: bool;
+    /// Where the rules start: `from` for a direction, the target for a
+    /// jump. A jump never fails: landing where it is changes nothing,
+    /// which is what `fallback` looks for (smart Home).
+    #[doc(hidden)]
+    fn jump(text: &PieceTree, from: usize) -> usize;
+}
+
+impl ScanHeading for Right {
+    type Scan = Right;
+    const JUMPS: bool = false;
+    #[inline]
+    fn jump(_text: &PieceTree, from: usize) -> usize {
+        from
+    }
+}
+
+impl ScanHeading for Left {
+    type Scan = Left;
+    const JUMPS: bool = false;
+    #[inline]
+    fn jump(_text: &PieceTree, from: usize) -> usize {
+        from
+    }
+}
+
+/// The start of the line the motion starts on; rules scan right
+/// (`go(LineStart).over(blank)`: past the indentation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineStart;
+
+/// The end of the line the motion starts on, before its `\n` (only `\n`
+/// breaks lines, so in CRLF text it lands after the `\r`); rules scan
+/// left (`go(LineEnd).over(blank)`: back over trailing spaces).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineEnd;
+
+/// The start of the text; rules scan right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextStart;
+
+/// The end of the text; rules scan left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextEnd;
+
+impl Sealed for LineStart {}
+impl Sealed for LineEnd {}
+impl Sealed for TextStart {}
+impl Sealed for TextEnd {}
+impl Heading for LineStart {}
+impl Heading for LineEnd {}
+impl Heading for TextStart {}
+impl Heading for TextEnd {}
+
+impl ScanHeading for LineStart {
+    type Scan = Right;
+    const JUMPS: bool = true;
+    #[inline]
+    fn jump(text: &PieceTree, from: usize) -> usize {
+        let line = text.line_of(from).expect("selections fit the text");
+        text.line_start(line).expect("the line of an offset exists")
+    }
+}
+
+impl ScanHeading for LineEnd {
+    type Scan = Left;
+    const JUMPS: bool = true;
+    #[inline]
+    fn jump(text: &PieceTree, from: usize) -> usize {
+        let line = text.line_of(from).expect("selections fit the text");
+        // Just before the next line's start, its `\n`; the last line ends
+        // with the text.
+        text.line_start(line + 1).map_or(text.len(), |next| next - 1)
+    }
+}
+
+impl ScanHeading for TextStart {
+    type Scan = Right;
+    const JUMPS: bool = true;
+    #[inline]
+    fn jump(_text: &PieceTree, _from: usize) -> usize {
+        0
+    }
+}
+
+impl ScanHeading for TextEnd {
+    type Scan = Left;
+    const JUMPS: bool = true;
+    #[inline]
+    fn jump(text: &PieceTree, _from: usize) -> usize {
+        text.len()
+    }
+}
+
+/// Jump (if it does), then the rules in order on a scanner. Forgets the
 /// goal column: moving sideways ends vertical movement.
-impl<D: Direction, R: Rule> Travel<R> for D {
+impl<D: ScanHeading, R: Rule> Travel<R> for D {
     #[inline]
     fn travel(text: &PieceTree, rules: &R, from: usize, _goal: Option<usize>) -> Option<(usize, Option<usize>)> {
-        let mut scanner = text.scanner(from).expect("selections fit the text");
-        rules.apply::<D>(&mut scanner).then(|| (scanner.offset(), None))
+        let at = D::jump(text, from);
+        if D::JUMPS && R::IMPLICIT {
+            return Some((at, None));
+        }
+        let mut scanner = text.scanner(at).expect("a jump lands on a char boundary");
+        rules.apply::<D::Scan>(&mut scanner).then(|| (scanner.offset(), None))
     }
 }
 
@@ -499,6 +614,8 @@ pub struct Go<D, R = Implicit, A = Move> {
 /// go(Right).through(')')          to just after the next ')'
 /// go(Down)                        a line down, in the goal column
 /// go(Up).by(10)                   ten lines up
+/// go(LineEnd)                     the end of the line
+/// go(LineStart).over(char::is_whitespace)   past the indentation
 /// ```
 pub fn go<D: Heading>(direction: D) -> Go<D> {
     Go { direction, rules: Implicit, action: Move }
@@ -522,9 +639,9 @@ impl<D: Heading, R, A: Action> Go<D, R, A> {
     }
 }
 
-/// The char rules: only for a [`Direction`] (`go(Down).over(…)` doesn't
-/// compile).
-impl<D: Direction, R, A: Action> Go<D, R, A> {
+/// The char rules: for headings that scan chars, directions and targets
+/// ([`ScanHeading`]); `go(Down).over(…)` doesn't compile.
+impl<D: ScanHeading, R, A: Action> Go<D, R, A> {
 
     /// Step while the char ahead matches `pattern`.
     pub fn over<P: Pattern>(self, pattern: P) -> Go<D, R::Output, A>

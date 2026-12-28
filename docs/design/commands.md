@@ -249,6 +249,13 @@ go(Offset(42))  go(Point { line: 3, column: 0 })
 
 ### What happens to the selection: actions
 
+**Built:** the targets `LineStart`, `LineEnd`, `TextStart`, `TextEnd`.
+A jump never fails (landing where it is changes nothing, which
+`fallback` sees: smart Home); without rules it is only the jump; with
+rules, they scan into the text, right from a start, left from an end
+(`go(LineEnd).over(blank)`). Directions and targets share one
+`ScanHeading` trait, so one `Travel` impl serves both.
+
 **Built:** `Up`/`Down` with `by(n)` (no line patterns yet: the char
 rules exist only for a `Direction`, so `go(Down).over(…)` doesn't
 compile). They fail on the first or last line; the goal column

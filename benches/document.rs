@@ -16,7 +16,7 @@ use criterion::{
     AxisScale, BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
     criterion_group, criterion_main,
 };
-use texere::command::{go, Down, Left, Right, Up};
+use texere::command::{go, Down, Left, LineEnd, LineStart, Right, Up};
 use texere::document::Document;
 use texere::selection::{Selection, SelectionSet};
 
@@ -144,5 +144,13 @@ fn home_end(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, shift_left_right, go_shift_left_right, home_end);
+/// `home_end` through the command API: `go(LineEnd)` and `go(LineStart)`.
+fn go_home_end(c: &mut Criterion) {
+    bench(c, "document_go_home_end", |doc| {
+        doc.run(go(LineEnd));
+        doc.run(go(LineStart));
+    });
+}
+
+criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end);
 criterion_main!(benches);
