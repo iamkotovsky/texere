@@ -24,4 +24,4 @@ for the tree, `Send + Sync` checks, and a measurement of `Arc` vs
   16 bytes per ~400-byte node, paid before the benefit exists.
 - Snapshots become a contained change when the document needs a
   background reader.
-- See [text](../design/text.md#snapshots-and-arc-later).
+- See [text](../design/text.md#snapshots).

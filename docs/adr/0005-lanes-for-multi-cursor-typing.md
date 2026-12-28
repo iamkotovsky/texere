@@ -25,4 +25,4 @@ nothing about cursors.
 - Adding or removing a cursor shifts lanes and costs one keystroke's
   worth of extra pieces.
 - Buffers = 1 + the most inserts in one patch.
-- See [text](../design/text.md#multi-cursor-fragmentation-solved-lanes).
+- See [text](../design/text.md#multi-cursor-typing-lanes).

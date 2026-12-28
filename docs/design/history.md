@@ -34,5 +34,5 @@ Decisions: [11](../adr/0011-the-document-groups-undo-steps.md) grouping (superse
   replays in order). Indices shift; a saved step dropped means `None`.
   Bytes rather than a step count, because a count doesn't bound memory.
 - Later option: whole tree versions instead of patches (see
-  [Snapshots and `Arc`](text.md#snapshots-and-arc-later)); for an undo tree
+  [snapshots](text.md#snapshots)); for an undo tree
   with snapshots `Rc` would be enough.

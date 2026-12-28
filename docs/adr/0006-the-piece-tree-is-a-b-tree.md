@@ -25,4 +25,4 @@ line_breaks }` of its subtree; offset and line lookups are one descent.
 - About 2× crop on edits: crop's leaves are 2 KB gap buffers in a
   shallower tree ("open performance work" in the benchmarks).
 - The piece table stays as a test model and benchmark baseline.
-- See [text](../design/text.md#piece-tree-done-srctexttree).
+- See [text](../design/text.md#piece-tree).
