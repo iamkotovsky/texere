@@ -101,6 +101,9 @@ write and still fast ([API-SKETCH.md](API-SKETCH.md)).
 - [ ] Compaction policy and leaf compaction; mmap loading of big files.
 - [ ] Undo tree; anchors (bookmarks, diagnostics, marks); search.
 - [ ] Commands as data (config files), interpreted.
+- [ ] Lookup caching: combined walks, a piece cache with a generation
+  counter, a newline block index; after measuring on edited documents
+  ([lookup caching](docs/benchmarks.md#lookup-caching-ideas-2026-12-28-measure-first)).
 - [ ] Performance: the gap to crop, a 10 MB file, memory use, tests at
   the release node width
   ([open performance work](docs/benchmarks.md#open-performance-work)).

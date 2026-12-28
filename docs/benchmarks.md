@@ -243,3 +243,46 @@ Lessons:
 - **Table: boundary checks cost more than the edit.** Not worth
   fixing if the table stays only as a test model.
 - Still to measure: a 10 MB file, memory use (counting allocator).
+
+### Lookup caching (ideas, 2026-12-28; measure first)
+
+Every lookup starts at the root and keeps no state between calls; the
+only reuse is `check_patch`'s remembered leaf (1376 → ~1003 ns per
+cursor at 1000 cursors, so locality is real). Ideas, cheapest first:
+
+1. **Combined walks**, no state: `offset_to_point` and `point_to_offset`
+   take 3 descents where one walk could collect bytes and line breaks
+   together; `chunks_in` and `delete` check a range with 2 descents
+   before their own; `find_entry` could return the other metric's
+   prefix sum instead of a second pass over the children.
+2. **A piece cache**: remember `{ generation, range, lines_before,
+   piece }` for recently located pieces; an offset inside `range`, or a
+   line inside the piece's lines, needs no descent (VS Code's search
+   cache and last-visited-line cache).
+   - Invalidation by a **generation counter** bumped in every mutation
+     path: correct by construction, ~10 lines. Shifting ranges instead
+     of dropping them is hard (pieces extended in place, rebalancing)
+     and not worth it before the simple form is measured.
+   - In `&self` lookups it needs `Cell` (a `Copy` entry, no `RefCell`),
+     which makes `PieceTree` `!Sync`: a snapshot can still be moved to
+     another thread (`Send`), not shared by reference. Record it as an
+     ADR if chosen. The alternative is a finger the caller holds
+     (close to the planned `Scanner`), `Sync` and one per cursor.
+   - Pieces are too small in edited text (5–40 bytes, shorter than a
+     line) for many hits; a **leaf** cache hits more, but must not hold
+     an `Arc<Node>` clone: the count of 2 would make every edit's
+     `make_mut` copy the leaf. Store an index path or a generation-
+     guarded pointer instead.
+   - Needs a property test that **interleaves** lookups and edits; the
+     current tests mostly edit, then look up, and would miss a stale
+     entry.
+3. **A newline block index for big pieces**: in a freshly loaded file
+   (one piece) a cache saves nothing; the cost is the binary search
+   through 136 KB of newline offsets (49% of up/down). Counts per block
+   would keep the searches short and in cache.
+4. **Prefix sums per node** to binary-search 16 entries: probably no
+   faster than the linear scan; only if a profile shows `find_entry`.
+
+Before any of it: a fragmented-document variant of the movement
+benchmarks in `benches/document.rs` (all `document_*` numbers use a
+fresh file), and a callgrind profile of how much is descent.
