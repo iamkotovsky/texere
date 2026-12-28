@@ -1,6 +1,6 @@
 # Document
 
-The `document` layer (`src/document/`): text, selections and history
+The `document` layer (`src/document.rs` and `src/document/`): text, selections and history
 tied together. It has no editing commands of its own: everything that
 moves selections or changes the text is a command, run with
 `Document::run` (see [commands](commands.md)).

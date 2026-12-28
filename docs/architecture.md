@@ -18,35 +18,44 @@ texere
 The design of each layer is in [`design/`](design/): [text](design/text.md),
 [change](design/change.md), [selection](design/selection.md),
 [history](design/history.md), [document](design/document.md), and the
-command API, designed but not built yet: [commands](design/commands.md).
+command API: [commands](design/commands.md).
 
-File layout: a module with tests is a folder, `mod.rs` for the code and
-`tests.rs` for its tests (`src/change/`, `src/text/tree/`). Helpers
-shared by several modules' tests live in `src/testing.rs`.
+File layout: no `mod.rs` files. A module is a file named after it
+(`src/history.rs`) holding the module's main type, its docs, its `mod`
+lines and re-exports; its child modules and tests live in a folder of
+the same name (`src/history/tests.rs`). Helpers shared by several
+modules' tests live in `src/testing.rs`. The one `mod.rs` is
+`benches/common/mod.rs`: Cargo takes every `benches/*.rs` file for a
+benchmark, so shared bench code has to be a folder.
 
 ```
 src/
 ├── lib.rs
 ├── testing.rs            proptest strategies, make_edits (#[cfg(test)])
+├── change.rs             Edit, Patch, Assoc, errors
 ├── change/
-│   ├── mod.rs            Edit, Patch, Assoc, errors
 │   ├── source.rs         TextSource (read access for from_edits / invert)
 │   └── tests.rs
+├── text.rs               re-exports: PieceTree, Scanner, Point, Bias, PositionError
 ├── text/
-│   ├── mod.rs            re-exports: PieceTree, Scanner, Point, Bias, PositionError
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
 │   ├── piece.rs          Piece (24 bytes, with its line-break count)
 │   ├── position.rs       Point, Bias, PositionError
-│   └── tree/{mod,metrics,scanner,tests}.rs   PieceTree, Metrics, Walk, Scanner
-├── selection/{mod,tests}.rs   Selection, SelectionSet
-├── history/{mod,tests}.rs     Transaction, History, grouping
-├── command/{mod,motion,modifier,ops,edit,tests}.rs   Command, SelectionOp, then,
-│                         Step; go, rules, actions; when, fallback; collapse;
-│                         insert, delete
-└── document/{mod,tests}.rs    Document: run, undo/redo, selections
+│   ├── tree.rs           PieceTree
+│   └── tree/{metrics,scanner,tests}.rs   Metrics, Walk, Scanner
+├── selection.rs          Selection, SelectionSet
+├── selection/tests.rs
+├── history.rs            Transaction, History, lazy groups
+├── history/tests.rs
+├── command.rs            Command, SelectionOp, Run, then, Step, prelude
+├── command/{motion,modifier,ops,edit,tests}.rs   go, rules, actions; when,
+│                         fallback, times; collapse; insert, delete
+├── document.rs           Document: run, undo/redo, selections
+└── document/tests.rs
 benches/
 ├── common/mod.rs         Doc trait over tree, ropey, crop
 ├── text.rs               synthetic workloads
+├── document.rs           commands through Document, history groups
 └── traces.rs, traces/    real editing traces
 ```
 

@@ -1,6 +1,6 @@
 # History
 
-The `history` layer (`src/history/`): undo steps and their grouping.
+The `history` layer (`src/history.rs` and `src/history/`): undo steps and their grouping.
 
 Decisions: [11](../adr/0011-the-document-groups-undo-steps.md) grouping (superseded by [16](../adr/0016-the-caller-decides-undo-steps.md)), [12](../adr/0012-history-limit-in-bytes.md) limit in bytes.
 

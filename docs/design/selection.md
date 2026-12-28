@@ -1,6 +1,6 @@
 # Selections
 
-The `selection` layer (`src/selection/`).
+The `selection` layer (`src/selection.rs` and `src/selection/`).
 
 Decisions: [8](../adr/0008-mapped-selections-keep-their-text.md) rule B.
 

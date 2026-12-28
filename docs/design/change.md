@@ -1,6 +1,6 @@
 # Change: `Patch`
 
-The `change` layer (`src/change/`): one step from a document version
+The `change` layer (`src/change.rs` and `src/change/`): one step from a document version
 to the next, the common currency between all other layers.
 
 Decisions: [3](../adr/0003-patch-as-an-operation-sequence.md) operation sequence, [7](../adr/0007-inverse-computed-before-applying.md) inverse before applying.
