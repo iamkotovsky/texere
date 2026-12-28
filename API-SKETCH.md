@@ -5,7 +5,7 @@ the code below shows the *shape* of the API, not working Rust. Once we
 agree, the decisions move into `docs/design/commands.md` and this file
 goes away.
 
-Decided points are recorded as ADRs 13–18 in `docs/adr/`.
+Decided points are recorded as ADRs 13–19 in `docs/adr/`.
 
 ---
 
@@ -139,7 +139,7 @@ From small to large:
 | term | what it is | input → output | examples |
 |---|---|---|---|
 | **Pattern** | what to look for, one char (or string) at a time | `char` → bool | `'x'`, `"fn "`, `char::is_whitespace`, `Same(class_of)` |
-| **Rule** | one instruction that moves a scanner | position → position, or *fails* | `.over(p)`, `.until(p)`, `.through(p)` |
+| **Rule** | one instruction that moves a scanner | position → position, or *fails* | `.by(n)`, `.over(p)`, `.until(p)`, `.through(p)` |
 | **Motion** | where to go: a **start** (direction or target) plus rules in order, plus limits | position → position, or fails | `go(Right).over(blank).over(word)`, `go(LineEnd)` |
 | **Action** | which end of the selection the motion moves, and what happens to the other end | (selection, motion) → selection | *move* (default), `.extend()`, `.select()`, `.on(Start)` |
 | **Op** | one thing done to every selection | per selection: a new selection, or an edit | a motion with its action, `collapse(Start)`, `insert("x")`, `delete()` |
@@ -171,9 +171,10 @@ Modifier     :=  .when(Guard) [.otherwise(Op)]  |  .fallback(Op)  |  .times(n)
 SelectionOp  :=  Motion [Action]                 -- no Action: it moves
               |  collapse(Side) | flip() | keep_primary() | …
 
-Motion       :=  go(Direction) Rule* [.within(Line)] [.by(n)] [.repeat(n)]
+Motion       :=  go(Direction) ( Rule | .repeat(n) )* [.within(Line)]
+                                   -- no Rule at all: an implicit .by(1)
               |  go(Target)
-Rule         :=  .over(Pattern) | .until(Pattern) | .through(Pattern)
+Rule         :=  .by(n) | .over(Pattern) | .until(Pattern) | .through(Pattern)
 Action       :=  .extend() | .select() | .on(Side)
 
 EditOp       :=  insert(text) | delete() | wrap(a, b) | …
@@ -203,10 +204,12 @@ The semantics:
 7. **`fallback` is checked *after* an op:** wherever the op left a
    selection unchanged, the fallback op runs. A different question
    from `when`, so a clearly different name.
-8. **Two kinds of repetition.** `.by(n)` is n units (`go(Right).by(3)`:
-   three chars). `.repeat(n)` repeats a motion's rules
-   (`go(Right).over(word).over(blank).repeat(3)`: three words, as one
-   motion). `.times(n)` repeats an op, effects included (vim `3dd`).
+8. **Repetition on three levels** (ADR 19). `.by(n)` is a *rule*: step
+   n units (`go(Right).by(3)`: three chars); a motion with no rules has
+   an implicit `by(1)`. `.repeat(n)` repeats a *motion*, everything on
+   its left (`go(Right).over(word).over(blank).repeat(3)`: three words,
+   as one motion). `.times(n)` repeats an *op*, effects included (vim
+   `3dd`).
 9. **`.step(…)` belongs to the whole command:** one undo step, `New` or
    joining the open one. Commands with only selection ops never touch
    history.
@@ -218,7 +221,7 @@ The semantics:
 ### 5.1 Where the head goes: direction, unit, rules
 
 ```rust
-go(Right)                      // one char right
+go(Right)                      // one char right: an implicit .by(1)
 go(Right).by(3)                // three chars
 go(Left).until('\n')           // to just before the previous '\n' (vim T)
 go(Right).through(')')         // to just after the next ')' (vim f, as a range)
@@ -607,6 +610,9 @@ Decided:
 - **`.then` only chains ops;** a motion is an op by itself.
 - **`.step(…)` on the command,** not a separate `run_joined`.
 - **Rule names:** `over` / `until` / `through`.
+- **Conditions and repetition** (ADR 19): `otherwise` (guard, before),
+  `fallback` (result, after); `by(n)` a rule (implicit `by(1)`),
+  `repeat` on motions, `times` on ops.
 - **Runtime-built commands:** counts and chars as values; `.boxed()`
   for choosing between motions/operators; a data form later.
 - **Telling the editor about changes:** a versioned change log, pulled by
@@ -616,7 +622,5 @@ Decided:
 
 Open:
 
-1. **Modifier names:** `otherwise` (guard, before) and `fallback` (result,
-   after); `by` (units), `repeat` (a motion's rules), `times` (an op).
-2. **`Outcome`'s fields,** and the change log's details (bound, API):
+1. **`Outcome`'s fields,** and the change log's details (bound, API):
    scheduled for later; the intention is in 13.1.

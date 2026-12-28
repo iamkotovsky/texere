@@ -60,3 +60,4 @@ What follows, good and bad.
 | [16](0016-the-caller-decides-undo-steps.md) | The caller decides undo steps | Accepted |
 | [17](0017-runtime-commands-dynamic-outside-static-inside.md) | Runtime commands: dynamic outside, static inside | Accepted |
 | [18](0018-a-change-log-instead-of-callbacks.md) | A change log instead of callbacks | Proposed |
+| [19](0019-conditions-and-repetition.md) | Names for conditions and repetition | Accepted |

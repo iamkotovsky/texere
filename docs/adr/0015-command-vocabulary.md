@@ -1,6 +1,7 @@
 # 15. The command vocabulary
 
-Status: Accepted (not implemented yet). Date: 2026-12-27.
+Status: Accepted (not implemented yet); its open names are settled by
+[19](0019-conditions-and-repetition.md). Date: 2026-12-27.
 
 ## Context
 The command API (ADR 14) needs names that read well, don't collide with

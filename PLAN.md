@@ -63,8 +63,8 @@ write and still fast ([API-SKETCH.md](API-SKETCH.md)).
 
 - [x] Sketch: principle, layers, terms and grammar, gallery (CUA, vim,
   helix, Emacs), runtime-built commands, speed budget.
-- [ ] Settle the modifier names: `otherwise`, `fallback`, `by` /
-  `repeat` / `times`.
+- [x] Settle the modifier names: `otherwise`, `fallback`, `by` (a rule) /
+  `repeat` / `times` ([ADR 19](docs/adr/0019-conditions-and-repetition.md)).
 - [ ] Move the decisions into `docs/design/commands.md`; API-SKETCH.md
   goes away.
 - [ ] `Scanner` in the text layer: both directions, an `ArrayVec` walk
