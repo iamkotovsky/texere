@@ -160,3 +160,19 @@ fn an_open_group_counts_exactly_what_it_keeps() {
     assert!(history.record_merged(second));
     assert_eq!(history.size(), step + part);
 }
+
+#[test]
+fn debug_shows_a_summary_not_the_steps() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "a");
+    assert!(editor.type_merged("b"));
+    assert!(editor.type_merged("c"));
+    let history = &editor.history;
+    assert_eq!(
+        format!("{history:?}"),
+        format!(
+            "History {{ steps: 1, current: 1, saved: Some(0), open_parts: 2, size: {}, limit: {DEFAULT_LIMIT} }}",
+            history.size()
+        )
+    );
+}

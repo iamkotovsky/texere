@@ -9,6 +9,8 @@ pub use transaction::Transaction;
 use group::OpenGroup;
 use crate::selection::{Selection, SelectionSet};
 
+use std::fmt;
+
 /// Undo and redo: a linear list of transactions and a position in it.
 ///
 /// ```text
@@ -29,7 +31,7 @@ use crate::selection::{Selection, SelectionSet};
 ///
 /// One list and an index rather than an undo and a redo stack: undo and
 /// redo only move the index, nothing moves between lists.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct History {
     steps: Vec<Transaction>,
     /// Changes joined to the last step (`record_merged`) and not yet
@@ -46,6 +48,25 @@ pub struct History {
     size: usize,
     /// Above this many bytes, the oldest steps are dropped.
     limit: usize,
+}
+
+/// A summary, not the steps: a history holds every change made, with
+/// its text, and a document's `Debug` would print all of it.
+///
+/// ```text
+/// History { steps: 1, current: 1, saved: Some(0), open_parts: 2, size: 451, limit: 67108864 }
+/// ```
+impl fmt::Debug for History {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("History")
+            .field("steps", &self.steps.len())
+            .field("current", &self.current)
+            .field("saved", &self.saved)
+            .field("open_parts", &self.open.as_ref().map_or(0, OpenGroup::part_count))
+            .field("size", &self.size)
+            .field("limit", &self.limit)
+            .finish()
+    }
 }
 
 /// The bytes `selections` keep, as counted in history's size.

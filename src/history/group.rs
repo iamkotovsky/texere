@@ -22,6 +22,13 @@ pub(super) struct OpenGroup {
     pub(super) size: usize,
 }
 
+impl OpenGroup {
+    /// How many changes were joined and wait to be composed.
+    pub(super) fn part_count(&self) -> usize {
+        self.parts.len()
+    }
+}
+
 /// `patches` composed in order, `p0 ∘ p1 ∘ …`, as a balanced fold:
 /// neighbours in pairs, then the pairs, `log₂ n` levels.
 pub(super) fn compose_all(mut patches: Vec<Patch>) -> Patch {
