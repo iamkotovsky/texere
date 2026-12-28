@@ -32,10 +32,16 @@ benchmark, so shared bench code has to be a folder.
 src/
 ├── lib.rs
 ├── testing.rs            proptest strategies, make_edits (#[cfg(test)])
-├── change.rs             Edit, Patch, Assoc, errors
+├── change.rs             Patch, Operation, Ops: the patch and its builders
 ├── change/
+│   ├── edit.rs           Edit, Patch::from_edits
+│   ├── apply.rs          apply, invert
+│   ├── map.rs            Assoc, map_pos, map_positions
+│   ├── compose.rs        compose
+│   ├── error.rs          ApplyError, EditError
 │   ├── source.rs         TextSource (read access for from_edits / invert)
-│   └── tests.rs
+│   ├── tests.rs          shared test helpers
+│   └── tests/            one file per concept, and props.rs
 ├── text.rs               re-exports: PieceTree, Scanner, Point, Bias, PositionError
 ├── text/
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
