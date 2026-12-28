@@ -111,7 +111,9 @@ impl History {
                 let Transaction { patch, inverse, selections_after, .. } = transaction;
                 let open = self.open.get_or_insert_with(|| OpenGroup {
                     parts: Vec::new(),
-                    selections_after: SelectionSet::default(),
+                    // Empty, so it counts for nothing: the first part's
+                    // selections replace it below.
+                    selections_after: SelectionSet::placeholder(),
                     len_after: 0,
                     size: 0,
                 });

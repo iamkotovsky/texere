@@ -173,8 +173,9 @@ impl SelectionSet {
     }
 
     /// An empty set, which no other constructor makes: only a stand-in
-    /// the command engine overwrites before anyone sees it. Allocates
-    /// nothing.
+    /// overwritten before anyone sees it, by the command engine or by
+    /// history's open group. Allocates nothing, and counts for no bytes
+    /// in history's size.
     pub(crate) fn placeholder() -> Self {
         Self { selections: Vec::new(), primary: 0 }
     }

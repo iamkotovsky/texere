@@ -145,3 +145,18 @@ proptest! {
         prop_assert_eq!(compose_all(patches), left);
     }
 }
+
+#[test]
+fn an_open_group_counts_exactly_what_it_keeps() {
+    let mut history = History::new();
+    let first = Transaction::new("", patch("", &[(0..0, "a")]), cursor(0), cursor(1)).unwrap();
+    let second = Transaction::new("a", patch("a", &[(1..1, "b")]), cursor(1), cursor(2)).unwrap();
+    let step = first.size();
+    // A joined part keeps its patch, its inverse and the selections after.
+    let part = second.patch().size()
+        + second.inverse().size()
+        + second.selections_after().len() * size_of::<Selection>();
+    history.record(first);
+    assert!(history.record_merged(second));
+    assert_eq!(history.size(), step + part);
+}
