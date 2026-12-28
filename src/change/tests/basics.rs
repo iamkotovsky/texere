@@ -101,3 +101,12 @@ fn an_identity_patch_changes_nothing() {
     // Replacing "h" with "h" is an edit, though the text stays the same.
     assert!(!Patch::from_edits("hello", [Edit::new(0..1, "h")]).unwrap().is_identity());
 }
+
+#[test]
+fn size_counts_the_ops_and_the_inserted_text() {
+    assert_eq!(Patch::new().size(), 0);
+    // Retain(2) Insert("héllo") Delete(1) Retain(2): 4 ops, 6 bytes of text.
+    let patch = Patch::from_edits("abcde", [Edit::new(2..3, "héllo")]).unwrap();
+    assert_eq!(ops(&patch).len(), 4);
+    assert_eq!(patch.size(), 4 * 16 + "héllo".len());
+}

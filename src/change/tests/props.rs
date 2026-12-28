@@ -201,3 +201,14 @@ proptest! {
         prop_assert_eq!(ab.invert(&doc).unwrap().apply(&doc2), Ok(doc));
     }
 }
+
+proptest! {
+    /// `Ops` is an `ExactSizeIterator`: the length it reports is the
+    /// number of ops it yields.
+    #[test]
+    fn ops_know_their_length((doc, edits) in doc_and_edits()) {
+        let patch = Patch::from_edits(&doc, edits).unwrap();
+        let ops = patch.ops();
+        prop_assert_eq!(ops.len(), ops.count());
+    }
+}

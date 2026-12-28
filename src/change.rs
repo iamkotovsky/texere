@@ -50,6 +50,11 @@ enum Op {
     Insert(usize),
 }
 
+// `Patch::size` counts 16 bytes per op, and the docs promise ops stay
+// small, plain values: make sure they do.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<Op>() == 16);
+
 /// A change from one document version to the next.
 ///
 /// Invariants, kept by the builder methods:
