@@ -192,7 +192,7 @@ proptest! {
                     let patch = doc.run(insert(typed.as_str()).step(step(join)));
                     let new = typed_by_hand(&old, &before, &typed);
                     prop_assert_eq!(patch.map_or(Ok(old.clone()), |p| p.apply(&old)).unwrap(), new.clone());
-                    for s in doc.selections().iter() {
+                    for s in doc.selections() {
                         prop_assert!(s.is_cursor());
                         prop_assert_eq!(&new[s.head - typed.len()..s.head], typed.as_str());
                     }
@@ -254,7 +254,7 @@ proptest! {
                 }
             }
             prop_assert_eq!(doc.text().to_string(), model.versions[model.at].clone());
-            for s in doc.selections().iter() {
+            for s in doc.selections() {
                 prop_assert!(s.end() <= doc.text().len() && doc.text().is_char_boundary(s.start()) && doc.text().is_char_boundary(s.end()));
             }
         }

@@ -4,7 +4,7 @@
 use std::slice;
 
 use super::Selection;
-use crate::change::{Assoc, Edit, Patch};
+use crate::change::{Assoc, Patch};
 
 /// All selections of a document: one per cursor, at least one.
 ///
@@ -94,24 +94,6 @@ impl SelectionSet {
         Self::normalized(marked.collect())
     }
 
-    /// Typing `text` at every selection, as an edit list for
-    /// `Patch::from_edits`: each selection's text is replaced by `text`,
-    /// each cursor gets it inserted.
-    ///
-    /// ```text
-    /// "ab|cd [ef]", edits("!")  →  [2..2 → "!", 5..7 → "!"]
-    /// applied:                     "ab!cd !"
-    /// ```
-    ///
-    /// Always a valid list: the set is sorted and has no overlaps, which
-    /// is what `from_edits` asks for (touching edits are fine). Mapping
-    /// the set through the resulting patch leaves a cursor after every
-    /// copy of `text` (see `map`). An empty `text` deletes every
-    /// selection's text.
-    pub fn edits<'a>(&self, text: &'a str) -> impl Iterator<Item = Edit<'a>> {
-        self.selections.iter().map(move |s| Edit::new(s.range(), text))
-    }
-
     /// The set in the document after `patch`: every selection mapped as
     /// `Selection::map` does (text inserted at an edge stays outside, a
     /// cursor moves past text typed at it), then merged where they now
@@ -195,6 +177,16 @@ impl SelectionSet {
     /// nothing.
     pub(crate) fn placeholder() -> Self {
         Self { selections: Vec::new(), primary: 0 }
+    }
+}
+
+/// `for s in &set`, in document order, like `iter`.
+impl<'a> IntoIterator for &'a SelectionSet {
+    type Item = &'a Selection;
+    type IntoIter = slice::Iter<'a, Selection>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }
 

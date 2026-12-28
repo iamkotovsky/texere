@@ -6,9 +6,9 @@ Decisions: [8](../adr/0008-mapped-selections-keep-their-text.md) rule B.
 
 - `Selection { anchor, head, goal }` in byte offsets (done); cursor =
   empty selection. `SelectionSet` (done) keeps them sorted, merges
-  collisions, tracks a primary selection, is never empty. `edits(text)`
-  turns it into the edits of typing; `transform(f)` changes every
-  selection and merges again (snapping, movement).
+  collisions, tracks a primary selection, is never empty. `transform(f)`
+  changes every selection and merges again (snapping, movement).
+  Typing builds its edits in the `insert` command, not here.
 - Mapping keeps the selected text (done: `Selection::map`): text
   inserted exactly at an edge stays outside, so the start maps `After`,
   the end `Before`; a cursor maps `After` (moves past typed text). A

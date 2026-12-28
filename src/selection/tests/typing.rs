@@ -3,16 +3,6 @@
 use super::*;
 
 #[test]
-fn edits_replace_every_selection() {
-    // "ab|cd [ef]"
-    let set = set(&[cursor(2), sel(7, 5)]);
-    let edits: Vec<Edit<'_>> = set.edits("!").collect();
-    assert_eq!(edits, [Edit::new(2..2, "!"), Edit::new(5..7, "!")]);
-    let patch = Patch::from_edits("abcd ef", edits).unwrap();
-    assert_eq!(patch.apply("abcd ef").unwrap(), "ab!cd !");
-}
-
-#[test]
 fn typing_with_two_cursors_on_a_tree() {
     let mut tree = PieceTree::from_str("abcdef");
     let mut cursors = set(&[cursor(2), cursor(4)]);

@@ -72,7 +72,7 @@ proptest! {
     ) {
         let mut tree = PieceTree::from_str(&doc);
         let set = set(&input);
-        let expected = Patch::from_edits(doc.as_str(), set.edits(&typed)).unwrap().apply(&doc).unwrap();
+        let expected = Patch::from_edits(doc.as_str(), typing(&set, &typed)).unwrap().apply(&doc).unwrap();
         let after = type_text(&mut tree, &set, &typed);
         let new_doc = tree.to_string();
         prop_assert_eq!(&new_doc, &expected);

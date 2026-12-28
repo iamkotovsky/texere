@@ -67,3 +67,13 @@ fn transform_changes_every_selection_and_merges_again() {
     assert_eq!(moved.as_slice(), [cursor(2), cursor(3)]);
     assert_eq!(moved.primary(), cursor(3)); // cursor(3) stayed, merged with the one from 2
 }
+
+#[test]
+fn a_set_iterates_by_reference_in_document_order() {
+    let set = set(&[cursor(4), cursor(1), sel(6, 8)]);
+    let mut heads = Vec::new();
+    for s in &set {
+        heads.push(s.head);
+    }
+    assert_eq!(heads, [1, 4, 8]);
+}

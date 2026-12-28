@@ -36,10 +36,16 @@ fn mapped(doc: &str, selection: Selection, edits: &[(std::ops::Range<usize>, &'s
     selection.map(&Patch::from_edits(doc, edits).unwrap())
 }
 
+/// Typing `text` at every selection, as edits: each selection's text
+/// replaced, `text` inserted at each cursor.
+fn typing<'a>(set: &SelectionSet, text: &'a str) -> Vec<Edit<'a>> {
+    set.iter().map(|s| Edit::new(s.range(), text)).collect()
+}
+
 /// One keystroke, as the `insert` command makes it: the set's edits
 /// become a patch, the text applies it, the set maps through it.
 fn type_text(tree: &mut PieceTree, set: &SelectionSet, text: &str) -> SelectionSet {
-    let patch = Patch::from_edits(&*tree, set.edits(text)).unwrap();
+    let patch = Patch::from_edits(&*tree, typing(set, text)).unwrap();
     tree.apply(&patch).unwrap();
     set.map(&patch).unwrap()
 }

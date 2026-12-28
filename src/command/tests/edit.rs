@@ -94,7 +94,7 @@ proptest! {
         if let Some(patch) = &patch {
             prop_assert_eq!(patch.apply(&start).unwrap(), want.clone());
         }
-        for s in doc.selections().iter() {
+        for s in doc.selections() {
             prop_assert!(s.is_cursor() || !changed);
             prop_assert!(want[..s.head].ends_with(replacement));
         }
