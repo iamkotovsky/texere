@@ -574,17 +574,18 @@ impl Document {
 
     // history
     fn undo(&mut self) -> Option<Patch>;    fn redo(&mut self) -> Option<Patch>;
-    fn break_group(&mut self);
     fn mark_saved(&mut self);               fn is_modified(&self) -> bool;
     fn history(&self) -> &History;          fn set_history_limit(&mut self, bytes: usize);
 }
 ```
 
-Gone from `Document`, rebuilt as commands: `move_left`, `move_right`,
-`move_up`, `move_down`, `move_line_start`, `move_line_end`,
-`move_text_start`, `move_text_end`, `delete_backward`, `delete_forward`,
-`paste`, and `MAX_GROUP_EDITS` with the built-in word rule.
-`add_cursor` becomes a command, or stays as a convenience.
+**Done:** gone from `Document`, rebuilt as commands: `move_left`,
+`move_right`, `move_up`, `move_down`, `move_line_start`, `move_line_end`,
+`move_text_start`, `move_text_end`, `insert`, `paste`, `delete_backward`,
+`delete_forward`, `break_group`, and `MAX_GROUP_EDITS` with the built-in
+word rule. `add_cursor` stays as a convenience. One gap: ↑ on the first
+line goes to the text start with `go(Up).fallback(go(TextStart))`, but
+loses the goal column there (every action forgets it).
 
 ## Later, and where it plugs in
 

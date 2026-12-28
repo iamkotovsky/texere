@@ -3,8 +3,9 @@
 //!
 //! `text.rs` measures the text structures; this measures what the
 //! document adds on top: building the patch from the selections, the
-//! inverse, mapping the selections, history and grouping, and cursor
-//! movement. There is nothing to compare against here, so no `Doc`
+//! inverse, mapping the selections, history, and cursor movement. The
+//! numbers of the hand-written commands these were measured against
+//! (removed) are in docs/benchmarks.md. There is nothing to compare against here, so no `Doc`
 //! trait: each benchmark runs one workload on one `Document`.
 //!
 //! Every workload keeps a steady state, so iterations are alike and
@@ -60,25 +61,11 @@ fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document)) 
     group.finish();
 }
 
-/// Typing a word of 8 letters at every cursor, one keystroke at a time,
-/// and undoing it: the letters are composed into one undo step, as
-/// typing a word is, and one undo takes the word back. Reported per
-/// cursor and word.
-///
-/// (Typing on forever instead would make one ever-growing undo step:
-/// each keystroke composes it anew, so the cost would depend on how
-/// many iterations ran, see "Grouping cost" in docs/benchmarks.md.)
-fn typing(c: &mut Criterion) {
-    bench(c, "document_type_word", |doc| {
-        for letter in ["w", "o", "r", "d", "w", "o", "r", "d"] {
-            doc.insert(letter);
-        }
-        doc.undo();
-    });
-}
 
-/// `typing` through the command API: the first letter a new step, the
-/// others joined to it (`Step::Join`), as vim joins an insert session.
+/// Typing a word of 8 letters at every cursor, one keystroke at a time,
+/// and undoing it: the first letter a new step, the others joined to it
+/// (`Step::Join`), as vim joins an insert session. Reported per cursor
+/// and word.
 fn join_word(c: &mut Criterion) {
     let first = insert("w");
     let rest = ["o", "r", "d", "w", "o", "r", "d"].map(|letter| insert(letter).step(Step::Join));
@@ -91,26 +78,11 @@ fn join_word(c: &mut Criterion) {
     });
 }
 
-/// Typing "a" at every cursor and undoing it: a new undo step each
-/// time (undo closes the group), with its inverse, dropped again by the
-/// next keystroke (it truncates the redo step).
-fn type_and_undo(c: &mut Criterion) {
-    bench(c, "document_type_undo", |doc| {
-        doc.insert("a");
-        doc.undo();
-    });
-}
 
-/// Pasting "a" at every cursor and undoing it: what `document_type_undo`
-/// does, always a step of its own. The reference for `run_insert_undo`.
-fn paste_and_undo(c: &mut Criterion) {
-    bench(c, "document_paste_undo", |doc| {
-        doc.paste("a");
-        doc.undo();
-    });
-}
 
-/// `paste_and_undo` through the command API: `run(insert("a"))`.
+/// Typing "a" at every cursor and undoing it: a new undo step each time,
+/// with its inverse, dropped again by the next keystroke (it truncates
+/// the redo step).
 fn run_insert_and_undo(c: &mut Criterion) {
     bench(c, "document_run_insert_undo", |doc| {
         doc.run(insert("a"));
@@ -118,17 +90,9 @@ fn run_insert_and_undo(c: &mut Criterion) {
     });
 }
 
-/// Backspace at every cursor and undo: `delete_backward`, the reference
-/// for `go_backspace_undo`.
-fn backspace_and_undo(c: &mut Criterion) {
-    bench(c, "document_backspace_undo", |doc| {
-        doc.delete_backward();
-        doc.undo();
-    });
-}
 
-/// `backspace_and_undo` from parts: extend each cursor over the char
-/// before it, then delete.
+/// Backspace at every cursor and undo, from parts: extend each cursor
+/// over the char before it, then delete.
 fn go_backspace_and_undo(c: &mut Criterion) {
     let backspace = go(Left).extend().when(is_cursor).then(delete());
     bench(c, "document_go_backspace_undo", |doc| {
@@ -137,17 +101,9 @@ fn go_backspace_and_undo(c: &mut Criterion) {
     });
 }
 
+
 /// Down and up again: a column lookup and a line lookup per cursor, the
 /// goal column kept.
-fn up_down(c: &mut Criterion) {
-    bench(c, "document_up_down", |doc| {
-        doc.move_down(false);
-        doc.move_up(false);
-    });
-}
-
-/// `up_down` through the command API: `go(Down)` and `go(Up)`, the goal
-/// column kept the same way.
 fn go_up_down(c: &mut Criterion) {
     bench(c, "document_go_up_down", |doc| {
         doc.run(go(Down));
@@ -155,17 +111,8 @@ fn go_up_down(c: &mut Criterion) {
     });
 }
 
-/// Right and left again: one char boundary per cursor.
-fn left_right(c: &mut Criterion) {
-    bench(c, "document_left_right", |doc| {
-        doc.move_right(false);
-        doc.move_left(false);
-    });
-}
 
-/// `left_right` through the command API: `go(Right)` and `go(Left)` run
-/// by `Document::run`, a scanner per cursor. Its budget: within 10% of
-/// `document_left_right` (see "Speed" in docs/design/commands.md).
+/// Right and left again: a scanner per cursor, one char boundary.
 fn go_left_right(c: &mut Criterion) {
     bench(c, "document_go_left_right", |doc| {
         doc.run(go(Right));
@@ -173,7 +120,7 @@ fn go_left_right(c: &mut Criterion) {
     });
 }
 
-/// `left_right` as the CUA arrows built from parts: a cursor moves, a
+/// The CUA arrows built from parts: a cursor moves, a
 /// selection collapses. The cursors here are cursors, so this measures
 /// the guard on top of the motion.
 fn cua_left_right(c: &mut Criterion) {
@@ -185,16 +132,9 @@ fn cua_left_right(c: &mut Criterion) {
     });
 }
 
-/// Shift+right and Shift+left: the selection grows by a char and
-/// shrinks back.
-fn shift_left_right(c: &mut Criterion) {
-    bench(c, "document_shift_left_right", |doc| {
-        doc.move_right(true);
-        doc.move_left(true);
-    });
-}
 
-/// `shift_left_right` through the command API: `.extend()`.
+/// Shift+right and Shift+left (`.extend()`): the selection grows by a
+/// char and shrinks back.
 fn go_shift_left_right(c: &mut Criterion) {
     bench(c, "document_go_shift_left_right", |doc| {
         doc.run(go(Right).extend());
@@ -202,15 +142,8 @@ fn go_shift_left_right(c: &mut Criterion) {
     });
 }
 
-/// End and Home: the line of every cursor and its range.
-fn home_end(c: &mut Criterion) {
-    bench(c, "document_home_end", |doc| {
-        doc.move_line_end(false);
-        doc.move_line_start(false);
-    });
-}
 
-/// `home_end` through the command API: `go(LineEnd)` and `go(LineStart)`.
+/// End and Home: the line of every cursor and its edges.
 fn go_home_end(c: &mut Criterion) {
     bench(c, "document_go_home_end", |doc| {
         doc.run(go(LineEnd));
@@ -223,8 +156,7 @@ fn go_home_end(c: &mut Criterion) {
 /// composes the group once). Reported per keystroke: with groups
 /// composed lazily it should stay flat as groups grow.
 ///
-/// History alone, not `Document`, which still closes groups at 100
-/// edits. The text is a `String` that only grows at the end, so the
+/// History alone, without the document. The text is a `String` that only grows at the end, so the
 /// text costs nothing and only history is measured.
 fn history_group(c: &mut Criterion) {
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group("history_group");
@@ -279,5 +211,5 @@ fn keystroke(text: &String, i: usize) -> Transaction {
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 
-criterion_group!(benches, typing, join_word, type_and_undo, paste_and_undo, run_insert_and_undo, backspace_and_undo, go_backspace_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
+criterion_group!(benches, join_word, run_insert_and_undo, go_backspace_and_undo, go_up_down, go_left_right, cua_left_right, go_shift_left_right, go_home_end, history_group, history_group_eager);
 criterion_main!(benches);

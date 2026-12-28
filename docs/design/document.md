@@ -1,45 +1,38 @@
 # Document
 
 The `document` layer (`src/document/`): text, selections and history
-tied together; the editor-facing API today. The command API that is
-to replace its commands is designed in [commands](commands.md).
+tied together. It has no editing commands of its own: everything that
+moves selections or changes the text is a command, run with
+`Document::run` (see [commands](commands.md)).
 
 Decisions: [4](../adr/0004-result-for-stale-input-panic-for-bugs.md) errors, [10](../adr/0010-selections-will-belong-to-views.md) views, [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md)–[19](../adr/0019-conditions-and-repetition.md) the command API.
 
 - `Document { text, selections, history }` (done): keeps all three on
-  the same version. Every change goes through one private `change`:
-  make the transaction (inverse read before applying), apply to the
-  text, map the selections, record. Undo and redo apply a step the same
-  way.
+  the same version. The text changes only in `run` (the command engine
+  makes the transaction, inverse read before applying, applies it and
+  maps the selections; `run` records it) and in undo and redo, which
+  apply a recorded step.
 - Commands never fail: edits come from the selections, which the
   document keeps valid; a failure inside is a texere bug (panic).
-- Every command returns the patch it applied (undo: the inverse), for
-  the language server, highlighting and the view. No callbacks.
-- A patch that changes nothing (typing "" at cursors) is not recorded.
-- Grouping policy here, not in history (done): edits of the same kind in
-  a row (typing, Backspace, Delete) make one step; `paste` is always its
-  own step (`insert` and `paste` make the same edits, only grouping
-  differs); undo/redo end a group; pauses via `break_group()` called by
-  the application, so no clock in the library. A moved cursor ends a
-  group through history's continuity check. Typing whitespace after
-  something else starts a new step (undo one word at a time), and a step
-  holds at most `MAX_GROUP_EDITS` (100) edits, which also bounds the cost
-  of merging (see "Grouping cost" in
-  [Document commands](../benchmarks.md#document-commands)).
+- `run` returns the patch a command applied (`None`: the text didn't
+  change, nothing recorded), undo and redo theirs, for the language
+  server, highlighting and the view. No callbacks.
+- Undo steps: every editing command is one step, or joins the last one
+  with `.step(Step::Join)`; history refuses joins that make no sense
+  ([ADR 16](../adr/0016-the-caller-decides-undo-steps.md)). The
+  document has no grouping policy of its own any more (the word rule
+  and `MAX_GROUP_EDITS` were removed); a `TypingGroups` preset may bring
+  the word rule back as a command-level policy.
 - Positions from outside (clicks) are clipped, not rejected (done:
   `set_selections`, `add_cursor`; inside a char → its start, past the end
   → the end, then merged). An added cursor becomes the primary.
-- Movement by chars (done: `move_left`/`move_right(extend)`): a cursor
-  moves one char (stays at an edge); a selection collapses to its start
-  or end instead of moving; with `extend` the head moves and the anchor
-  stays. Each is a `SelectionSet::transform`. Up/down with a goal
-  column: see [Selections](selection.md).
-- Commands so far: `insert`, `paste`, `delete_backward`,
-  `delete_forward`, `undo`, `redo`, `break_group`, `set_selections`,
-  `add_cursor`, `move_left`, `move_right`, `move_up`, `move_down`,
-  `move_line_start`, `move_line_end`, `move_text_start`,
-  `move_text_end`. Home/End are plain (column 0, not the first
-  non-blank char) and collapse a selection at their target.
+- The editing keys of earlier versions (`move_*`, `insert`, `paste`,
+  `delete_backward`, `delete_forward`, `break_group`) are gone; the
+  tests build them from commands, as an editor's keymap would (see
+  `src/document/tests.rs`). Two differences from the old keys: ↑ on the
+  first line (↓ on the last) goes to the text edge but loses the goal
+  column, and a motion that can't move keeps the selection as it was,
+  goal included.
 - Selections belong to a view, not to the document (later). A document
   can be shown in several panes, each with its own cursors, or in none
   (a background buffer changed by an LSP rename). Not `Option<SelectionSet>`:

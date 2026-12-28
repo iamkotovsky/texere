@@ -112,7 +112,7 @@ fn a_stored_command_runs_by_reference() {
 #[test]
 fn a_motion_changes_neither_text_nor_history() {
     let mut doc = doc_with("abc", &[0]);
-    doc.insert("x");
+    doc.run(insert("x"));
     doc.run(go(Right));
     assert_eq!(doc.text().to_string(), "xabc");
     doc.undo();
@@ -642,48 +642,6 @@ fn selections_of(doc: &Document) -> Vec<Selection> {
     doc.selections().iter().copied().collect()
 }
 
-proptest! {
-    /// The CUA arrows built from parts behave as the hand-written ones,
-    /// on several cursors and selections at once, with and without Shift:
-    /// the old commands are the model.
-    #[test]
-    fn cua_arrows_from_parts_match_the_hand_written_ones(
-        chars in prop::collection::vec(prop_oneof![Just('a'), Just('é'), Just('\n'), Just('🦀')], 0..30),
-        ends in prop::collection::vec((any::<Index>(), any::<Index>()), 1..5),
-        right in any::<bool>(),
-        shift in any::<bool>(),
-    ) {
-        let text: String = chars.iter().collect();
-        let boundaries = crate::testing::char_boundaries(&text);
-        let mut sels = ends.iter().map(|(a, h)| Selection::new(boundaries[a.index(boundaries.len())], boundaries[h.index(boundaries.len())]));
-        let set = SelectionSet::new(sels.next().unwrap(), sels);
-        let mut old = Document::from_str(&text);
-        old.set_selections(set.clone());
-        let mut new = Document::from_str(&text);
-        new.set_selections(set);
-        match (right, shift) {
-            (false, false) => {
-                old.move_left(false);
-                new.run(go(Left).when(is_cursor).otherwise(collapse(Start)));
-            }
-            (true, false) => {
-                old.move_right(false);
-                new.run(go(Right).when(is_cursor).otherwise(collapse(End)));
-            }
-            (false, true) => {
-                old.move_left(true);
-                new.run(go(Left).extend());
-            }
-            (true, true) => {
-                old.move_right(true);
-                new.run(go(Right).extend());
-            }
-        }
-        prop_assert_eq!(selections_of(&new), selections_of(&old));
-        prop_assert_eq!(new.selections().primary_index(), old.selections().primary_index());
-    }
-}
-
 #[test]
 fn repeat_runs_the_motion_again_as_one_motion() {
     let word = go(Right).over(char::is_alphanumeric).over(' ');
@@ -819,18 +777,6 @@ fn an_edit_is_one_undo_step() {
 }
 
 #[test]
-fn a_command_edit_never_joins_the_typing_step() {
-    let mut doc = doc_with("", &[0]);
-    doc.insert("a");
-    doc.run(insert("b"));
-    doc.insert("c"); // its own step too: run closed the group
-    doc.undo();
-    assert_eq!(doc.text().to_string(), "ab");
-    doc.undo();
-    assert_eq!(doc.text().to_string(), "a");
-}
-
-#[test]
 fn a_motion_returns_no_patch() {
     let mut doc = doc_with("abc", &[0]);
     assert_eq!(doc.run(go(Right)), None);
@@ -844,34 +790,54 @@ fn selections_on(text: &str, seeds: &[(Index, Index)]) -> SelectionSet {
 }
 
 proptest! {
-    /// `run(insert(t))` is `paste(t)`, and `run(delete())` is `paste("")`:
-    /// the same text, selections and patch, and undo and redo take both
-    /// to the same place. (`paste`, not `insert`: a step of its own.)
+    /// `run(insert(t))` replaces every selection with `t`, `run(delete())`
+    /// every selection's text with nothing (cursors: nothing at all), as
+    /// done by hand on a `String`; the selections become cursors after
+    /// the new text, the patch takes the old text to the new one, and one
+    /// undo brings back both text and selections, redo the new ones.
     #[test]
-    fn edit_ops_agree_with_paste(
+    fn edit_ops_agree_with_a_string_model(
         start in crate::testing::text(12),
         seeds in prop::collection::vec((any::<Index>(), any::<Index>()), 1..5),
         typed in crate::testing::text(3),
         typing in any::<bool>(),
     ) {
         let selections = selections_on(&start, &seeds);
-        let mut ours = Document::from_str(&start);
-        ours.set_selections(selections.clone());
-        let mut model = Document::from_str(&start);
-        model.set_selections(selections);
-        let (patch, want) = if typing {
-            (ours.run(insert(typed.as_str())), model.paste(&typed))
+        let mut doc = Document::from_str(&start);
+        doc.set_selections(selections.clone());
+        let (patch, replacement) = if typing {
+            (doc.run(insert(typed.as_str())), typed.as_str())
         } else {
-            (ours.run(delete()), model.paste(""))
+            (doc.run(delete()), "")
         };
-        prop_assert_eq!(patch, (!want.is_identity()).then_some(want));
-        prop_assert_eq!(ours.text().to_string(), model.text().to_string());
-        prop_assert_eq!(ours.selections(), model.selections());
-        prop_assert_eq!(ours.undo(), model.undo());
-        prop_assert_eq!(ours.text().to_string(), start);
-        prop_assert_eq!(ours.selections(), model.selections());
-        prop_assert_eq!(ours.redo(), model.redo());
-        prop_assert_eq!(ours.selections(), model.selections());
+        let mut want = start.clone();
+        let mut changed = false;
+        for s in selections.iter().rev() {
+            if typing || !s.is_cursor() {
+                want.replace_range(s.range(), replacement);
+                changed |= !s.is_cursor() || !replacement.is_empty();
+            }
+        }
+        prop_assert_eq!(doc.text().to_string(), want.clone());
+        prop_assert_eq!(patch.is_some(), changed);
+        if let Some(patch) = &patch {
+            prop_assert_eq!(patch.apply(&start).unwrap(), want.clone());
+        }
+        for s in doc.selections().iter() {
+            prop_assert!(s.is_cursor() || !changed);
+            prop_assert!(want[..s.head].ends_with(replacement));
+        }
+        let after = doc.selections().clone();
+        if changed {
+            doc.undo();
+            prop_assert_eq!(doc.text().to_string(), start);
+            prop_assert_eq!(doc.selections(), &selections);
+            doc.redo();
+            prop_assert_eq!(doc.text().to_string(), want);
+            prop_assert_eq!(doc.selections(), &after);
+        } else {
+            prop_assert!(!doc.history().can_undo());
+        }
     }
 }
 
@@ -935,30 +901,6 @@ fn two_motions_are_two_passes() {
     assert_eq!(heads(&doc), [0]);
 }
 
-proptest! {
-    /// Backspace from parts is `delete_backward`: the same text,
-    /// selections and patch, and undo and redo agree.
-    #[test]
-    fn backspace_from_parts_is_delete_backward(
-        start in crate::testing::text(12),
-        seeds in prop::collection::vec((any::<Index>(), any::<Index>()), 1..5),
-    ) {
-        let selections = selections_on(&start, &seeds);
-        let mut ours = Document::from_str(&start);
-        ours.set_selections(selections.clone());
-        let mut model = Document::from_str(&start);
-        model.set_selections(selections);
-        let patch = ours.run(backspace());
-        let want = model.delete_backward();
-        prop_assert_eq!(patch, (!want.is_identity()).then_some(want));
-        prop_assert_eq!(ours.text().to_string(), model.text().to_string());
-        prop_assert_eq!(ours.selections(), model.selections());
-        prop_assert_eq!(ours.undo(), model.undo());
-        prop_assert_eq!(ours.selections(), model.selections());
-        prop_assert_eq!(ours.redo(), model.redo());
-        prop_assert_eq!(ours.selections(), model.selections());
-    }
-}
 
 // ---- Step ----
 

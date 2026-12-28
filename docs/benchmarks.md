@@ -314,6 +314,10 @@ Seeking: 74 ns at 100 edits, 81 at 1,000, 87 at 10,000, 97 at 100,000.
 
 ### Command budget: `go(Right)`/`go(Left)` against the arrows
 
+(The hand-written commands, `document_left_right` and the other
+references below, were removed with the old commands; their numbers
+here are the record of the budget.)
+
 `benches/document.rs`, `document_go_left_right` next to
 `document_left_right`: right and left again at every cursor, 1 MiB
 fresh document, P-core. The budget is within 10% of the arrows.

@@ -111,8 +111,11 @@ write and still fast ([commands](docs/design/commands.md)).
   history as before (an undo, a cursor moved, the save point).
 - [ ] Backspace from parts is 16% over budget with one cursor (one
   extra pass): try a `SelectionSet` with one selection inline.
-- [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,
-  `paste`) and `MAX_GROUP_EDITS` with the built-in word rule.
+- [x] Remove the old commands from `Document` (`move_*`, `delete_*`,
+  `insert`, `paste`, `break_group`) and `MAX_GROUP_EDITS` with the word
+  rule; their tests now build the keys from commands.
+- [ ] ↑ on the first line (↓ on the last) loses the goal column when
+  built as `go(Up).fallback(go(TextStart))`: the old key kept it.
 - [ ] `.boxed()` for commands built at runtime; a static vs boxed
   benchmark.
 
