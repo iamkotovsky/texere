@@ -11,7 +11,7 @@ and *how* live in the docs:
 | doc | what's in it |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | modules, files, how a change flows, errors |
-| [docs/design/](docs/design/) | one file per layer: [text](docs/design/text.md), [change](docs/design/change.md), [selection](docs/design/selection.md), [history](docs/design/history.md), [document](docs/design/document.md), [commands](docs/design/commands.md) (designed, not built yet) |
+| [docs/design/](docs/design/) | one file per layer: [text](docs/design/text.md), [change](docs/design/change.md), [selection](docs/design/selection.md), [history](docs/design/history.md), [document](docs/design/document.md), [commands](docs/design/commands.md) |
 | [docs/adr/](docs/adr/) | decision records: why things are the way they are, and what was rejected |
 | [docs/benchmarks.md](docs/benchmarks.md) | how we measure, results, profiling, lessons |
 | [docs/testing.md](docs/testing.md) | testing strategy and lessons |
@@ -85,7 +85,7 @@ write and still fast ([commands](docs/design/commands.md)).
   - [x] measure the budget with `codegen-units = 1` (`[profile.bench]`):
     →← +6.2%, Shift+→← +8.5% at 1000 cursors;
   - [x] the budget benchmark: `go(Right)`/`go(Left)` against
-    `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-goright-goleft-against-the-arrows));
+    `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-gorightgoleft-against-the-arrows));
   - [x] make a scanner cheap to create: no stored path in the walk,
     the seek path inlined: 4.8× → 1.6× the arrows;
   - [x] the rest of the budget: `#[inline]` on `Go::apply`, `Go::run`,

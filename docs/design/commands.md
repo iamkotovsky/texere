@@ -384,4 +384,4 @@ undo, a new step, a save).
   its per-char loops stay compiled inside the concrete type
   ([ADR 17](../adr/0017-runtime-commands-dynamic-outside-static-inside.md)).
 
-Measurements: [benchmarks](../benchmarks.md#command-budget-goright-goleft-against-the-arrows).
+Measurements: [benchmarks](../benchmarks.md#command-budget-gorightgoleft-against-the-arrows).
