@@ -226,6 +226,34 @@ Lessons:
 - `perf stat -e cycles,instructions,L1-dcache-load-misses,dTLB-load-misses,LLC-load-misses`
   (in the dev shell) reads the real counters; use the `cpu_core` lines.
 
+### Scanner
+
+`benches/text.rs`: `scan_chars` reads every char of the 1 MiB ASCII
+document; `scanner_seek` makes a scanner at 100 random offsets. P-core
+(`taskset -c 2`). First version, before tuning:
+
+| 1 MiB, ASCII | 0 edits (one piece) | 1,000 edits | 100,000 edits |
+|---|---|---|---|
+| `str::chars` (the floor) | 460 µs (0.44 ns/char) | 462 µs | 680 µs |
+| `chunks()` + `chars` | 460 µs | 483 µs | 4.66 ms |
+| scanner forward | 5.06 ms (4.8 ns/char) | 4.69 ms | 10.66 ms |
+| scanner backward | 4.60 ms | 4.37 ms | 10.57 ms |
+
+Seeking (a scanner plus one `peek`): 64 ns at 100 edits, 73 at 1,000,
+84 at 10,000, 99 at 100,000.
+
+- About 4.4 ns per char of overhead in every document, as the one-piece
+  document shows (no piece to cross): each char looks the piece up
+  twice and slices three times (`walk.piece()`, `piece_text`, `[inner..]`)
+  before decoding one byte. `chunks()` + `chars` does that once per
+  piece. To do: keep the piece's text in the scanner, refreshed when the
+  walk steps, and an ASCII fast path.
+- Crossing pieces costs about what the forward walk does (20–28 ns per
+  piece at 100,000 edits, cache misses on scattered leaves): `Walk` is
+  fine.
+- A seek is two descents (`check_position`, then `walk`); checking the
+  char boundary in the walk's own descent would make it one.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

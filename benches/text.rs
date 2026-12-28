@@ -300,6 +300,65 @@ fn read_compacted(group: &mut BenchmarkGroup<WallTime>, edits: usize) {
     });
 }
 
+/// The document sizes for the scanner: as loaded (0 edits, one piece),
+/// lightly and heavily edited.
+const SCAN_EDITS: [usize; 3] = [0, 1_000, 100_000];
+
+/// Reading every char of the document, the tree's `Scanner` against the
+/// ways to read chars without one: `str::chars` on the whole text (the
+/// floor) and `chars` on each chunk (forward only, how reading worked
+/// before the scanner). The same cheap fold over every char in each, so
+/// the chars can't be optimized away. The text is ASCII: decoding takes
+/// its one-byte path, so this is mostly the cost of the walk.
+fn scan_chars(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scan_chars");
+    for edits in SCAN_EDITS {
+        let tree = fragmented::<PieceTree>(edits);
+        let text = tree.to_string();
+        group.throughput(Throughput::Bytes(text.len() as u64));
+        group.bench_function(BenchmarkId::new("str chars", edits), |b| {
+            b.iter(|| fold(black_box(&text).chars()))
+        });
+        group.bench_function(BenchmarkId::new("chunks chars", edits), |b| {
+            b.iter(|| fold(black_box(&tree).chunks().flat_map(str::chars)))
+        });
+        group.bench_function(BenchmarkId::new("scanner forward", edits), |b| {
+            b.iter(|| fold(black_box(&tree).scanner(0).unwrap()))
+        });
+        group.bench_function(BenchmarkId::new("scanner backward", edits), |b| {
+            b.iter(|| {
+                let mut scanner = black_box(&tree).scanner(tree.len()).unwrap();
+                fold(std::iter::from_fn(|| scanner.prev()))
+            })
+        });
+    }
+    group.finish();
+}
+
+/// A cheap use of every char: a wrapping sum of their code points.
+fn fold(chars: impl Iterator<Item = char>) -> u32 {
+    chars.fold(0, |sum, c| sum.wrapping_add(c as u32))
+}
+
+/// Making a scanner at 100 random offsets and reading one char there:
+/// what every motion pays per selection before it reads anything.
+fn scanner_seek(c: &mut Criterion) {
+    let mut group = log_scale_group(c, "scanner_seek");
+    for edits in EDITS {
+        let tree = fragmented::<PieceTree>(edits);
+        let offsets = random_offsets(100, tree.len());
+        group.throughput(Throughput::Elements(offsets.len() as u64));
+        group.bench_function(BenchmarkId::new("tree", edits), |b| {
+            b.iter(|| {
+                for &offset in &offsets {
+                    black_box(tree.scanner(black_box(offset)).unwrap().peek());
+                }
+            })
+        });
+    }
+    group.finish();
+}
+
 /// `cursors` sorted, distinct cursor positions in the 10 000-edit
 /// document. Edits must come in document order, without duplicates.
 fn cursor_positions(cursors: usize) -> Vec<usize> {
@@ -365,6 +424,8 @@ criterion_group!(
     offset_to_point,
     multi_cursor,
     typing,
-    read_all
+    read_all,
+    scan_chars,
+    scanner_seek
 );
 criterion_main!(benches);

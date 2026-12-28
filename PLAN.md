@@ -71,7 +71,10 @@ write and still fast ([commands](docs/design/commands.md)).
     `ArrayVec` of 32 levels; tested against the list of pieces;
   - [x] `Scanner` on top: chars both ways, `peek`, `peek_back`,
     `offset`; an `Iterator`; tested against a `String`;
-  - [ ] a micro-benchmark, fresh and fragmented documents.
+  - [x] a micro-benchmark, fresh and fragmented documents
+    ([results](docs/benchmarks.md#scanner));
+  - [ ] tune: the piece text kept in the scanner, an ASCII fast path,
+    one descent per seek.
 - [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
   `Document::run`; the existing movement rebuilt on them, with
   `benches/document.rs` within 10% of today.
