@@ -11,11 +11,14 @@
   packages = with pkgs; [
     git
     cargo-watch
-    # Profiling the benchmarks (see PLAN.md, "Profiling"): valgrind's
+    # Profiling the benchmarks (see docs/benchmarks.md, "Profiling"): valgrind's
     # callgrind counts instructions and simulates caches; perf reads the
     # CPU's own counters (cache and TLB misses, real cycles).
     valgrind
     perf
+    # A language server for markdown: links between the docs (go to
+    # definition, broken-link warnings) in the editor.
+    marksman
   ];
 
   enterShell = ''
