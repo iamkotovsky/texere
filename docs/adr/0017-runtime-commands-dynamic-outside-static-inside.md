@@ -28,4 +28,4 @@ builder type per arm, which a static API can't express directly.
 - Costs land per keystroke (a few allocations) and per selection (one
   virtual call); per char, nothing. A seek alone is 100–200 ns.
 - Checked by a static vs boxed benchmark within the usual budget.
-- See [commands](../design/commands.md#commands-built-at-runtime-a-vim-parser-keymaps).
+- See [commands](../design/commands.md#performance).

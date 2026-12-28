@@ -131,8 +131,29 @@ write and still fast ([commands](docs/design/commands.md)).
 ## Later
 
 - [ ] Telling the editor what changed: a versioned change log
-  (`version`, `changes_since`), and `Outcome`'s fields
+  (`version`, `changes_since`), and what `run` returns besides the
+  patch (whether the command had an effect: vim macros stop when `fw`
+  finds nothing)
   ([ADR 18](docs/adr/0018-a-change-log-instead-of-callbacks.md)).
+- [ ] More command vocabulary, sketched in the first design of
+  `docs/design/commands.md` (see its git history):
+  - patterns: strings (`"fn "`, via a `Scanner::starts_with`), sets of
+    chars (`['(', '[', '{']`), a run of one class (`Same(class_of)`),
+    `Regex` (regex-automata reads chunk by chunk);
+  - motion limits: `.within(Line)` (vim `f` stays on the line),
+    `.or_end()` (a failed rule goes to the edge instead);
+  - targets: `Offset(n)`, `Point { line, column }`;
+  - selection ops: `flip`, `keep_primary`, `select_all`, `keep(…)`
+    (helix `K`), `split_lines`, `add_cursor_below`;
+  - edit ops: `insert_at(side, s)`, `wrap(a, b)`, `replace(f)`;
+  - repeating a whole command, edits included (vim `3dw`, `3dd`);
+  - the escape hatch: a closure form of each op (`motion(|s| …)`,
+    `select_with`, `edit_with`, `over_with`), with `Scanner` line
+    methods for them;
+  - a dry run, `preview(cmd) -> SelectionSet`, to show where a motion
+    would go.
+- [ ] The engine: one scanner for all selections, seeking forward from
+  the previous one instead of from the root.
 - [ ] `presets`: a CUA command set built on the public API, a word
   definition, `TypingGroups` (the word-boundary undo rule).
 - [ ] Conversions: char and UTF-16 columns (UTF-16 for LSP), display
