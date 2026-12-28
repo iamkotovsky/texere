@@ -58,8 +58,18 @@ src/
 ├── history.rs            Transaction, History, lazy groups
 ├── history/tests.rs
 ├── command.rs            Command, SelectionOp, Run, then, Step, prelude
-├── command/{motion,modifier,ops,edit,tests}.rs   go, rules, actions; when,
-│                         fallback, times; collapse; insert, delete
+├── command/
+│   ├── motion.rs         Go, go(…), Travel: a motion end to end
+│   ├── motion/
+│   │   ├── heading.rs    Left, Right, Up, Down, LineStart … TextEnd
+│   │   ├── rule.rs       char rules: by, over, until, through, repeat
+│   │   ├── line.rs       line rules, vertical motion, goal column
+│   │   └── action.rs     Move, Extend, Select, On, Side
+│   ├── modifier.rs       when, fallback, times
+│   ├── ops.rs            collapse, Stay
+│   ├── edit.rs           insert, delete
+│   ├── tests.rs          shared test helpers, the rule model
+│   └── tests/            one file per concept
 ├── document.rs           Document: run, undo/redo, selections
 └── document/tests.rs
 benches/

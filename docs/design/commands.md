@@ -263,7 +263,7 @@ belongs to the head, read when the motion starts there and kept when
 the head is where it ended. Lines come from the line index, only the
 column is walked.
 
-**Built** (`src/command/motion.rs`): `Move`, `.extend()`, `.select()`,
+**Built** (`src/command/motion/action.rs`): `Move`, `.extend()`, `.select()`,
 `.on(Start | End | Anchor)` (`Side`). Only one action per motion: the
 methods exist on `Go<…, Move>` only, so a second one doesn't compile.
 `Move` on a selection moves from the head, without collapsing first.

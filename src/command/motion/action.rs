@@ -1,0 +1,140 @@
+//! Actions: what a motion makes of the selection where it stopped.
+
+use crate::command::sealed::Sealed;
+use crate::selection::Selection;
+
+/// What a motion does with the selection once it knows where it ended:
+/// [`Move`] (the default), [`Extend`], [`Select`], [`On`]. Set with
+/// [`Go::extend`](super::Go::extend), [`Go::select`](super::Go::select),
+/// [`Go::on`](super::Go::on); a motion has one.
+///
+/// ```compile_fail
+/// use texere::command::{go, Right};
+/// let _ = go(Right).extend().select(); // a second action: no such method
+/// ```
+///
+/// Jumps can't repeat (they would land where the first did):
+///
+/// ```compile_fail
+/// use texere::command::{go, LineStart};
+/// let _ = go(LineStart).repeat(2); // no such method for targets
+/// ```
+///
+/// Lines have no char rules either:
+///
+/// ```compile_fail
+/// use texere::command::{go, Down};
+/// let _ = go(Down).over(' '); // no such method for Up and Down
+/// ```
+pub trait Action: Sealed {
+    /// Where the motion starts in `selection`.
+    #[doc(hidden)]
+    fn start(&self, selection: Selection) -> usize;
+    /// The new selection, from the old one, where the motion started
+    /// (`from`) and where it ended (`to`). Every action forgets the goal
+    /// column: moving sideways ends vertical movement.
+    #[doc(hidden)]
+    fn place(&self, old: Selection, from: usize, to: usize) -> Selection;
+}
+
+/// The default action: from the head, the selection becomes a cursor
+/// where the motion ended. A selection doesn't collapse to one of its
+/// ends first: that is an editor's policy, a composition for later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Move;
+
+/// `.extend()`: the head moves, the anchor stays (Shift+arrows, vim
+/// visual mode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Extend;
+
+/// `.select()`: select what the motion went over, from the head to
+/// where it ended; the old anchor is dropped (helix `w`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Select;
+
+/// `.on(side)`: move one end of the selection, the other stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct On(pub Side);
+
+/// The end of a selection that [`On`] moves.
+///
+/// `Start` and `End` are the left and right ends, whichever of anchor
+/// and head they are, and keep that role: in a backward selection
+/// `Start` moves the head. They never cross: an end pushed past the
+/// other collapses the selection there. `Head` moves the head, the same
+/// as [`Extend`] (which is the name to use); `Anchor` may pass the head,
+/// which turns the selection around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Start,
+    End,
+    Head,
+    Anchor,
+}
+
+impl Sealed for Move {}
+impl Sealed for Extend {}
+impl Sealed for Select {}
+impl Sealed for On {}
+
+impl Action for Move {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        selection.head
+    }
+    #[inline]
+    fn place(&self, _old: Selection, _from: usize, to: usize) -> Selection {
+        Selection::cursor(to)
+    }
+}
+
+impl Action for Extend {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        selection.head
+    }
+    #[inline]
+    fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {
+        Selection::new(old.anchor, to)
+    }
+}
+
+impl Action for Select {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        selection.head
+    }
+    #[inline]
+    fn place(&self, _old: Selection, from: usize, to: usize) -> Selection {
+        Selection::new(from, to)
+    }
+}
+
+impl Action for On {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        match self.0 {
+            Side::Start => selection.start(),
+            Side::End => selection.end(),
+            Side::Head => selection.head,
+            Side::Anchor => selection.anchor,
+        }
+    }
+    #[inline]
+    fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {
+        // In a cursor both ends are the same: the anchor counts as the
+        // start, the head as the end.
+        let forward = old.anchor <= old.head;
+        match self.0 {
+            Side::Head => Selection::new(old.anchor, to),
+            Side::Anchor => Selection::new(to, old.head),
+            Side::Start if to >= old.end() => Selection::cursor(old.end()),
+            Side::End if to <= old.start() => Selection::cursor(old.start()),
+            Side::Start if forward => Selection::new(to, old.head),
+            Side::Start => Selection::new(old.anchor, to),
+            Side::End if forward => Selection::new(old.anchor, to),
+            Side::End => Selection::new(to, old.head),
+        }
+    }
+}
