@@ -41,7 +41,8 @@ src/
 │   └── table/{mod,tests}.rs          PieceTable
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
-├── command/{mod,motion,tests}.rs   Command (sealed), Run; go, rules, Move
+├── command/{mod,motion,modifier,ops,tests}.rs   Command, SelectionOp; go, rules,
+│                         actions; when, fallback; collapse
 └── document/{mod,tests}.rs    Document: editing, undo/redo, selections, movement
 benches/
 ├── common/mod.rs         Doc trait over table, tree, ropey, crop

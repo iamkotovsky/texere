@@ -8,7 +8,7 @@
 //! because only the scanner moved.
 
 use super::sealed::Sealed;
-use super::{Command, Run};
+use super::{run_each, Command, Run, SelectionOp};
 use crate::selection::Selection;
 use crate::text::{PieceTree, Scanner};
 
@@ -340,8 +340,12 @@ impl ScanHeading for TextEnd {
 
 /// Jump (if it does), then the rules in order on a scanner. Forgets the
 /// goal column: moving sideways ends vertical movement.
+///
+/// `inline(always)`, as `PieceTree::scanner`: the per-cursor core of
+/// every motion; left to the hint, LLVM kept it a call that returns
+/// its result through memory (go left/right 40.7 → 47.8 ns per cursor).
 impl<D: ScanHeading, R: Rule> Travel<R> for D {
-    #[inline]
+    #[inline(always)]
     fn travel(text: &PieceTree, rules: &R, from: usize, _goal: Option<usize>) -> Option<(usize, Option<usize>)> {
         let at = D::jump(text, from);
         if D::JUMPS && R::IMPLICIT {
@@ -405,14 +409,14 @@ impl<A: LineRule, B: LineRule> LineRule for Chain<A, B> {
 }
 
 impl<R: LineRule> Travel<R> for Up {
-    #[inline]
+    #[inline(always)]
     fn travel(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>) -> Option<(usize, Option<usize>)> {
         vertical(text, rules, from, goal, true)
     }
 }
 
 impl<R: LineRule> Travel<R> for Down {
-    #[inline]
+    #[inline(always)]
     fn travel(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>) -> Option<(usize, Option<usize>)> {
         vertical(text, rules, from, goal, false)
     }
@@ -516,12 +520,14 @@ pub struct On(pub Side);
 /// `Start` and `End` are the left and right ends, whichever of anchor
 /// and head they are, and keep that role: in a backward selection
 /// `Start` moves the head. They never cross: an end pushed past the
-/// other collapses the selection there. `Anchor` may pass the head, which
-/// turns the selection around. (The head is [`Extend`].)
+/// other collapses the selection there. `Head` moves the head, the same
+/// as [`Extend`] (which is the name to use); `Anchor` may pass the head,
+/// which turns the selection around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Start,
     End,
+    Head,
     Anchor,
 }
 
@@ -569,6 +575,7 @@ impl Action for On {
         match self.0 {
             Side::Start => selection.start(),
             Side::End => selection.end(),
+            Side::Head => selection.head,
             Side::Anchor => selection.anchor,
         }
     }
@@ -578,6 +585,7 @@ impl Action for On {
         // start, the head as the end.
         let forward = old.anchor <= old.head;
         match self.0 {
+            Side::Head => Selection::new(old.anchor, to),
             Side::Anchor => Selection::new(to, old.head),
             Side::Start if to >= old.end() => Selection::cursor(old.end()),
             Side::End if to <= old.start() => Selection::cursor(old.start()),
@@ -670,21 +678,19 @@ impl<D: ScanHeading, R, A: Action> Go<D, R, A> {
 
 }
 
-impl<D, R, A: Action> Go<D, R, A> {
+impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
     /// Where this motion takes one selection in `text`.
-    /// `#[inline]` with `run` and `SelectionSet::transform`: compiled in
-    /// the caller's crate, these must land in one codegen unit, or each
-    /// cursor pays calls between them (1.56× the arrow keys without).
-    #[inline]
     ///
     /// The goal column belongs to the head: a motion starting there
     /// reads it, and the new selection keeps the one the motion returns
     /// if the head is where the motion ended (vertical motions return
     /// one, the others `None`, so they forget it).
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection
-    where
-        D: Travel<R>,
-    {
+    ///
+    /// `#[inline]` with `run` and `SelectionSet::transform`: compiled in
+    /// the caller's crate, these must land in one codegen unit, or each
+    /// cursor pays calls between them (1.56× the arrow keys without).
+    #[inline(always)]
+    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
         let from = self.action.start(selection);
         let goal = selection.goal.filter(|_| from == selection.head);
         let Some((to, goal)) = D::travel(text, &self.rules, from, goal) else {
@@ -728,7 +734,6 @@ impl<D, R, A> Sealed for Go<D, R, A> {}
 impl<D: Travel<R>, R, A: Action> Command for Go<D, R, A> {
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
-        let text = cx.text;
-        *cx.selections = cx.selections.transform(|s| self.apply(text, s));
+        run_each(self, cx);
     }
 }

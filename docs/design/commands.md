@@ -334,6 +334,14 @@ the motion runs on the text *after* the insert, on the mapped cursor.
 
 ## Combinators
 
+**Built:** `SelectionOp` (an op on one selection; the modifiers are its
+provided methods, as on `Iterator`), `when`/`otherwise`, `fallback`,
+`collapse(Start | End | Head | Anchor)`, the guards `is_cursor` and
+`is_selection` (any `Fn(&Selection) -> bool`). A modified op is one
+pass over the selections, merged once. `fallback` counts a selection
+as unchanged when its anchor and head are: the goal column is memory,
+not position, or smart Home would stop toggling after `↑`/`↓`.
+
 | combinator | kind | meaning | example |
 |---|---|---|---|
 | `a.then(b)` | chaining | `a`, then `b` on the result | `go(…).select().then(delete())` |

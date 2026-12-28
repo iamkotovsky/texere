@@ -95,7 +95,11 @@ write and still fast ([commands](docs/design/commands.md)).
   - [x] line targets: `LineStart`, `LineEnd`, `TextStart`, `TextEnd`
     (`ScanHeading`): rules after the jump scan into the text; 22% faster
     than End/Home at 1000 cursors;
-  - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
+  - [x] modifiers, part 1: `SelectionOp`, `when`/`otherwise`, `fallback`
+    (unchanged = the same anchor and head), `collapse`, `Side::Head`;
+    the CUA arrows from parts match `move_left`/`move_right` (property
+    test) at +9%;
+  - [ ] modifiers, part 2: `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),
   then `Step::New`/`Join` and edit ops.
 - [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,

@@ -16,7 +16,9 @@ use criterion::{
     AxisScale, BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
     criterion_group, criterion_main,
 };
-use texere::command::{go, Down, Left, LineEnd, LineStart, Right, Up};
+use texere::command::{
+    collapse, go, is_cursor, Down, End, Left, LineEnd, LineStart, Right, SelectionOp, Start, Up,
+};
 use texere::document::Document;
 use texere::selection::{Selection, SelectionSet};
 
@@ -119,6 +121,18 @@ fn go_left_right(c: &mut Criterion) {
     });
 }
 
+/// `left_right` as the CUA arrows built from parts: a cursor moves, a
+/// selection collapses. The cursors here are cursors, so this measures
+/// the guard on top of the motion.
+fn cua_left_right(c: &mut Criterion) {
+    let left = go(Left).when(is_cursor).otherwise(collapse(Start));
+    let right = go(Right).when(is_cursor).otherwise(collapse(End));
+    bench(c, "document_cua_left_right", |doc| {
+        doc.run(right);
+        doc.run(left);
+    });
+}
+
 /// Shift+right and Shift+left: the selection grows by a char and
 /// shrinks back.
 fn shift_left_right(c: &mut Criterion) {
@@ -152,5 +166,5 @@ fn go_home_end(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end);
+criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end);
 criterion_main!(benches);

@@ -16,16 +16,20 @@
 //! assert_eq!(doc.selections().primary().head, 6);
 //! ```
 
+mod modifier;
 mod motion;
+mod ops;
 
 pub use motion::{
     go, Action, AddRule, By, Chain, Direction, Down, Extend, Go, Heading, Implicit, Left, LineEnd,
     LineRule, LineStart, Move, On, Over, Pattern, Right, Rule, ScanHeading, Select, Side, TextEnd,
     TextStart, Through, Travel, Until, Up,
 };
-pub use motion::Side::{Anchor, End, Start};
+pub use motion::Side::{Anchor, End, Head, Start};
+pub use modifier::{is_cursor, is_selection, Fallback, Guard, When};
+pub use ops::{collapse, Collapse, Stay};
 
-use crate::selection::SelectionSet;
+use crate::selection::{Selection, SelectionSet};
 use crate::text::PieceTree;
 
 /// Something [`Document::run`](crate::document::Document::run) can run:
@@ -49,6 +53,62 @@ impl<C: Command + ?Sized> Command for &C {
     fn run(&self, cx: &mut Run<'_>) {
         (**self).run(cx);
     }
+}
+
+/// An op on one selection at a time: a motion, `collapse(…)`, and the
+/// modifiers around them. It works on each selection alone, so a whole
+/// op, however nested, is one pass over the selections, merged once at
+/// the end.
+///
+/// The modifiers are provided methods, as `map` and `filter` are on
+/// `Iterator`: import this trait to use them (`use
+/// texere::command::SelectionOp`).
+///
+/// ```
+/// use texere::command::{collapse, go, is_cursor, Left, SelectionOp, Start};
+/// use texere::document::Document;
+/// use texere::selection::{Selection, SelectionSet};
+///
+/// // The CUA left arrow: a cursor moves, a selection collapses to its start.
+/// let left = go(Left).when(is_cursor).otherwise(collapse(Start));
+/// let mut doc = Document::from_str("hello");
+/// doc.set_selections(SelectionSet::single(Selection::new(1, 4)));
+/// doc.run(&left);
+/// assert_eq!(doc.selections().primary(), Selection::cursor(1));
+/// doc.run(&left);
+/// assert_eq!(doc.selections().primary(), Selection::cursor(0));
+/// ```
+pub trait SelectionOp: Command {
+    /// The selection this op makes of `selection` in `text`.
+    #[doc(hidden)]
+    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection;
+
+    /// This op where `guard` holds, checked on each selection before it
+    /// runs; the other selections stay as they are, unless
+    /// [`otherwise`](When::otherwise) gives them an op of their own.
+    fn when<G: Guard>(self, guard: G) -> When<Self, G>
+    where
+        Self: Sized,
+    {
+        When::new(self, guard)
+    }
+
+    /// This op; and wherever it left a selection unchanged (the same
+    /// anchor and head: the goal column doesn't count), `fallback`.
+    fn fallback<B: SelectionOp>(self, fallback: B) -> Fallback<Self, B>
+    where
+        Self: Sized,
+    {
+        Fallback::new(self, fallback)
+    }
+}
+
+/// `Command::run` for a selection op: `apply` on every selection, then
+/// merge once. Inlined, so the op's whole nest compiles into the loop.
+#[inline]
+fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
+    let text = cx.text;
+    *cx.selections = cx.selections.transform(|s| op.apply(text, s));
 }
 
 /// The document's state while a command runs: what the ops read and

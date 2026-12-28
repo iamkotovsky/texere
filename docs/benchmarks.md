@@ -79,6 +79,7 @@ slower.
 | `go(Down)` + `go(Up)` | 252 ns | 2.5 µs | 24.6 µs | 244 µs |
 | right + left | 105 ns | 454 ns | 3.8 µs | 38.3 µs |
 | `go(Right)` + `go(Left)` | 102 ns | 465 ns | 3.9 µs | 40.6 µs |
+| CUA arrows from parts (`when(is_cursor).otherwise(collapse(…))`) | 102 ns | 467 ns | 4.0 µs | 41.0 µs |
 | Shift+right + Shift+left | 105 ns | 480 ns | 3.8 µs | 37.9 µs |
 | `go(Right).extend()` + `go(Left).extend()` | 110 ns | 464 ns | 4.0 µs | 41.2 µs |
 | End + Home | 182 ns | 2.0 µs | 20.1 µs | 202 µs |
@@ -399,6 +400,17 @@ are steady and the actions are at the budget's edge.
 document benchmark in one binary. At 1000 cursors: `go(…)` 40.6 ns
 against 38.3 (+6.2%), `.extend()` 41.2 against 37.9 (+8.5%); within
 the budget at every cursor count.
+
+**A regression, and the rule it taught.** The vertical motions
+(`ea3569a`) made `go(Left)`/`go(Right)` slower, 40.7 → 47.8 ns per
+cursor, with no new work for them: `Travel::travel` stopped being
+inlined and returned its result through memory. Forcing it inline made
+`Go::apply` fall out instead (62 ns). With `#[inline(always)]` on the
+whole per-cursor path (`PieceTree::scanner`, `walk`, `Travel::travel`,
+`Go::apply`) only the loop is left, and the motions are back within
+budget: 40.7 ns against 37.8 (+8%), the CUA arrows from parts 41.0
+(+9%). The rule: on the per-cursor path, `#[inline]` is not enough;
+each level that grows pushes the one above it out.
 
 ## Open performance work
 

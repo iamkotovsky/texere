@@ -305,6 +305,7 @@ fn any_action() -> impl Strategy<Value = AnyAction> {
         Just(AnyAction::On(Start)),
         Just(AnyAction::On(End)),
         Just(AnyAction::On(Anchor)),
+        Just(AnyAction::On(Head)),
     ]
 }
 
@@ -343,6 +344,7 @@ proptest! {
             AnyAction::On(Start) => sel.start(),
             AnyAction::On(End) => sel.end(),
             AnyAction::On(Anchor) => sel.anchor,
+            AnyAction::On(Head) => sel.head,
             _ => sel.head,
         };
         // `by(n)` in chars: as far as there are, failing only if none.
@@ -356,7 +358,7 @@ proptest! {
         let to = boundaries[to_index];
         match action {
             AnyAction::Move => prop_assert_eq!(new, Selection::cursor(to)),
-            AnyAction::Extend => prop_assert_eq!(new, Selection::new(sel.anchor, to)),
+            AnyAction::Extend | AnyAction::On(Head) => prop_assert_eq!(new, Selection::new(sel.anchor, to)),
             AnyAction::Select => prop_assert_eq!(new, Selection::new(from, to)),
             AnyAction::On(Anchor) => prop_assert_eq!(new, Selection::new(to, sel.head)),
             AnyAction::On(Start) => {
@@ -581,5 +583,103 @@ proptest! {
             text[..jump].trim_end_matches(' ').len()
         };
         prop_assert_eq!(run_target(&text, at, target, skip_spaces), want);
+    }
+}
+
+#[test]
+fn when_runs_the_op_only_where_the_guard_holds() {
+    let mut doc = Document::from_str("abcdefgh");
+    doc.set_selections(SelectionSet::new(Selection::cursor(1), [Selection::new(3, 5)]));
+    doc.run(go(Right).when(is_cursor));
+    assert_eq!(selections_of(&doc), [Selection::cursor(2), Selection::new(3, 5)]); // the selection stays
+    doc.run(go(Right).when(is_cursor).otherwise(collapse(End)));
+    assert_eq!(selections_of(&doc), [Selection::cursor(3), Selection::cursor(5)]);
+}
+
+#[test]
+fn collapse_goes_to_one_end() {
+    let back = Selection::new(5, 2); // anchor 5, head 2
+    for (side, at) in [(Start, 2), (End, 5), (Head, 2), (Anchor, 5)] {
+        assert_eq!(selection_after("hello world", back, collapse(side)), Selection::cursor(at));
+    }
+}
+
+#[test]
+fn on_head_is_extend() {
+    let sel = Selection::new(2, 5);
+    assert_eq!(selection_after("hello world", sel, go(Right).on(Head)), selection_after("hello world", sel, go(Right).extend()));
+}
+
+#[test]
+fn fallback_runs_where_the_op_changed_nothing() {
+    // `until` fails on the first cursor only: the fallback moves just it.
+    let mut doc = doc_with("ab cd x", &[0, 3]);
+    doc.run(go(Right).until('x').when(|s: &Selection| s.head > 0).fallback(go(Right).by(2)));
+    assert_eq!(heads(&doc), [2, 6]);
+}
+
+#[test]
+fn smart_home_toggles_between_the_indentation_and_the_line_start() {
+    let home = go(LineStart).over(' ').fallback(go(LineStart));
+    let mut doc = doc_with("    let x\n    y", &[9]);
+    for want in [4, 0, 4, 0] {
+        doc.run(home);
+        assert_eq!(heads(&doc), [want]);
+    }
+    // After a vertical move the cursor has a goal column; landing where it
+    // is still counts as unchanged, so Home still toggles.
+    let mut doc = doc_with("    let x\n    y", &[15]);
+    doc.run(go(Up)); // to column 5 on the first line, goal 5
+    doc.run(go(LineStart).over(' ')); // to 4
+    doc.run(go(Down)); // to 14, the end of "    y", goal 4
+    doc.run(go(Up)); // back to 4, with goal 4
+    doc.run(home);
+    assert_eq!(heads(&doc), [0]);
+}
+
+/// The document's selections, in order.
+fn selections_of(doc: &Document) -> Vec<Selection> {
+    doc.selections().iter().copied().collect()
+}
+
+proptest! {
+    /// The CUA arrows built from parts behave as the hand-written ones,
+    /// on several cursors and selections at once, with and without Shift:
+    /// the old commands are the model.
+    #[test]
+    fn cua_arrows_from_parts_match_the_hand_written_ones(
+        chars in prop::collection::vec(prop_oneof![Just('a'), Just('é'), Just('\n'), Just('🦀')], 0..30),
+        ends in prop::collection::vec((any::<Index>(), any::<Index>()), 1..5),
+        right in any::<bool>(),
+        shift in any::<bool>(),
+    ) {
+        let text: String = chars.iter().collect();
+        let boundaries = crate::testing::char_boundaries(&text);
+        let mut sels = ends.iter().map(|(a, h)| Selection::new(boundaries[a.index(boundaries.len())], boundaries[h.index(boundaries.len())]));
+        let set = SelectionSet::new(sels.next().unwrap(), sels);
+        let mut old = Document::from_str(&text);
+        old.set_selections(set.clone());
+        let mut new = Document::from_str(&text);
+        new.set_selections(set);
+        match (right, shift) {
+            (false, false) => {
+                old.move_left(false);
+                new.run(go(Left).when(is_cursor).otherwise(collapse(Start)));
+            }
+            (true, false) => {
+                old.move_right(false);
+                new.run(go(Right).when(is_cursor).otherwise(collapse(End)));
+            }
+            (false, true) => {
+                old.move_left(true);
+                new.run(go(Left).extend());
+            }
+            (true, true) => {
+                old.move_right(true);
+                new.run(go(Right).extend());
+            }
+        }
+        prop_assert_eq!(selections_of(&new), selections_of(&old));
+        prop_assert_eq!(new.selections().primary_index(), old.selections().primary_index());
     }
 }
