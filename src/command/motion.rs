@@ -216,32 +216,128 @@ macro_rules! chains {
 }
 chains!(By, Over<P>, Until<P>, Through<P>, Chain<A, B>);
 
-/// What a motion does with the selection once it knows where it ended.
-/// Only [`Move`] for now; `extend`, `select` and `on(…)` come next.
+/// What a motion does with the selection once it knows where it ended:
+/// [`Move`] (the default), [`Extend`], [`Select`], [`On`]. Set with
+/// [`Go::extend`], [`Go::select`], [`Go::on`]; a motion has one.
+///
+/// ```compile_fail
+/// use texere::command::{go, Right};
+/// let _ = go(Right).extend().select(); // a second action: no such method
+/// ```
 pub trait Action: Sealed {
+    /// Where the motion starts in `selection`.
+    #[doc(hidden)]
+    fn start(&self, selection: Selection) -> usize;
     /// The new selection, from the old one, where the motion started
-    /// (`from`) and where it ended (`to`).
+    /// (`from`) and where it ended (`to`). Every action forgets the goal
+    /// column: moving sideways ends vertical movement.
     #[doc(hidden)]
     fn place(&self, old: Selection, from: usize, to: usize) -> Selection;
 }
 
-/// The default action: the selection becomes a cursor where the motion
-/// ended.
+/// The default action: from the head, the selection becomes a cursor
+/// where the motion ended. A selection doesn't collapse to one of its
+/// ends first: that is an editor's policy, a composition for later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Move;
 
+/// `.extend()`: the head moves, the anchor stays (Shift+arrows, vim
+/// visual mode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Extend;
+
+/// `.select()`: select what the motion went over, from the head to
+/// where it ended; the old anchor is dropped (helix `w`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Select;
+
+/// `.on(side)`: move one end of the selection, the other stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct On(pub Side);
+
+/// The end of a selection that [`On`] moves.
+///
+/// `Start` and `End` are the left and right ends, whichever of anchor
+/// and head they are, and keep that role: in a backward selection
+/// `Start` moves the head. They never cross: an end pushed past the
+/// other collapses the selection there. `Anchor` may pass the head, which
+/// turns the selection around. (The head is [`Extend`].)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Start,
+    End,
+    Anchor,
+}
+
 impl Sealed for Move {}
+impl Sealed for Extend {}
+impl Sealed for Select {}
+impl Sealed for On {}
 
 impl Action for Move {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        selection.head
+    }
     #[inline]
     fn place(&self, _old: Selection, _from: usize, to: usize) -> Selection {
         Selection::cursor(to)
     }
 }
 
+impl Action for Extend {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        selection.head
+    }
+    #[inline]
+    fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {
+        Selection::new(old.anchor, to)
+    }
+}
+
+impl Action for Select {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        selection.head
+    }
+    #[inline]
+    fn place(&self, _old: Selection, from: usize, to: usize) -> Selection {
+        Selection::new(from, to)
+    }
+}
+
+impl Action for On {
+    #[inline]
+    fn start(&self, selection: Selection) -> usize {
+        match self.0 {
+            Side::Start => selection.start(),
+            Side::End => selection.end(),
+            Side::Anchor => selection.anchor,
+        }
+    }
+    #[inline]
+    fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {
+        // In a cursor both ends are the same: the anchor counts as the
+        // start, the head as the end.
+        let forward = old.anchor <= old.head;
+        match self.0 {
+            Side::Anchor => Selection::new(to, old.head),
+            Side::Start if to >= old.end() => Selection::cursor(old.end()),
+            Side::End if to <= old.start() => Selection::cursor(old.start()),
+            Side::Start if forward => Selection::new(to, old.head),
+            Side::Start => Selection::new(old.anchor, to),
+            Side::End if forward => Selection::new(old.anchor, to),
+            Side::End => Selection::new(to, old.head),
+        }
+    }
+}
+
 /// A motion: a direction, rules and an action. Made by [`go`], then
 /// added to with [`by`](Self::by), [`over`](Self::over),
-/// [`until`](Self::until), [`through`](Self::through). Its type spells
+/// [`until`](Self::until), [`through`](Self::through), and given an
+/// action with [`extend`](Self::extend), [`select`](Self::select) or
+/// [`on`](Self::on), anywhere among the rules. Its type spells
 /// what it does (`Go<Right, Chain<Over<…>, Until<char>>, Move>`), so the
 /// compiler builds one loop for it, as for an iterator chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,12 +408,37 @@ impl<D: Direction, R: Rule, A: Action> Go<D, R, A> {
     /// cursor pays calls between them (1.56× the arrow keys without).
     #[inline]
     fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
-        let from = selection.head;
+        let from = self.action.start(selection);
         let mut scanner = text.scanner(from).expect("selections fit the text");
         if !self.rules.apply::<D>(&mut scanner) {
             return selection;
         }
         self.action.place(selection, from, scanner.offset())
+    }
+}
+
+impl<D: Direction, R: Rule> Go<D, R, Move> {
+    /// Move the head, keep the anchor: Shift+arrows.
+    pub fn extend(self) -> Go<D, R, Extend> {
+        self.act(Extend)
+    }
+
+    /// Select what the motion goes over, from the head.
+    pub fn select(self) -> Go<D, R, Select> {
+        self.act(Select)
+    }
+
+    /// Move one end of the selection: [`Start`](Side::Start),
+    /// [`End`](Side::End) or [`Anchor`](Side::Anchor).
+    pub fn on(self, side: Side) -> Go<D, R, On> {
+        self.act(On(side))
+    }
+
+    /// The same motion with another action. Only from `Move`, so a
+    /// motion can't be given two (`go(Right).extend().select()` doesn't
+    /// compile).
+    fn act<B: Action>(self, action: B) -> Go<D, R, B> {
+        Go { direction: self.direction, rules: self.rules, action }
     }
 }
 

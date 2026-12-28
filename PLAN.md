@@ -80,7 +80,10 @@ write and still fast ([commands](docs/design/commands.md)).
   `benches/document.rs` within 10% of today:
   - [x] `go(Right|Left)` with `by`, `over`, `until`, `through`, the move
     action; a sealed `Command`; `Document::run` (`src/command/`);
-  - [ ] actions: `extend`, `select`, `on(…)`;
+  - [x] actions: `extend`, `select`, `on(Start | End | Anchor)`; the
+    Shift+arrow budget: +9.3% (+10.0% with one codegen unit);
+  - [ ] measure the budget with `codegen-units = 1`: with 16 units the
+    same code moves by 6% when other benchmarks are added;
   - [x] the budget benchmark: `go(Right)`/`go(Left)` against
     `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-goright-goleft-against-the-arrows));
   - [x] make a scanner cheap to create: no stored path in the walk,

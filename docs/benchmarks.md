@@ -361,6 +361,22 @@ runs, default build):
 The other document benchmarks didn't move (`transform` is theirs too):
 a char + undo 385 ns, ↓↑ 400 ns, End/Home 203 ns at one cursor.
 
+Shift+arrows (`document_shift_left_right` against
+`document_go_shift_left_right`, `.extend()`), and a warning about
+measuring in 16 codegen units. At 1000 cursors:
+
+| build, groups in the binary | arrows | `go(…)` | Shift | `go(…).extend()` |
+|---|---|---|---|---|
+| default, all four groups | 39.4 ns | 46.0 ns (+17%) | 39.6 ns | 47.3 ns (+19%) |
+| default, only the plain pair | 39.6 ns | 43.6 ns (+10%) | | |
+| default, only the Shift pair | | | 39.6 ns | 43.3 ns (+9%) |
+| `codegen-units = 1`, all four | 37.2 ns | 41.0 ns (+10%) | 37.4 ns | 41.2 ns (+10%) |
+
+The same motion code measures 43.6 or 46.0 ns depending on which other
+functions the benchmark binary holds: they change how the crate is cut
+into codegen units, and so what gets inlined. With one unit the numbers
+are steady and the actions are at the budget's edge.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

@@ -110,6 +110,23 @@ fn go_left_right(c: &mut Criterion) {
     });
 }
 
+/// Shift+right and Shift+left: the selection grows by a char and
+/// shrinks back.
+fn shift_left_right(c: &mut Criterion) {
+    bench(c, "document_shift_left_right", |doc| {
+        doc.move_right(true);
+        doc.move_left(true);
+    });
+}
+
+/// `shift_left_right` through the command API: `.extend()`.
+fn go_shift_left_right(c: &mut Criterion) {
+    bench(c, "document_go_shift_left_right", |doc| {
+        doc.run(go(Right).extend());
+        doc.run(go(Left).extend());
+    });
+}
+
 /// End and Home: the line of every cursor and its range.
 fn home_end(c: &mut Criterion) {
     bench(c, "document_home_end", |doc| {
@@ -118,5 +135,5 @@ fn home_end(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, left_right, go_left_right, home_end);
+criterion_group!(benches, typing, type_and_undo, up_down, left_right, go_left_right, shift_left_right, go_shift_left_right, home_end);
 criterion_main!(benches);

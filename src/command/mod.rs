@@ -19,9 +19,10 @@
 mod motion;
 
 pub use motion::{
-    go, Action, AddRule, By, Chain, Direction, Go, Implicit, Left, Move, Over, Pattern, Right, Rule,
-    Through, Until,
+    go, Action, AddRule, By, Chain, Direction, Extend, Go, Implicit, Left, Move, On, Over, Pattern,
+    Right, Rule, Select, Side, Through, Until,
 };
+pub use motion::Side::{Anchor, End, Start};
 
 use crate::selection::SelectionSet;
 use crate::text::PieceTree;

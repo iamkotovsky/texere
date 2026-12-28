@@ -249,6 +249,11 @@ go(Offset(42))  go(Point { line: 3, column: 0 })
 
 ### What happens to the selection: actions
 
+**Built** (`src/command/motion.rs`): `Move`, `.extend()`, `.select()`,
+`.on(Start | End | Anchor)` (`Side`). Only one action per motion: the
+methods exist on `Go<…, Move>` only, so a second one doesn't compile.
+`Move` on a selection moves from the head, without collapsing first.
+
 The rules say *where*. The action says *which end moves there and what
 happens to the other one*. An action is a field of the motion builder,
 not a step, so it can be written anywhere among the motion's rules
