@@ -2,7 +2,7 @@
 
 The `document` layer (`src/document/`): text, selections and history
 tied together; the editor-facing API today. The command API that is
-to replace its commands is drafted in `API-SKETCH.md`.
+to replace its commands is designed in [commands](commands.md).
 
 Decisions: [4](../adr/0004-result-for-stale-input-panic-for-bugs.md) errors, [10](../adr/0010-selections-will-belong-to-views.md) views, [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md)–[19](../adr/0019-conditions-and-repetition.md) the command API.
 

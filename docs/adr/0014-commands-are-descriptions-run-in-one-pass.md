@@ -34,4 +34,4 @@ the tree, so the engine controls seeking.
 ## Consequences
 - The existing movement must be rebuilt on it within 10% of today's
   benchmark numbers; that's the check that the design is fast enough.
-- See [API-SKETCH](../../API-SKETCH.md), sections 4–8 and 11.
+- See [commands](../design/commands.md).

@@ -28,4 +28,4 @@ composed patch, or `None` when `v` is too old and they must resync.
   LSP `didChange`).
 - The log needs a bound; a consumer too far behind does a full resync.
 - It's not the history: history merges, drops and trims steps.
-- See [API-SKETCH](../../API-SKETCH.md), section 13.1.
+- See [commands](../design/commands.md#later-and-where-it-plugs-in).

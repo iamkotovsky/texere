@@ -16,7 +16,8 @@ texere
 
 The design of each layer is in [`design/`](design/): [text](design/text.md),
 [change](design/change.md), [selection](design/selection.md),
-[history](design/history.md), [document](design/document.md).
+[history](design/history.md), [document](design/document.md), and the
+command API, designed but not built yet: [commands](design/commands.md).
 
 File layout: a module with tests is a folder, `mod.rs` for the code and
 `tests.rs` for its tests (`src/change/`, `src/text/tree/`). Helpers

@@ -30,4 +30,4 @@ Rust keywords, and keep different ideas apart.
 ## Consequences
 - Open names: `otherwise`, `fallback`, and `by` (units) / `repeat` (a
   motion's rules) / `times` (an op).
-- See [API-SKETCH](../../API-SKETCH.md), section 4.1.
+- See [commands](../design/commands.md#terms-and-grammar).

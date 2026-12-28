@@ -11,9 +11,8 @@ and *how* live in the docs:
 | doc | what's in it |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | modules, files, how a change flows, errors |
-| [docs/design/](docs/design/) | one file per layer: [text](docs/design/text.md), [change](docs/design/change.md), [selection](docs/design/selection.md), [history](docs/design/history.md), [document](docs/design/document.md) |
+| [docs/design/](docs/design/) | one file per layer: [text](docs/design/text.md), [change](docs/design/change.md), [selection](docs/design/selection.md), [history](docs/design/history.md), [document](docs/design/document.md), [commands](docs/design/commands.md) (designed, not built yet) |
 | [docs/adr/](docs/adr/) | decision records: why things are the way they are, and what was rejected |
-| [API-SKETCH.md](API-SKETCH.md) | the command API, a draft under discussion |
 | [docs/benchmarks.md](docs/benchmarks.md) | how we measure, results, profiling, lessons |
 | [docs/testing.md](docs/testing.md) | testing strategy and lessons |
 | [docs/references.md](docs/references.md) | papers, editors and libraries we learned from |
@@ -28,7 +27,7 @@ and *how* live in the docs:
   other as possible.
 - Mechanism, not policy: texere gives every editor the building blocks
   (text, selections, history, a fast way to run commands); what keys
-  mean is the editor's choice (API-SKETCH, section 1).
+  mean is the editor's choice ([commands](docs/design/commands.md)).
 
 ## Non-goals (for now)
 
@@ -59,14 +58,14 @@ and *how* live in the docs:
 ## Now: the command API
 
 Designing how editors describe commands, so that motions are easy to
-write and still fast ([API-SKETCH.md](API-SKETCH.md)).
+write and still fast ([commands](docs/design/commands.md)).
 
 - [x] Sketch: principle, layers, terms and grammar, gallery (CUA, vim,
   helix, Emacs), runtime-built commands, speed budget.
 - [x] Settle the modifier names: `otherwise`, `fallback`, `by` (a rule) /
   `repeat` / `times` ([ADR 19](docs/adr/0019-conditions-and-repetition.md)).
-- [ ] Move the decisions into `docs/design/commands.md`; API-SKETCH.md
-  goes away.
+- [x] Move the decisions into `docs/design/commands.md`; the sketch is
+  gone.
 - [ ] `Scanner` in the text layer: both directions, an `ArrayVec` walk
   stack; tested against a `String`, a micro-benchmark.
 - [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
@@ -89,7 +88,8 @@ write and still fast ([API-SKETCH.md](API-SKETCH.md)).
 ## Later
 
 - [ ] Telling the editor what changed: a versioned change log
-  (`version`, `changes_since`), and `Outcome`'s fields (API-SKETCH 13.1).
+  (`version`, `changes_since`), and `Outcome`'s fields
+  ([ADR 18](docs/adr/0018-a-change-log-instead-of-callbacks.md)).
 - [ ] `presets`: a CUA command set built on the public API, a word
   definition, `TypingGroups` (the word-boundary undo rule).
 - [ ] Conversions: char and UTF-16 columns (UTF-16 for LSP), display

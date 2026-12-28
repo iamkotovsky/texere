@@ -1,15 +1,18 @@
-# texere: architecture and command API (sketch)
+# Commands
 
-A draft for discussion, not a decision. Nothing here is implemented;
-the code below shows the *shape* of the API, not working Rust. Once we
-agree, the decisions move into `docs/design/commands.md` and this file
-goes away.
+How editors describe what to do with the text and the selections, and
+how texere runs it. **Designed, not implemented yet:** the code here
+shows the shape of the API, not working Rust.
 
-Decided points are recorded as ADRs 13–19 in `docs/adr/`.
+Decisions: [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md) mechanism vs policy,
+[14](../adr/0014-commands-are-descriptions-run-in-one-pass.md) commands as descriptions,
+[15](../adr/0015-command-vocabulary.md) vocabulary,
+[16](../adr/0016-the-caller-decides-undo-steps.md) undo steps,
+[17](../adr/0017-runtime-commands-dynamic-outside-static-inside.md) runtime commands,
+[18](../adr/0018-a-change-log-instead-of-callbacks.md) change log (proposed),
+[19](../adr/0019-conditions-and-repetition.md) conditions and repetition.
 
----
-
-## 1. The principle: mechanism in texere, policy in the editor
+## The principle: mechanism in texere, policy in the editor
 
 texere gives what every editor needs, done well and fast. Each editor
 decides what its keys *mean*.
@@ -26,9 +29,7 @@ Test for "is it texere's job?": would two editors want it to work
 differently? If so, texere offers the building blocks (and maybe a
 default), never the only version.
 
----
-
-## 2. Layers
+## Layers
 
 ```text
                 ┌──────────────────────────────────────────────────┐
@@ -39,9 +40,9 @@ default), never the only version.
   │ document    Document: text + selections + history; run, undo,    │
   │             redo, save marker. The one place that changes state. │
   ├──────────────────────────────────────────────────────────────────┤
-  │ command     the builders (go, insert, delete, …), combinators    │
-  │   (new)     (then, when, times, or), and the engine that runs a  │
-  │             command over every selection                         │
+  │ command     the builders (go, insert, delete, …), modifiers      │
+  │   (new)     (when, otherwise, fallback, times), then, and the    │
+  │             engine that runs a command over every selection      │
   ├────────────────────┬──────────────────────┬──────────────────────┤
   │ selection          │ history              │ text                 │
   │ Selection,         │ Transaction, History │ PieceTree,           │
@@ -50,23 +51,16 @@ default), never the only version.
   ├────────────────────┴──────────────────────┴──────────────────────┤
   │ change      Patch, Edit: the currency between all layers         │
   └──────────────────────────────────────────────────────────────────┘
-  presets (optional): basic/CUA commands, a word definition,
+  presets (optional, later): basic/CUA commands, a word definition,
   TypingGroups (the word-boundary undo rule), built only on public API
 ```
 
-What's new:
+New: `text::Scanner` and patterns, the `command` module, `Step` and
+lazy groups in history, and later `presets` (today's `move_*` and
+`delete_*`, moved out of `Document`). Unchanged: `change`, the piece
+tree, `Selection`/`SelectionSet`, the history machinery.
 
-- **`text::Scanner`**: a reading position (section 3).
-- **`command`**: describing what to do (sections 4–8).
-- **`Step`** in history: the caller decides about undo steps (section 9).
-- **`presets`**: today's `move_*`/`delete_*`, moved out of `Document`.
-
-What stays as it is: `change`, the piece tree, `Selection`/`SelectionSet`,
-and the history machinery.
-
----
-
-## 3. The base: `Scanner` (text layer)
+## The base: `Scanner` (text layer)
 
 A position in the text that reads chars in both directions. Seeking
 costs O(log n) once; after that each char is O(1): inside a chunk it's
@@ -86,7 +80,7 @@ impl Scanner<'_> {
 
 Not "Cursor": in this API a cursor is the caret (`Selection::cursor`,
 `add_cursor`). Most code never names `Scanner`; only hand-written
-motions (section 10) see it.
+motions ([the escape hatch](#the-escape-hatch-immediate-style)) see it.
 
 **Patterns.** One trait, the way `str::find` takes a `Pattern`:
 
@@ -99,16 +93,14 @@ motions (section 10) see it.
 | `Same(class_of)` | a run of chars of one class (the class of the first one) |
 | later: `Regex` | via `regex-automata`, which reads chunk by chunk |
 
----
-
-## 4. The idea: a command is a *description*, run in one pass
+## A command is a description, run in one pass
 
 Like iterators: building a chain does nothing yet. `doc.run(cmd)`
 consumes it, the way `collect()` consumes an iterator.
 
 ```text
-iterator:  source       →  adapters (map, filter)      →  consumer (collect)
-command:   selections   →  ops (motions, edits)     →  doc.run
+iterator:  source       →  adapters (map, filter)  →  consumer (collect)
+command:   selections   →  ops (motions, edits)    →  doc.run
 ```
 
 A command is a sequence of **ops**, of two kinds:
@@ -123,16 +115,16 @@ A command is a sequence of **ops**, of two kinds:
 ```text
 for each op:
     selection op: for each selection: seek a Scanner, scan → new selection
-                     then normalize (sort, merge)
+                  then normalize (sort, merge)
     edit op:      for each selection: → Option<Edit>
-                     → one Patch → apply to the text → map the selections
+                  → one Patch → apply to the text → map the selections
 the patches of all edit ops → composed into ONE undo step
-return Outcome { patch, … }      (for views, LSP, syntax highlighting)
+return an Outcome (its fields are open, see "Later")
 ```
 
 So one `doc.run` is one undo step at most, however many ops it has.
 
-### 4.1 Terms and grammar
+## Terms and grammar
 
 From small to large:
 
@@ -204,21 +196,19 @@ The semantics:
 7. **`fallback` is checked *after* an op:** wherever the op left a
    selection unchanged, the fallback op runs. A different question
    from `when`, so a clearly different name.
-8. **Repetition on three levels** (ADR 19). `.by(n)` is a *rule*: step
-   n units (`go(Right).by(3)`: three chars); a motion with no rules has
-   an implicit `by(1)`. `.repeat(n)` repeats a *motion*, everything on
-   its left (`go(Right).over(word).over(blank).repeat(3)`: three words,
-   as one motion). `.times(n)` repeats an *op*, effects included (vim
+8. **Repetition on three levels.** `.by(n)` is a *rule*: step n units
+   (`go(Right).by(3)`: three chars); a motion with no rules has an
+   implicit `by(1)`. `.repeat(n)` repeats a *motion*, everything on its
+   left (`go(Right).over(word).over(blank).repeat(3)`: three words, as
+   one motion). `.times(n)` repeats an *op*, effects included (vim
    `3dd`).
 9. **`.step(…)` belongs to the whole command:** one undo step, `New` or
    joining the open one. Commands with only selection ops never touch
    history.
 
----
+## Selection ops: `go(…)`
 
-## 5. Selection ops: `go(…)`
-
-### 5.1 Where the head goes: direction, unit, rules
+### Where the head goes: direction, unit, rules
 
 ```rust
 go(Right)                      // one char right: an implicit .by(1)
@@ -246,18 +236,18 @@ go(Offset(42))  go(Point { line: 3, column: 0 })
   feature. `Up`/`Down` use the `Line` unit, which reads and keeps the
   goal column.
 
-### 5.2 What happens to the selection: actions
+### What happens to the selection: actions
 
-The scan says *where*. The action says *which end moves there and what
+The rules say *where*. The action says *which end moves there and what
 happens to the other one*. An action is a field of the motion builder,
 not a step, so it can be written anywhere among the motion's rules
-(but before any modifier, see 4.1).
+(but before any modifier).
 
 | builder | anchor | head | used for |
 |---|---|---|---|
-| `go(…)` (default) | collapses to the head | scan end | arrows, vim normal mode |
-| `go(…).extend()` | stays | scan end | Shift+arrows, vim visual mode |
-| `go(…).select()` | scan start | scan end | helix `w`: select what it moved over |
+| `go(…)` (default) | collapses to the head | where the motion ends | arrows, vim normal mode |
+| `go(…).extend()` | stays | where the motion ends | Shift+arrows, vim visual mode |
+| `go(…).select()` | where the motion starts | where it ends | helix `w`: select what it moved over |
 | `go(…).on(Start)` | | | moves the **start** end: shrink or grow from the left |
 | `go(…).on(End)` | | | the same for the right end |
 | `go(…).on(Anchor)` | | | moves the anchor |
@@ -267,7 +257,7 @@ are `while`, `loop`, `if`, `in`). That's why moving is the default and
 the rule names are `over`/`until`/`through`.
 
 ```rust
-// your "Shrink(Right/Left)":
+// shrinking and growing
 go(Right).on(Start)                       // shrink from the left by a char
 go(Left).on(End)                          // shrink from the right
 go(Left).on(Start)                        // grow to the left
@@ -276,9 +266,9 @@ go(Right).over(blank).on(Start).then(go(Left).over(blank).on(End))
 ```
 
 When a shrink would cross the other end, the selection collapses there;
-ends never cross (as in mapping, rule B).
+ends never cross (as in mapping, [ADR 8](../adr/0008-mapped-selections-keep-their-text.md)).
 
-### 5.3 Other selection ops, without scanning
+### Other selection ops, without scanning
 
 ```rust
 collapse(Start) / collapse(End) / collapse(Head)   // CUA ← on a selection
@@ -290,9 +280,7 @@ keep(|text_of_sel| …)   // helix K: drop selections that don't match
 split_lines()           // helix: one selection per line
 ```
 
----
-
-## 6. Edit ops
+## Edit ops
 
 ```rust
 insert("x")                 // replace each selection with "x" (typing)
@@ -314,9 +302,7 @@ go(LineEnd).then(insert("\n"))                       // vim o (open a line below
 The order of ops is the order of effects: in `insert("()").then(go(Left))`
 the motion runs on the text *after* the insert, on the mapped cursor.
 
----
-
-## 7. Combinators
+## Combinators
 
 | combinator | kind | meaning | example |
 |---|---|---|---|
@@ -325,17 +311,15 @@ the motion runs on the text *after* the insert, on the mapped cursor.
 | `a.when(g).otherwise(b)` | modifier, checked before | `a` where `g` holds, `b` elsewhere | CUA ← below |
 | `a.fallback(b)` | modifier, checked after | `a`; where it changed nothing, `b` | smart Home below |
 | `a.times(n)` | modifier | the op `n` times, effects included | vim `3dd` |
-| `m.repeat(n)` | motion only | the motion's rules `n` times, as one motion | `3w` as one motion |
+| `m.repeat(n)` | motion only | the motion `n` times, as one motion | `3w` as one motion |
 | `cmd.step(s)` | command only | `Step::New` (default) or `Step::Join` | typing |
 
 `when` is not `filter`: the other selections are kept, just not changed
 by `a`. Dropping selections is `keep(…)`.
 
----
+## A gallery: the same building blocks, different editors
 
-## 8. A gallery: the same building blocks, three editors
-
-### CUA (VS Code-like): the `presets::basic` set
+### CUA (VS Code-like), as a later `presets::basic` set
 
 ```rust
 let blank = |c: char| c == ' ' || c == '\t';
@@ -380,7 +364,7 @@ doc.run(go(Right).through(c).within(Line));           // f{c}
 doc.run(w.select().then(delete()));                   // dw
 doc.run(e.select().then(delete()).then(insert_mode)); // cw (insert mode is the editor's)
 doc.run(go(LineStart).then(go(Down).select()).then(delete()));   // dd
-doc.run(go(Down).by(5));                             // 5j
+doc.run(go(Down).by(5));                              // 5j
 // insert mode: one undo step for the whole session
 doc.run(insert("h").step(Step::New));   // the first key after `i`
 doc.run(insert("i").step(Step::Join));  // every key after it
@@ -401,9 +385,7 @@ doc.run(keep_primary());                                        // ,
 doc.run(go(LineEnd).select().then(delete()));     // C-k (the kill ring is the editor's)
 ```
 
----
-
-## 9. Undo steps: `Step::New` / `Step::Join`
+## Undo steps: `Step::New` / `Step::Join`
 
 The caller decides what *should* be one undo step; history decides
 what *can* be. History already refuses a merge when something was
@@ -423,9 +405,7 @@ point.
   `Join` costs O(1) and long vim insert sessions stay cheap. This
   replaces `MAX_GROUP_EDITS`.
 
----
-
-## 10. The escape hatch: immediate style
+## The escape hatch: immediate style
 
 Every op has a closure form, for anything the builders can't say.
 It's the same machinery: a closure is just another op.
@@ -446,9 +426,7 @@ doc.run(edit_with(|s: &mut Scanner, sel: Selection| Some(Edit::new(sel.range(), 
 go(Right).over_with(|s: &mut Scanner| { /* … */ })
 ```
 
----
-
-## 11. Speed: where it's won, and the budget
+## Speed: where it's won, and the budget
 
 | how a command is built | cost per char scanned | cost per selection |
 |---|---|---|
@@ -471,12 +449,13 @@ go(Right).over_with(|s: &mut Scanner| { /* … */ })
   can reuse one `Scanner` and seek *forward* from the previous
   selection instead of from the root.
 
-**Budget.** The existing commands get rebuilt in `presets::basic` on
-top of this API. `benches/document.rs` must stay within about 10% of
-today's numbers: →← 119 ns, ↓↑ 397 ns, End/Home 203 ns, a typed char
-plus undo 370 ns, per cursor. That's the middle point, made measurable.
+**Budget.** The existing commands get rebuilt on top of this API.
+`benches/document.rs` must stay within about 10% of today's numbers:
+→← 119 ns, ↓↑ 397 ns, End/Home 203 ns, a typed char plus undo 370 ns,
+per cursor. That's the middle point between easy and fast, made
+measurable.
 
-### 11.1 Commands built at runtime (a vim parser, keymaps)
+### Commands built at runtime (a vim parser, keymaps)
 
 What a user types (`d3w`, `f{c}`) is mostly **values**: the count and
 the char are runtime arguments to static builders (`repeat(n)`,
@@ -516,13 +495,7 @@ the per-char loop always lives inside a concrete rule. A seek costs
 Checked by benchmark: the same motion static and boxed, within the
 usual budget.
 
-Later, for commands defined outside Rust (config files, scripts): a
-data form (`enum MotionSpec { … }`) that the engine interprets and that
-implements the same traits.
-
----
-
-## 12. `Document` after this
+## `Document` after this
 
 ```rust
 impl Document {
@@ -533,7 +506,7 @@ impl Document {
     fn set_selections(&mut self, s: SelectionSet);     // snapped to char boundaries
 
     // the one entry point for commands
-    fn run(&mut self, command: impl Command) -> Outcome;   // Outcome { patch: Option<Patch>, … }
+    fn run(&mut self, command: impl Command) -> Outcome;
 
     // history
     fn undo(&mut self) -> Option<Patch>;    fn redo(&mut self) -> Option<Patch>;
@@ -543,18 +516,19 @@ impl Document {
 }
 ```
 
-Gone from `Document`, now in `presets::basic` as commands: `move_left`,
-`move_right`, `move_up`, `move_down`, `move_line_start`, `move_line_end`,
+Gone from `Document`, rebuilt as commands: `move_left`, `move_right`,
+`move_up`, `move_down`, `move_line_start`, `move_line_end`,
 `move_text_start`, `move_text_end`, `delete_backward`, `delete_forward`,
 `paste`, and `MAX_GROUP_EDITS` with the built-in word rule.
 `add_cursor` becomes a command, or stays as a convenience.
 
----
-
-## 13. Later, and where it plugs in
+## Later, and where it plugs in
 
 | | where it plugs in |
 |---|---|
+| telling the editor what changed | a versioned change log, `version()` and `changes_since(v)`, pulled by consumers ([ADR 18](../adr/0018-a-change-log-instead-of-callbacks.md)); designed later |
+| `Outcome`'s fields | what the immediate caller needs, e.g. whether the command had an effect (vim macros abort when `fw` finds nothing); **open** |
+| `presets` | the CUA set above, a word definition, `TypingGroups` |
 | graphemes | a unit for `go(…)` (`.graphemes()`), behind a feature |
 | columns in UTF-16 and display cells | the `Line` unit (goal column) and `go(Point{…})` |
 | views (splits) | `run` works on `(text, a view's selections)`; edits map the other views' selections too |
@@ -563,64 +537,3 @@ Gone from `Document`, now in `presets::basic` as commands: `move_left`,
 | undo tree | history only; `Step` stays |
 | commands from config files | an interpreted enum that implements `Command` |
 | a dry run (`preview(cmd) -> SelectionSet`) | for showing where a motion would go |
-
-### 13.1 Telling the editor what changed (intention, design later)
-
-Views, syntax highlighting, LSP, other views' selections and search
-results all need to learn about every text change. Three ways were
-weighed:
-
-- **a returned value** (`run() -> Outcome` carrying the patch): simple,
-  but every caller (`run`, `undo`, `redo`, later reload or LSP edits)
-  must forward it, and one forgotten place silently desyncs a consumer;
-- **notifications** (callbacks): complete, but callbacks run inside a
-  `&mut` borrow of the document (no reading or editing it from there),
-  need `Rc<RefCell<…>>` in subscribers, and hide ordering;
-- **a change log with versions**: the intended way.
-
-The intention: the document numbers its text versions and logs every
-patch it applies, in the funnel, so no source of change can be missed.
-Consumers keep the last version they saw and pull when ready:
-
-```rust
-doc.version() -> u64
-doc.changes_since(v) -> Option<Patch>   // one composed patch v → now; None: too old, resync
-doc.selections_version() -> u64         // for scrolling
-```
-
-Patches compose, so "everything since v" is one patch: batched LSP
-`didChange`, an off-screen view catching up in one step. The log is
-bounded (old entries dropped or composed); a consumer too far behind
-does a full resync. It's not the history: history merges, drops and
-trims steps, while the log is the plain sequence of applied patches.
-
-`Outcome` then only carries what the immediate caller needs, such as
-whether the command had an effect (vim macros abort when `fw` finds
-nothing). Its exact fields are open.
-
----
-
-## 14. Decided, and open
-
-Decided:
-
-- **Directions:** `Left`/`Right` (text order), `Up`/`Down`.
-- **CUA ←/→:** `go(Left).when(is_cursor).otherwise(collapse(Start))`; no
-  special `or_collapse` action.
-- **`.then` only chains ops;** a motion is an op by itself.
-- **`.step(…)` on the command,** not a separate `run_joined`.
-- **Rule names:** `over` / `until` / `through`.
-- **Conditions and repetition** (ADR 19): `otherwise` (guard, before),
-  `fallback` (result, after); `by(n)` a rule (implicit `by(1)`),
-  `repeat` on motions, `times` on ops.
-- **Runtime-built commands:** counts and chars as values; `.boxed()`
-  for choosing between motions/operators; a data form later.
-- **Telling the editor about changes:** a versioned change log, pulled by
-  consumers (13.1); not callbacks, and not only a returned value.
-- **`presets`:** later; for now the existing commands get rebuilt
-  wherever the benchmarks need them.
-
-Open:
-
-1. **`Outcome`'s fields,** and the change log's details (bound, API):
-   scheduled for later; the intention is in 13.1.
