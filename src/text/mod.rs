@@ -1,12 +1,6 @@
-//! Text storage over append-only UTF-8 buffers.
-//!
-//! Two implementations with the same API:
-//!
-//! - [`PieceTree`]: a B-tree of pieces with byte and line-break metrics,
-//!   O(log n) lookups and edits. The one `Document` uses.
-//! - [`PieceTable`]: a plain `Vec` of pieces, O(pieces) lookups. Simple
-//!   enough to trust, so it is the model the tree is tested against, and
-//!   the baseline it is benchmarked against.
+//! Text storage over append-only UTF-8 buffers: [`PieceTree`], a B-tree
+//! of pieces with byte and line-break metrics, O(log n) lookups and
+//! edits.
 //!
 //! ```text
 //! buffers:  [0] "hello world"          (original, never changes)
@@ -20,9 +14,7 @@
 mod buffer;
 mod piece;
 mod position;
-mod table;
 mod tree;
 
 pub use position::{Bias, Point, PositionError};
-pub use table::PieceTable;
 pub use tree::{PieceTree, Scanner};

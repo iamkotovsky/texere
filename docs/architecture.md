@@ -8,7 +8,7 @@ through the layers, and how errors are handled.
 ```
 texere
 ├── change/      Edit, Patch: build, apply, map_pos, invert, compose
-├── text/        PieceTree (and PieceTable, the test model), buffers, positions
+├── text/        PieceTree, buffers, positions
 ├── selection/   Selection { anchor, head, goal }, SelectionSet
 ├── history/     Transaction, History (undo/redo, grouping)
 ├── command/     go(…) motions and rules, Command, run by Document::run
@@ -33,19 +33,19 @@ src/
 │   ├── source.rs         TextSource (read access for from_edits / invert)
 │   └── tests.rs
 ├── text/
-│   ├── mod.rs            re-exports: PieceTree, PieceTable, Point, Bias, PositionError
+│   ├── mod.rs            re-exports: PieceTree, Scanner, Point, Bias, PositionError
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
 │   ├── piece.rs          Piece (24 bytes, with its line-break count)
-│   ├── position.rs       Point, Bias, PositionError (shared by both)
-│   ├── tree/{mod,metrics,scanner,tests}.rs   PieceTree, Metrics, Walk
-│   └── table/{mod,tests}.rs          PieceTable
+│   ├── position.rs       Point, Bias, PositionError
+│   └── tree/{mod,metrics,scanner,tests}.rs   PieceTree, Metrics, Walk, Scanner
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
-├── command/{mod,motion,modifier,ops,tests}.rs   Command, SelectionOp; go, rules,
-│                         actions; when, fallback; collapse
-└── document/{mod,tests}.rs    Document: editing, undo/redo, selections, movement
+├── command/{mod,motion,modifier,ops,edit,tests}.rs   Command, SelectionOp, then,
+│                         Step; go, rules, actions; when, fallback; collapse;
+│                         insert, delete
+└── document/{mod,tests}.rs    Document: run, undo/redo, selections
 benches/
-├── common/mod.rs         Doc trait over table, tree, ropey, crop
+├── common/mod.rs         Doc trait over tree, ropey, crop
 ├── text.rs               synthetic workloads
 └── traces.rs, traces/    real editing traces
 ```

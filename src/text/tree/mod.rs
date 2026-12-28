@@ -2,7 +2,7 @@
 //!
 //! Instead of keys, every internal node stores the [`Metrics`] (bytes,
 //! line breaks) of each child, so finding an offset or a line skips
-//! whole subtrees: O(log n) instead of the table's O(pieces).
+//! whole subtrees: O(log n) instead of a list's O(pieces).
 //!
 //! ```text
 //!                 [ (16 bytes, 1 break) | (10 bytes, 2 breaks) ]

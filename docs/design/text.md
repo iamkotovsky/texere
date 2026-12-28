@@ -82,18 +82,18 @@ concatenation of pieces is valid UTF-8 and chunks can be handed out as
 With one shared add buffer, N cursors' text interleaves (`a₁ a₂ a₃ b₁
 b₂ b₃ …`), no piece can be extended, and every keystroke adds N pieces:
 N·(K+1)+1 after K keystrokes (measured: 100 cursors × 100 keys ≈ 10k
-pieces). Composing changes in history doesn't help, because the table
+pieces). Composing changes in history doesn't help, because the text
 is updated on every keystroke.
 
-**Lanes** (implemented): `PieceTable::apply` sends the k-th insert of a
+**Lanes** (implemented): `apply` sends the k-th insert of a
 `Patch` to add buffer k, created on demand; plain `insert` uses lane
 0. Multi-cursor typing produces the same number of inserts in the same
 order every keystroke, so each cursor's text stays contiguous in its
 own buffer, without `text` knowing about cursors. Result: 2N+1 pieces
 for any K. Adding/removing cursors shifts lanes and costs one
 keystroke's worth of extra pieces. Buffers = 1 + max simultaneous
-inserts. Tested in `table/tests.rs` (`type_with_cursors`); the
-`#[ignore]`d `fragmentation_table` prints the numbers.
+inserts. (Measured first on the piece table, an earlier simple
+implementation since removed.)
 
 Alternative kept in mind: **compaction from the composed group** (when
 a history group closes, re-append each cursor's typed text, which the
@@ -116,10 +116,9 @@ side, which suits the cache):
   [Snapshots and `Arc`](#snapshots-and-arc-later)).
 - `Metrics { bytes, line_breaks }` per subtree: offset and line lookups
   are one descent, O(log n).
-- The same API as the table (edit, read, lines, positions), plus
-  `compact()`. `apply(&Patch)` checks every boundary once up front
+- Edit, read, lines and positions, plus `compact()`. `apply(&Patch)` checks every boundary once up front
   (`check_patch`, remembering the last leaf), then edits unchecked;
-  inserts go to lanes as in the table.
+  inserts go to lanes.
 - A delete cuts the touched leaf in place (`cut`); an underfull node is
   merged with a neighbour and split again if too big (`rebalance`), which
   covers both textbook cases, merge and borrow.
@@ -142,29 +141,15 @@ side, which suits the cache):
   as `Peekable::peek` does.
 - Invariants (fill, all leaves at one depth, metrics sums, pieces in
   their buffers, on char boundaries) are checked by `check_invariants` after operations in the
-  tests; every operation is also tested against a `String` and against
-  the table.
+  tests; every operation is also tested against a `String`.
 
-## Piece table (done: `src/text/table/`)
+## Piece table (removed)
 
-Kept as a simple second implementation: a test model for the tree and a
-benchmark baseline. `Vec<Piece>` with `Piece { buffer, start, len }`;
-O(pieces) lookups (`locate`). Invariants (checked by
-`check_invariants` in tests): no empty pieces, pieces inside their
-buffer and on char boundaries, cached `len` correct, `newlines` in sync.
-
-- Edit: `insert(offset, &str)`, `delete(range)`,
-  `apply(&Patch)` (validates everything first, then edits, so an
-  error leaves the table untouched; sends inserts to lanes).
-- Read: `len`, `chunks()`, `chunks_in(range)` (borrowed `&str`, no
-  empty chunks), `slice(range)`, `Display` / `to_string`.
-- Lines: `line_count`, `offset_to_point`, `point_to_offset`.
-- Positions: `is_char_boundary`, `next_char_boundary`,
-  `prev_char_boundary` (defined for any offset, never fail), `clip`,
-  `clip_point`.
-- Internals: a boundary offset belongs to the piece that *starts*
-  there (`locate` → `inner == 0` means "at a boundary"); `Span` +
-  `touched()` locate a range's pieces for `delete` and `chunks_in`.
+A plain `Vec<Piece>` with O(pieces) lookups came first, and served as
+the tree's test model and benchmark baseline. It was removed once the
+tree was settled: the tree is tested against a `String`, and benchmarked
+against ropey and crop. (The table checked one more thing, that the tree
+cut pieces exactly as it did; a `String` can't see pieces.)
 
 ## Snapshots and `Arc` (later)
 

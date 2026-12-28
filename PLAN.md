@@ -116,6 +116,8 @@ write and still fast ([commands](docs/design/commands.md)).
   rule; their tests now build the keys from commands.
 - [ ] ↑ on the first line (↓ on the last) loses the goal column when
   built as `go(Up).fallback(go(TextStart))`: the old key kept it.
+- [x] Remove `PieceTable`: the tree is tested against a `String`, and
+  benchmarked against ropey and crop.
 - [ ] `.boxed()` for commands built at runtime; a static vs boxed
   benchmark.
 

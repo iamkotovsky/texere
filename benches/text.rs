@@ -15,12 +15,11 @@ use criterion::{
     criterion_group, criterion_main,
 };
 use texere::change::{Assoc, Edit, Patch};
-use texere::text::{PieceTable, PieceTree};
+use texere::text::PieceTree;
 
 /// Run `$bench::<T>(args…)` for every structure compared.
 macro_rules! for_each_doc {
     ($bench:ident($($arg:expr),* $(,)?)) => {
-        $bench::<PieceTable>($($arg),*);
         $bench::<PieceTree>($($arg),*);
         $bench::<Ropey>($($arg),*);
         $bench::<Crop>($($arg),*);
@@ -63,7 +62,7 @@ impl Rng {
 /// `count` inserts of a short word at random places in a document of
 /// `len` bytes, as `(offset, text)` in the order to apply them.
 ///
-/// In a piece table or tree each insert usually splits a piece, adding
+/// In a piece tree each insert usually splits a piece, adding
 /// two, so the edited document has about `2 * count` pieces. (A rope
 /// copies the text into its leaves and doesn't fragment.) The document
 /// is ASCII, so every offset is a char boundary.
@@ -100,7 +99,7 @@ fn fragmented<T: Doc>(edits: usize) -> T {
 }
 
 /// The sizes of the edited documents: 100 to 100 000 scattered edits
-/// (about 200 to 200 000 pieces in a piece table or tree).
+/// (about 200 to 200 000 pieces in a piece tree).
 const EDITS: [usize; 4] = [100, 1_000, 10_000, 100_000];
 
 /// The cursor counts of the multi-cursor benchmarks.
@@ -411,7 +410,6 @@ fn structures_agree(_: &mut Criterion) {
         (text_of(&doc), points)
     }
     let expected = edited::<PieceTree>();
-    assert!(edited::<PieceTable>() == expected, "table differs from tree");
     assert!(edited::<Ropey>() == expected, "ropey differs from tree");
     assert!(edited::<Crop>() == expected, "crop differs from tree");
 }

@@ -625,7 +625,7 @@ fn delete_rejects_bad_ranges() {
     assert_eq!(tree.to_string(), "héllo");
 }
 
-// ---- lines and points (the same expectations as the table's) ----
+// ---- lines and points ----
 
 #[test]
 fn offset_to_point_in_one_piece() {
@@ -774,7 +774,7 @@ fn line_of_works_inside_a_char() {
     assert_eq!(tree.line_of(4), Some(1)); // inside ü
 }
 
-// ---- char boundaries and clip (the same expectations as the table's) ----
+// ---- char boundaries and clip ----
 
 #[test]
 fn next_char_boundary_steps_over_whole_chars() {
@@ -913,7 +913,7 @@ fn char_boundaries_across_leaves() {
     assert_eq!(backward, boundaries);
 }
 
-// ---- slicing (the same expectations as the table's) ----
+// ---- slicing ----
 
 /// "> hello, world!" as [> ][hello][,][ world][!]
 fn five_pieces() -> PieceTree {
@@ -1018,7 +1018,7 @@ fn every_range_of_a_deep_tree() {
     }
 }
 
-// ---- apply and lanes (the same expectations as the table's) ----
+// ---- apply and lanes ----
 
 use crate::change::Edit;
 
@@ -1396,7 +1396,6 @@ mod props {
     }
     // `raw_edits` here makes this module's RawEdits; these seed a `Patch`.
     use crate::testing::raw_edits as raw_patch_edits;
-    use crate::text::PieceTable;
     use proptest::prelude::*;
     use proptest::sample::Index;
 
@@ -1425,11 +1424,9 @@ mod props {
         prop::collection::vec(edit, 0..100)
     }
 
-    /// The same edit on the model, the table and the tree. Returns the
-    /// new cursor.
+    /// The same edit on the model and the tree. Returns the new cursor.
     fn apply_edit(
         model: &mut String,
-        table: &mut PieceTable,
         tree: &mut PieceTree,
         cursor: usize,
         edit: RawEdit,
@@ -1441,7 +1438,6 @@ mod props {
                     None => cursor,
                 };
                 model.insert_str(offset, &text);
-                table.insert(offset, &text).unwrap();
                 tree.insert(offset, &text).unwrap();
                 return offset + text.len();
             }
@@ -1456,7 +1452,6 @@ mod props {
             },
         };
         model.replace_range(range.clone(), "");
-        table.delete(range.clone()).unwrap();
         tree.delete(range.clone()).unwrap();
         // The cursor stays at the same text: before the range, it doesn't
         // move; inside, it goes to the start; after, it moves left.
@@ -1467,24 +1462,17 @@ mod props {
         }
     }
 
-    /// A tree and a table shaped by the same random edits, and the
-    /// `String` both should equal.
-    fn edited() -> impl Strategy<Value = (PieceTree, PieceTable, String)> {
+    /// A tree shaped by random edits, and the `String` it should equal.
+    fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
         (text(20), raw_edits()).prop_map(|(initial, edits)| {
             let mut model = initial.clone();
-            let mut table = PieceTable::from_str(&initial);
             let mut tree = PieceTree::from_str(&initial);
             let mut cursor = 0;
             for edit in edits {
-                cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
+                cursor = apply_edit(&mut model, &mut tree, cursor, edit);
             }
-            (tree, table, model)
+            (tree, model)
         })
-    }
-
-    /// `edited` without the table.
-    fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
-        edited().prop_map(|(tree, _, model)| (tree, model))
     }
 
     proptest! {
@@ -1520,27 +1508,22 @@ mod props {
             prop_assert_eq!(tree.to_string(), text);
         }
 
-        /// The tree must behave exactly like the table: same text, and
-        /// the same pieces, because both cut and extend pieces by the
-        /// same rules (rebalancing moves pieces between nodes, it never
-        /// joins them). Checked after *every* edit, so a failure points
-        /// at the edit that broke it.
+        /// Edits keep the tree equal to the `String`, its invariants and
+        /// its line count. Checked after *every* edit, so a failure
+        /// points at the edit that broke it.
         #[test]
-        fn edits_match_the_table(initial in text(20), edits in raw_edits()) {
+        fn edits_match_the_string(initial in text(20), edits in raw_edits()) {
             let mut model = initial.clone();
-            let mut table = PieceTable::from_str(&initial);
             let mut tree = PieceTree::from_str(&initial);
             let mut cursor = 0;
             for edit in edits {
-                cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
+                cursor = apply_edit(&mut model, &mut tree, cursor, edit);
 
                 tree.check_invariants();
                 prop_assert_eq!(tree.len(), model.len());
                 prop_assert_eq!(tree.line_count(), model.matches('\n').count() + 1);
                 prop_assert_eq!(tree.to_string(), model.clone());
-                let tree_chunks: Vec<&str> = tree.chunks().collect();
-                let table_chunks: Vec<&str> = table.chunks().collect();
-                prop_assert_eq!(tree_chunks, table_chunks);
+                prop_assert!(tree.chunks().all(|c| !c.is_empty()));
             }
         }
 
@@ -1553,10 +1536,9 @@ mod props {
             prop_assert!(tree.chunks().count() <= 1);
 
             // And it edits like any tree afterwards.
-            let mut table = PieceTable::from_str(&model);
             let mut cursor = 0;
             for edit in edits {
-                cursor = apply_edit(&mut model, &mut table, &mut tree, cursor, edit);
+                cursor = apply_edit(&mut model, &mut tree, cursor, edit);
                 tree.check_invariants();
                 prop_assert_eq!(tree.to_string(), model.clone());
             }
@@ -1661,13 +1643,12 @@ mod props {
             prop_assert_eq!(chunks.concat(), &model[range]);
         }
 
-        /// `apply` gives the text `Patch::apply` gives, and exactly the
-        /// table's pieces: inserts go to the same lanes, deletes cut the
-        /// same way. Several changes in a row, each made for the current
-        /// text, so lanes are reused across changes.
+        /// `apply` gives the text `Patch::apply` gives. Several changes in
+        /// a row, each made for the current text, so lanes are reused
+        /// across changes.
         #[test]
-        fn apply_matches_the_table(
-            (mut tree, mut table, _) in edited(),
+        fn apply_matches_patch_apply(
+            (mut tree, _) in edited_tree(),
             raw_patches in prop::collection::vec(raw_patch_edits(), 1..4),
         ) {
             for raw in raw_patches {
@@ -1676,12 +1657,9 @@ mod props {
                 let expected = patch.apply(&doc).unwrap();
 
                 tree.apply(&patch).unwrap();
-                table.apply(&patch).unwrap();
                 tree.check_invariants();
                 prop_assert_eq!(tree.to_string(), expected);
-                let tree_chunks: Vec<&str> = tree.chunks().collect();
-                let table_chunks: Vec<&str> = table.chunks().collect();
-                prop_assert_eq!(tree_chunks, table_chunks);
+                prop_assert!(tree.chunks().all(|c| !c.is_empty()));
             }
         }
 

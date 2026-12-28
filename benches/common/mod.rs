@@ -10,7 +10,7 @@
 use std::ops::Range;
 
 use texere::change::{Operation, Patch, TextSource};
-use texere::text::{PieceTable, PieceTree};
+use texere::text::PieceTree;
 
 /// A text structure as the benchmarks use it. Offsets are bytes.
 ///
@@ -30,30 +30,6 @@ pub trait Doc: TextSource + Sized {
     fn for_each_chunk(&self, f: impl FnMut(&str));
     /// Apply `patch`, made for the current text.
     fn apply(&mut self, patch: &Patch);
-}
-
-impl Doc for PieceTable {
-    const NAME: &'static str = "table";
-
-    fn from_str(text: &str) -> Self {
-        PieceTable::from_str(text)
-    }
-    fn insert(&mut self, offset: usize, text: &str) {
-        PieceTable::insert(self, offset, text).unwrap();
-    }
-    fn delete(&mut self, range: Range<usize>) {
-        PieceTable::delete(self, range).unwrap();
-    }
-    fn point(&self, offset: usize) -> (usize, usize) {
-        let point = self.offset_to_point(offset).unwrap();
-        (point.line, point.byte_col)
-    }
-    fn for_each_chunk(&self, f: impl FnMut(&str)) {
-        self.chunks().for_each(f);
-    }
-    fn apply(&mut self, patch: &Patch) {
-        PieceTable::apply(self, patch).unwrap();
-    }
 }
 
 impl Doc for PieceTree {

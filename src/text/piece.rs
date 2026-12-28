@@ -1,4 +1,4 @@
-//! A piece: one run of text in a buffer. Shared by the table and the tree.
+//! A piece: one run of text in a buffer.
 
 use std::ops::Range;
 

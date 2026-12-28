@@ -55,8 +55,7 @@ Decisions: [3](../adr/0003-patch-as-an-operation-sequence.md) operation sequence
 
 - **`TextSource` trait** (done: `change/source.rs`): read-only access
   (`len`, `is_char_boundary`, `slice_into`) for `from_edits` and
-  `invert`, implemented by `str`, `String`, `PieceTable` and
-  `PieceTree`, so `change` stays independent of `text`. `apply` stays
+  `invert`, implemented by `str`, `String` and `PieceTree`, so `change` stays independent of `text`. `apply` stays
   unabstracted: each structure has its own.
 - **Inverse computed when:** before applying, `patch.invert(&text)`
   then `text.apply(&patch)` (two passes, clean layering); done in

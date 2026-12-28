@@ -589,7 +589,7 @@ fn char_boundary<D: TextSource + ?Sized>(doc: &D, pos: usize) -> Result<usize, A
 /// A change doesn't fit what it is used with: the document it is applied
 /// to or inverted against, or the change it is composed with. Returned
 /// by `Patch::apply`, `invert`, `compose`, and the text structures'
-/// `apply` (`PieceTree::apply`, `PieceTable::apply`).
+/// `apply` (`PieceTree::apply`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyError {
     /// The document length differs from `Patch::len_before`.

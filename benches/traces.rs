@@ -17,7 +17,7 @@ use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
-use texere::text::{PieceTable, PieceTree};
+use texere::text::PieceTree;
 
 /// The traces replayed, by file name in `benches/traces`.
 const TRACES: [&str; 6] = [
@@ -102,7 +102,6 @@ fn traces(c: &mut Criterion) {
 }
 
 fn for_each_doc(group: &mut BenchmarkGroup<WallTime>, trace: &Trace) {
-    replay_on::<PieceTable>(group, trace);
     replay_on::<PieceTree>(group, trace);
     replay_on::<Ropey>(group, trace);
     replay_on::<Crop>(group, trace);
