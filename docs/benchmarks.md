@@ -325,6 +325,28 @@ Seeking: 18 ns at 100 edits, 27 at 1,000, 37 at 10,000, 48 at 100,000
 leaf: 5.45 ms forward against 4.61 ms with the path (and for
 `chunks()` + `chars`), 6.37 ms back against 5.06.
 
+Where the remaining 1.6× comes from (the budget pair, 1000 cursors):
+
+| build | `move_*` | `go(…)` | ratio |
+|---|---|---|---|
+| default (`bench` profile, 16 codegen units) | 39.2 ns | 61.2 ns | 1.56× |
+| `lto = "fat"` + `codegen-units = 1` | 34.7 ns | 40.1 ns | 1.15× |
+| `codegen-units = 1` only | 37.1 ns | 43.6 ns | 1.17× |
+
+- Mostly how the caller's crate is cut into codegen units, not the
+  crate boundary: a generic, non-`#[inline]` function is built once per
+  crate in one unit, and callers in other units call it instead of
+  inlining it. The arrows don't meet this: their code all sits in
+  texere's own units.
+- The cliff between 61 and 88 ns was `PieceTree::scanner` falling out
+  of `Go::apply`: inlining `find_entry` (or `piece_text`) made
+  `scanner` bigger and LLVM dropped the `#[inline]` hint. Now
+  `#[inline(always)]` on `scanner` and `walk`; more hints
+  (`find_entry`, `len`, `Selection::cursor`) gained nothing.
+- An editor built with LTO, as release builds of applications often
+  are, gets within 15%. Without it, closing the rest means fewer calls
+  per cursor in the caller's crate (the transform closure, `apply`).
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

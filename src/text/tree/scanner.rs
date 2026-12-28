@@ -50,7 +50,7 @@ impl PieceTree {
     /// inside that piece. At a boundary between pieces that is the piece
     /// starting there (as `locate`); at the end of the document, the last
     /// piece, with the position at its end. `offset <= self.len()`.
-    #[inline]
+    #[inline(always)]
     pub(super) fn walk(&self, offset: usize) -> (Walk<'_>, usize) {
         debug_assert!(offset <= self.len(), "walk: offset {offset} past the end");
         let mut walk = Walk { root: &self.root, len: self.len(), leaf: &[], index: 0, start: 0 };
@@ -189,10 +189,16 @@ impl PieceTree {
     /// A [`Scanner`] at `offset`. One walk down the tree: the char
     /// boundary is checked in the piece the walk lands on.
     ///
+    /// `inline(always)`: motions are generic, compiled in the caller's
+    /// crate, and if this isn't inlined into them the scanner comes back
+    /// through memory, which made a motion 1.4× slower (61 → 88 ns per
+    /// cursor, see "Command budget" in docs/benchmarks.md). `#[inline]`
+    /// alone is a hint LLVM dropped once the function grew.
+    ///
     /// # Errors
     ///
     /// `offset` past the end, or inside a char (see [`PositionError`]).
-    #[inline]
+    #[inline(always)]
     pub fn scanner(&self, offset: usize) -> Result<Scanner<'_>, PositionError> {
         if offset > self.len() {
             return Err(PositionError::OutOfBounds { offset, len: self.len() });
