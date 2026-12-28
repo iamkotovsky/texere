@@ -20,7 +20,8 @@
 
 use std::fmt;
 
-use super::{find_entry, Node, PieceTree};
+use super::node::{find_entry, Node};
+use super::PieceTree;
 use crate::text::piece::Piece;
 use crate::text::position::{Bias, PositionError};
 

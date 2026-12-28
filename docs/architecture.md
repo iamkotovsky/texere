@@ -41,8 +41,18 @@ src/
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
 │   ├── piece.rs          Piece (24 bytes, with its line-break count)
 │   ├── position.rs       Point, Bias, PositionError
-│   ├── tree.rs           PieceTree
-│   └── tree/{metrics,scanner,tests}.rs   Metrics, Walk, Scanner
+│   ├── tree.rs           PieceTree: its fields, building, compact, traits
+│   └── tree/
+│       ├── node.rs       Node, Child: entries inline, split, merge, borrow
+│       ├── metrics.rs    Metrics (bytes, line breaks) per subtree
+│       ├── lines.rs      lines and points
+│       ├── boundaries.rs char boundaries, clip, position checks
+│       ├── read.rs       chunks, slices, the walk over pieces
+│       ├── edit.rs       insert, delete, apply, lanes
+│       ├── scanner.rs    Walk, Scanner
+│       ├── invariants.rs check_invariants (tests only)
+│       ├── tests.rs      shared test helpers
+│       └── tests/        one file per concept, and props.rs
 ├── selection.rs          Selection, SelectionSet
 ├── selection/tests.rs
 ├── history.rs            Transaction, History, lazy groups
