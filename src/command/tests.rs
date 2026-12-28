@@ -439,7 +439,7 @@ fn vertical_motion_takes_every_action() {
 
 /// A move for the vertical property test.
 #[derive(Debug, Clone, Copy)]
-enum Step {
+enum Key {
     Up,
     Down,
     Right,
@@ -454,7 +454,7 @@ proptest! {
     fn vertical_motion_agrees_with_a_model(
         chars in prop::collection::vec(prop_oneof![Just('a'), Just('é'), Just('\n'), Just('🦀')], 0..40),
         start in any::<Index>(),
-        steps in prop::collection::vec(prop_oneof![Just(Step::Up), Just(Step::Down), Just(Step::Right)], 1..30),
+        steps in prop::collection::vec(prop_oneof![Just(Key::Up), Just(Key::Down), Just(Key::Right)], 1..30),
     ) {
         let text: String = chars.iter().collect();
         let lines: Vec<&str> = text.split('\n').collect();
@@ -465,15 +465,15 @@ proptest! {
         let mut doc = doc_with(&text, &[offset]);
         for step in steps {
             match step {
-                Step::Right => {
+                Key::Right => {
                     doc.run(go(Right));
                     if let Some(c) = text[offset..].chars().next() {
                         offset += c.len_utf8();
                         goal = None;
                     }
                 }
-                Step::Up | Step::Down => {
-                    let up = matches!(step, Step::Up);
+                Key::Up | Key::Down => {
+                    let up = matches!(step, Key::Up);
                     if up { doc.run(go(Up)); } else { doc.run(go(Down)); }
                     let line = line_starts.iter().rposition(|&s| s <= offset).unwrap();
                     let column = text[line_starts[line]..offset].chars().count();
@@ -958,4 +958,95 @@ proptest! {
         prop_assert_eq!(ours.redo(), model.redo());
         prop_assert_eq!(ours.selections(), model.selections());
     }
+}
+
+// ---- Step ----
+
+/// Undo until nothing is left; the texts on the way, newest first.
+fn undo_all(doc: &mut Document) -> Vec<String> {
+    let mut texts = Vec::new();
+    while doc.undo().is_some() {
+        texts.push(doc.text().to_string());
+    }
+    texts
+}
+
+#[test]
+fn every_command_is_a_new_step_by_default() {
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("a"));
+    doc.run(insert("b").step(Step::New));
+    doc.run(insert("c"));
+    assert_eq!(undo_all(&mut doc), ["ab", "a", ""]);
+}
+
+#[test]
+fn an_insert_session_joins_into_one_step() {
+    let mut doc = doc_with("x", &[0, 1]);
+    doc.run(insert("a"));
+    for key in ["b", "c", "\n", "d"] {
+        doc.run(insert(key).step(Step::Join));
+    }
+    assert_eq!(doc.text().to_string(), "abc\ndxabc\nd");
+    assert_eq!(undo_all(&mut doc), ["x"]);
+    doc.redo();
+    assert_eq!(heads(&doc), [5, 11]);
+}
+
+#[test]
+fn a_join_after_a_motion_in_the_same_command_still_joins() {
+    // The auto-pair's step ends between the parens, where the next key
+    // starts: the step's end was set after the motion.
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("()").then(go(Left)));
+    doc.run(insert("x").step(Step::Join));
+    assert_eq!(doc.text().to_string(), "(x)");
+    assert_eq!(undo_all(&mut doc), [""]);
+}
+
+#[test]
+fn history_refuses_joins_that_make_no_sense() {
+    // The cursor moved in between.
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("ab"));
+    doc.run(go(Left));
+    doc.run(insert("x").step(Step::Join));
+    assert_eq!(undo_all(&mut doc), ["ab", ""]);
+    // After an undo.
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("a"));
+    doc.run(insert("b").step(Step::Join));
+    doc.undo();
+    doc.run(insert("c").step(Step::Join));
+    assert_eq!(doc.text().to_string(), "c");
+    assert_eq!(undo_all(&mut doc), [""]);
+    // At the save point.
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("a"));
+    doc.mark_saved();
+    doc.run(insert("b").step(Step::Join));
+    doc.undo();
+    assert!(!doc.is_modified()); // back to exactly what was saved
+}
+
+#[test]
+fn the_outer_step_wins_and_motions_record_nothing() {
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("a"));
+    doc.run(insert("b").step(Step::New).step(Step::Join));
+    assert_eq!(undo_all(&mut doc), [""]);
+    let mut doc = doc_with("ab", &[0]);
+    doc.run(go(Right).step(Step::Join));
+    assert!(!doc.history().can_undo());
+}
+
+#[test]
+fn a_long_session_is_one_step() {
+    let mut doc = doc_with("", &[0]);
+    doc.run(insert("a"));
+    for _ in 0..10_000 {
+        doc.run(insert("a").step(Step::Join));
+    }
+    assert_eq!(doc.text().len(), 10_001);
+    assert_eq!(undo_all(&mut doc), [""]);
 }

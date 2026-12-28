@@ -17,7 +17,7 @@ use criterion::{
     criterion_group, criterion_main,
 };
 use texere::command::{
-    collapse, delete, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Up,
+    collapse, delete, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Step, Up,
 };
 use texere::change::{Edit, Patch};
 use texere::document::Document;
@@ -77,6 +77,20 @@ fn typing(c: &mut Criterion) {
     });
 }
 
+/// `typing` through the command API: the first letter a new step, the
+/// others joined to it (`Step::Join`), as vim joins an insert session.
+fn join_word(c: &mut Criterion) {
+    let first = insert("w");
+    let rest = ["o", "r", "d", "w", "o", "r", "d"].map(|letter| insert(letter).step(Step::Join));
+    bench(c, "document_join_word", |doc| {
+        doc.run(first);
+        for letter in &rest {
+            doc.run(letter);
+        }
+        doc.undo();
+    });
+}
+
 /// Typing "a" at every cursor and undoing it: a new undo step each
 /// time (undo closes the group), with its inverse, dropped again by the
 /// next keystroke (it truncates the redo step).
@@ -118,7 +132,7 @@ fn backspace_and_undo(c: &mut Criterion) {
 fn go_backspace_and_undo(c: &mut Criterion) {
     let backspace = go(Left).extend().when(is_cursor).then(delete());
     bench(c, "document_go_backspace_undo", |doc| {
-        doc.run(&backspace);
+        doc.run(backspace);
         doc.undo();
     });
 }
@@ -265,5 +279,5 @@ fn keystroke(text: &String, i: usize) -> Transaction {
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 
-criterion_group!(benches, typing, type_and_undo, paste_and_undo, run_insert_and_undo, backspace_and_undo, go_backspace_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
+criterion_group!(benches, typing, join_word, type_and_undo, paste_and_undo, run_insert_and_undo, backspace_and_undo, go_backspace_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
 criterion_main!(benches);

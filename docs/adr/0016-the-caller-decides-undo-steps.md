@@ -1,6 +1,7 @@
 # 16. The caller decides undo steps
 
-Status: Accepted (not implemented yet). Date: 2026-12-27.
+Status: Accepted (implemented, but for the `TypingGroups` preset). Date:
+2026-12-27.
 Supersedes [11](0011-the-document-groups-undo-steps.md).
 
 ## Context

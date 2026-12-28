@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crate::change::{Edit, Patch};
-use crate::command::{Command, Run};
+use crate::command::{Command, Run, Step};
 use crate::history::{History, Transaction};
 use crate::selection::{Selection, SelectionSet};
 use crate::text::{Bias, PieceTree};
@@ -136,15 +136,22 @@ impl Document {
     /// alone; an open undo step closes when the next edit doesn't continue
     /// where the cursors were (as with `move_left`).
     ///
-    /// For now every edit is an undo step of its own, as `paste` is.
+    /// The step is new unless the command asks to join the last one
+    /// ([`Command::step`]).
     pub fn run(&mut self, command: impl Command) -> Option<Patch> {
-        let mut cx = Run { text: &mut self.text, selections: &mut self.selections, step: None, before: None };
+        let mut cx = Run { text: &mut self.text, selections: &mut self.selections, step: None, before: None, join: Step::New };
         command.run(&mut cx);
+        let join = cx.join;
         let mut step = cx.step?;
         // Where the selections are now, after the ops that followed the edits.
         step.set_selections_after(self.selections.clone());
         let patch = step.patch().clone();
-        self.history.record(step);
+        match join {
+            Step::New => self.history.record(step),
+            Step::Join => {
+                self.history.record_merged(step); // or a new step, if it can't join
+            }
+        }
         self.break_group();
         Some(patch)
     }

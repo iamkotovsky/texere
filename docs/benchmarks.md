@@ -473,6 +473,13 @@ and normalized), where `delete_backward` builds its edits straight from
 the cursors. Open: a `SelectionSet` holding one selection inline would
 take the allocation out of every pass.
 
+### `Step::Join`: a word joined through the command API
+
+`run(insert(…))` for the first letter, `.step(Step::Join)` for the seven
+others, then undo, against `doc.insert` eight times and undo
+(`document_join_word`, `document_type_word`): +2.3%, +6.2%, +2.2%,
++2.8% for 1, 10, 100, 1000 cursors. Within budget.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

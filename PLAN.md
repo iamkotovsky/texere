@@ -107,7 +107,8 @@ write and still fast ([commands](docs/design/commands.md)).
   returns its patch (`None`: the text didn't change).
 - [x] `then`: undo goes back to the selections the command started
   with (kept, not copied), redo to where it ended; a `prelude`.
-- [ ] `Step::New`/`Join`.
+- [x] `Step::New`/`Join`: `.step(…)` on every command, joins refused by
+  history as before (an undo, a cursor moved, the save point).
 - [ ] Backspace from parts is 16% over budget with one cursor (one
   extra pass): try a `SelectionSet` with one selection inline.
 - [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,

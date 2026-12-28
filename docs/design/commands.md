@@ -463,6 +463,12 @@ point.
   `Join` costs O(1) and long vim insert sessions stay cheap. This
   replaces `MAX_GROUP_EDITS`.
 
+**Built:** `Step::{New, Join}` and `cmd.step(…)` on every command (the
+outermost wins), recorded by `Document::run` with `record` or
+`record_merged`; the lazy groups make a join O(1). A join reads the
+step's end as set when the command ended, so `insert("()").then(go(Left))`
+followed by a joined key is one step. `TypingGroups` is still to come.
+
 ## The escape hatch: immediate style
 
 Every op has a closure form, for anything the builders can't say.

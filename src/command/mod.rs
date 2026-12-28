@@ -69,6 +69,34 @@ pub trait Command: sealed::Sealed {
     {
         Then(self, next)
     }
+
+    /// This command, as a new undo step (`Step::New`, what every command
+    /// is without this) or joined to the last one (`Step::Join`): vim
+    /// joins every key of an insert session, until `Esc`.
+    ///
+    /// History refuses a join that makes no sense and records a new step
+    /// instead: after an undo, when the selections moved in between (the
+    /// last step didn't end where this one starts), or when the last step
+    /// ends at the save point. A command that doesn't change the text
+    /// records nothing either way. The outermost `.step` wins.
+    ///
+    /// ```
+    /// use texere::command::prelude::*;
+    /// use texere::document::Document;
+    ///
+    /// let mut doc = Document::from_str("");
+    /// doc.run(insert("h"));                       // `i`, then the first key
+    /// doc.run(insert("i").step(Step::Join));
+    /// doc.run(insert("!").step(Step::Join));
+    /// doc.undo();                                 // `Esc`, `u`: all of it
+    /// assert_eq!(doc.text().to_string(), "");
+    /// ```
+    fn step(self, step: Step) -> WithStep<Self>
+    where
+        Self: Sized,
+    {
+        WithStep(self, step)
+    }
 }
 
 impl<C: Command + ?Sized> sealed::Sealed for &C {}
@@ -136,6 +164,32 @@ pub trait SelectionOp: Command {
     }
 }
 
+/// Whether a command's change is an undo step of its own or joins the
+/// last one: see [`Command::step`]. The caller decides what *should* be
+/// one step, history what *can* be (ADR 16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Step {
+    /// A new undo step: the default.
+    #[default]
+    New,
+    /// Part of the last step, if history can join it.
+    Join,
+}
+
+/// See [`Command::step`]: `0`, recorded as `1` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithStep<C>(pub C, pub Step);
+
+impl<C: Command> sealed::Sealed for WithStep<C> {}
+
+impl<C: Command> Command for WithStep<C> {
+    #[inline]
+    fn run(&self, cx: &mut Run<'_>) {
+        self.0.run(cx);
+        cx.join = self.1; // after the inner command: the outer one wins
+    }
+}
+
 /// See [`Command::then`]: `0`, then `1`. Two passes even if both are
 /// selection ops, merged in between: each sees what the other left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +232,8 @@ pub struct Run<'a> {
     /// The selections the command started with, once an op replaced them
     /// (`None`: they are still `selections`): what undo goes back to.
     pub(crate) before: Option<SelectionSet>,
+    /// How the step is to be recorded ([`Command::step`]).
+    pub(crate) join: Step,
 }
 
 /// The builders and both traits, for one `use` in a keymap:
@@ -185,7 +241,8 @@ pub struct Run<'a> {
 pub mod prelude {
     pub use super::{
         collapse, delete, go, insert, is_cursor, is_selection, Anchor, Command, Down, End, Head,
-        Left, LineEnd, LineStart, Right, SelectionOp, Start, Stay, TextEnd, TextStart, Up,
+        Left, LineEnd, LineStart, Right, SelectionOp, Start, Stay, Step,
+        TextEnd, TextStart, Up,
     };
 }
 
