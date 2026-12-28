@@ -12,10 +12,14 @@ use super::{Command, Run};
 use crate::selection::Selection;
 use crate::text::{PieceTree, Scanner};
 
-/// A direction to scan in: [`Right`] (toward the end of the text) or
-/// [`Left`]. A type, not a value, so the per-char loops are compiled
-/// for one direction each, without a branch on it.
-pub trait Direction: Sealed + Copy {
+/// Where [`go`] can head: char by char ([`Left`], [`Right`], a
+/// [`Direction`]) or line by line ([`Up`], [`Down`]). Types, not values,
+/// so each motion is compiled for one heading, without a branch on it.
+pub trait Heading: Sealed + Copy {}
+
+/// A heading that reads chars: [`Right`] (toward the end of the text) or
+/// [`Left`]. Its rules are char rules: `by`, `over`, `until`, `through`.
+pub trait Direction: Heading {
     /// The char ahead in this direction, without moving.
     #[doc(hidden)]
     fn peek(s: &mut Scanner<'_>) -> Option<char>;
@@ -34,6 +38,8 @@ pub struct Left;
 
 impl Sealed for Right {}
 impl Sealed for Left {}
+impl Heading for Right {}
+impl Heading for Left {}
 
 impl Direction for Right {
     #[inline]
@@ -189,11 +195,11 @@ impl<A, B> Sealed for Chain<A, B> {}
 /// The rules a motion has after one more is written: the first replaces
 /// [`Implicit`], the next ones follow in a [`Chain`].
 pub trait AddRule<N> {
-    type Output: Rule;
+    type Output;
     fn add(self, next: N) -> Self::Output;
 }
 
-impl<N: Rule> AddRule<N> for Implicit {
+impl<N> AddRule<N> for Implicit {
     type Output = N;
     fn add(self, next: N) -> N {
         next
@@ -203,10 +209,7 @@ impl<N: Rule> AddRule<N> for Implicit {
 /// `AddRule` for the rules written by hand: they chain.
 macro_rules! chains {
     ($($ty:ident $(<$($p:ident),*>)?),*) => {$(
-        impl<$($($p,)*)? N: Rule> AddRule<N> for $ty$(<$($p),*>)?
-        where
-            $ty$(<$($p),*>)?: Rule,
-        {
+        impl<$($($p,)*)? N> AddRule<N> for $ty$(<$($p),*>)? {
             type Output = Chain<Self, N>;
             fn add(self, next: N) -> Chain<Self, N> {
                 Chain(self, next)
@@ -216,6 +219,137 @@ macro_rules! chains {
 }
 chains!(By, Over<P>, Until<P>, Through<P>, Chain<A, B>);
 
+/// How a heading travels with rules `R`: from `from`, with the goal
+/// column if the motion starts at the head, to where it ends and the
+/// goal to keep; `None` if a rule failed.
+pub trait Travel<R>: Heading {
+    #[doc(hidden)]
+    fn travel(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>) -> Option<(usize, Option<usize>)>;
+}
+
+/// Char by char: a scanner at `from`, the rules in order. Forgets the
+/// goal column: moving sideways ends vertical movement.
+impl<D: Direction, R: Rule> Travel<R> for D {
+    #[inline]
+    fn travel(text: &PieceTree, rules: &R, from: usize, _goal: Option<usize>) -> Option<(usize, Option<usize>)> {
+        let mut scanner = text.scanner(from).expect("selections fit the text");
+        rules.apply::<D>(&mut scanner).then(|| (scanner.offset(), None))
+    }
+}
+
+/// A line up, toward the start of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Up;
+
+/// A line down, toward the end of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Down;
+
+impl Sealed for Up {}
+impl Sealed for Down {}
+impl Heading for Up {}
+impl Heading for Down {}
+
+/// A rule for [`Up`] and [`Down`]: how many lines. Only `by(n)` (and the
+/// implicit one line) for now; line patterns (vim's `}`, skipping blank
+/// lines) would come here.
+pub trait LineRule: Sealed {
+    /// Move `line` (of `0..=last`) up or down; `false` if it failed.
+    #[doc(hidden)]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool;
+}
+
+impl LineRule for Implicit {
+    #[inline]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
+        By(1).lines(line, last, up)
+    }
+}
+
+/// `n` lines, or as many as there are; fails only on the first line
+/// going up or the last going down (`go(Up).fallback(go(TextStart))`
+/// makes that jump, as CUA editors do).
+impl LineRule for By {
+    #[inline]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
+        let moved = if up { self.0.min(*line) } else { self.0.min(last - *line) };
+        if up {
+            *line -= moved;
+        } else {
+            *line += moved;
+        }
+        moved > 0 || self.0 == 0
+    }
+}
+
+impl<A: LineRule, B: LineRule> LineRule for Chain<A, B> {
+    #[inline]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
+        self.0.lines(line, last, up) && self.1.lines(line, last, up)
+    }
+}
+
+impl<R: LineRule> Travel<R> for Up {
+    #[inline]
+    fn travel(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>) -> Option<(usize, Option<usize>)> {
+        vertical(text, rules, from, goal, true)
+    }
+}
+
+impl<R: LineRule> Travel<R> for Down {
+    #[inline]
+    fn travel(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>) -> Option<(usize, Option<usize>)> {
+        vertical(text, rules, from, goal, false)
+    }
+}
+
+/// Up or down by lines, into the goal column (the column of `from` if
+/// there is no goal yet), or the line's end if it is shorter. Lines come
+/// from the line index, so a long line costs nothing to cross; only the
+/// columns are walked char by char.
+///
+/// Columns count chars for now: right for plain text, not for tabs or
+/// wide chars (that needs the view).
+#[inline]
+fn vertical(text: &PieceTree, rules: &impl LineRule, from: usize, goal: Option<usize>, up: bool) -> Option<(usize, Option<usize>)> {
+    let line = text.line_of(from).expect("selections fit the text");
+    let goal = goal.unwrap_or_else(|| column(text, line, from));
+    let mut target = line;
+    if !rules.lines(&mut target, text.line_count() - 1, up) {
+        return None;
+    }
+    Some((at_column(text, target, goal), Some(goal)))
+}
+
+/// The column of `offset` on `line`, its line: chars from the line start.
+fn column(text: &PieceTree, line: usize, offset: usize) -> usize {
+    let start = text.line_start(line).expect("the line of an offset exists");
+    let mut scanner = text.scanner(start).expect("a line start is a char boundary");
+    let mut column = 0;
+    while scanner.offset() < offset {
+        scanner.next();
+        column += 1;
+    }
+    column
+}
+
+/// The offset of char `column` on `line`, or the line's end if it is
+/// shorter: walks from the line start and stops at the column or `\n`.
+#[inline]
+fn at_column(text: &PieceTree, line: usize, column: usize) -> usize {
+    let start = text.line_start(line).expect("the line exists");
+    let mut scanner = text.scanner(start).expect("a line start is a char boundary");
+    for _ in 0..column {
+        match scanner.peek() {
+            None | Some('\n') => break,
+            Some(_) => {
+                scanner.next();
+            }
+        }
+    }
+    scanner.offset()
+}
+
 /// What a motion does with the selection once it knows where it ended:
 /// [`Move`] (the default), [`Extend`], [`Select`], [`On`]. Set with
 /// [`Go::extend`], [`Go::select`], [`Go::on`]; a motion has one.
@@ -223,6 +357,13 @@ chains!(By, Over<P>, Until<P>, Through<P>, Chain<A, B>);
 /// ```compile_fail
 /// use texere::command::{go, Right};
 /// let _ = go(Right).extend().select(); // a second action: no such method
+/// ```
+///
+/// Lines have no char rules either:
+///
+/// ```compile_fail
+/// use texere::command::{go, Down};
+/// let _ = go(Down).over(' '); // no such method for Up and Down
 /// ```
 pub trait Action: Sealed {
     /// Where the motion starts in `selection`.
@@ -356,19 +497,34 @@ pub struct Go<D, R = Implicit, A = Move> {
 /// go(Right).over(char::is_whitespace)   past the whitespace ahead
 /// go(Left).until('\n')            back to the start of the line
 /// go(Right).through(')')          to just after the next ')'
+/// go(Down)                        a line down, in the goal column
+/// go(Up).by(10)                   ten lines up
 /// ```
-pub fn go<D: Direction>(direction: D) -> Go<D> {
+pub fn go<D: Heading>(direction: D) -> Go<D> {
     Go { direction, rules: Implicit, action: Move }
 }
 
-impl<D: Direction, R: Rule, A: Action> Go<D, R, A> {
-    /// Step `n` chars, or as many as there are; fails only at the edge.
+impl<D: Heading, R, A: Action> Go<D, R, A> {
+    /// Step `n` chars (or lines, going up or down), or as many as there
+    /// are; fails only if it can't move at all.
     pub fn by(self, n: usize) -> Go<D, R::Output, A>
     where
         R: AddRule<By>,
     {
         self.with(By(n))
     }
+
+    fn with<N>(self, next: N) -> Go<D, R::Output, A>
+    where
+        R: AddRule<N>,
+    {
+        Go { direction: self.direction, rules: self.rules.add(next), action: self.action }
+    }
+}
+
+/// The char rules: only for a [`Direction`] (`go(Down).over(…)` doesn't
+/// compile).
+impl<D: Direction, R, A: Action> Go<D, R, A> {
 
     /// Step while the char ahead matches `pattern`.
     pub fn over<P: Pattern>(self, pattern: P) -> Go<D, R::Output, A>
@@ -395,29 +551,37 @@ impl<D: Direction, R: Rule, A: Action> Go<D, R, A> {
         self.with(Through(pattern))
     }
 
-    fn with<N>(self, next: N) -> Go<D, R::Output, A>
-    where
-        R: AddRule<N>,
-    {
-        Go { direction: self.direction, rules: self.rules.add(next), action: self.action }
-    }
+}
 
+impl<D, R, A: Action> Go<D, R, A> {
     /// Where this motion takes one selection in `text`.
     /// `#[inline]` with `run` and `SelectionSet::transform`: compiled in
     /// the caller's crate, these must land in one codegen unit, or each
     /// cursor pays calls between them (1.56× the arrow keys without).
     #[inline]
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
+    ///
+    /// The goal column belongs to the head: a motion starting there
+    /// reads it, and the new selection keeps the one the motion returns
+    /// if the head is where the motion ended (vertical motions return
+    /// one, the others `None`, so they forget it).
+    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection
+    where
+        D: Travel<R>,
+    {
         let from = self.action.start(selection);
-        let mut scanner = text.scanner(from).expect("selections fit the text");
-        if !self.rules.apply::<D>(&mut scanner) {
+        let goal = selection.goal.filter(|_| from == selection.head);
+        let Some((to, goal)) = D::travel(text, &self.rules, from, goal) else {
             return selection;
+        };
+        let mut new = self.action.place(selection, from, to);
+        if new.head == to {
+            new.goal = goal;
         }
-        self.action.place(selection, from, scanner.offset())
+        new
     }
 }
 
-impl<D: Direction, R: Rule> Go<D, R, Move> {
+impl<D: Heading, R> Go<D, R, Move> {
     /// Move the head, keep the anchor: Shift+arrows.
     pub fn extend(self) -> Go<D, R, Extend> {
         self.act(Extend)
@@ -444,7 +608,7 @@ impl<D: Direction, R: Rule> Go<D, R, Move> {
 
 impl<D, R, A> Sealed for Go<D, R, A> {}
 
-impl<D: Direction, R: Rule, A: Action> Command for Go<D, R, A> {
+impl<D: Travel<R>, R, A: Action> Command for Go<D, R, A> {
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         let text = cx.text;

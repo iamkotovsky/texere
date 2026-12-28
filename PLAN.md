@@ -90,7 +90,9 @@ write and still fast ([commands](docs/design/commands.md)).
     the seek path inlined: 4.8× → 1.6× the arrows;
   - [x] the rest of the budget: `#[inline]` on `Go::apply`, `Go::run`,
     `transform`: within 10% at every cursor count (+9.4% at 1000);
-  - [ ] `Up`/`Down` with the goal column, line targets;
+  - [x] `Up`/`Down` with the goal column (`Travel`, `LineRule`): fail on
+    the first/last line; 37% faster than `move_up`/`move_down`;
+  - [ ] line targets: `LineStart`, `LineEnd`, `TextStart`, `TextEnd`;
   - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),
   then `Step::New`/`Join` and edit ops.

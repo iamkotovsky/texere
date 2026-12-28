@@ -76,6 +76,7 @@ slower.
 | type a word (8 keys) + undo | 3.3 µs | 22.5 µs | 185 µs | 2.64 ms |
 | type a char + undo | 326 ns | 2.9 µs | 28.9 µs | 410 µs |
 | down + up | 380 ns | 3.7 µs | 38.3 µs | 384 µs |
+| `go(Down)` + `go(Up)` | 252 ns | 2.5 µs | 24.6 µs | 244 µs |
 | right + left | 105 ns | 454 ns | 3.8 µs | 38.3 µs |
 | `go(Right)` + `go(Left)` | 102 ns | 465 ns | 3.9 µs | 40.6 µs |
 | Shift+right + Shift+left | 105 ns | 480 ns | 3.8 µs | 37.9 µs |
@@ -84,6 +85,11 @@ slower.
 
 Before one codegen unit (16, the default): 3.7 µs, 370 ns, 397 ns,
 119 ns and 203 ns at one cursor.
+
+`go(Down)` + `go(Up)` is a third faster than the arrows: it reads the
+column only when there is no goal yet, where `move_vertically` computes
+it on every move (a line lookup and a walk along the line) and then
+uses the goal instead.
 
 About 0.3 µs per cursor per keystroke; a vertical move costs about as
 much as a keystroke. Not because of `chunks_in`: checking its start in

@@ -377,3 +377,115 @@ proptest! {
         }
     }
 }
+
+fn cursor_with_goal(at: usize, goal: usize) -> Selection {
+    Selection::cursor(at).with_goal(goal)
+}
+
+#[test]
+fn down_and_up_keep_the_goal_column() {
+    let text = "a long line\nshort\nanother long line";
+    let mut doc = doc_with(text, &[11]); // the end of "a long line", column 11
+    doc.run(go(Down));
+    assert_eq!(doc.selections().primary(), cursor_with_goal(17, 11)); // "short" is shorter: its end
+    doc.run(go(Down));
+    assert_eq!(doc.selections().primary(), cursor_with_goal(29, 11)); // column 11 again
+    doc.run(go(Up).by(2));
+    assert_eq!(doc.selections().primary(), cursor_with_goal(11, 11));
+}
+
+#[test]
+fn columns_count_chars() {
+    // "héllo\n" is 7 bytes; "hé" is column 2, and so is "wö".
+    assert_eq!(selection_after("héllo\nwörld", Selection::cursor(3), go(Down)), cursor_with_goal(10, 2));
+    assert_eq!(selection_after("héllo\nwörld", Selection::cursor(10), go(Up)), cursor_with_goal(3, 2));
+}
+
+#[test]
+fn there_is_no_line_past_the_first_or_last() {
+    let text = "one\ntwo";
+    assert_eq!(selection_after(text, Selection::cursor(2), go(Up)), Selection::cursor(2));
+    assert_eq!(selection_after(text, Selection::cursor(6), go(Down)), Selection::cursor(6));
+    // `by(n)` goes as far as there are lines.
+    assert_eq!(selection_after("a\nb\nc", Selection::cursor(0), go(Down).by(10)), cursor_with_goal(4, 0));
+}
+
+#[test]
+fn moving_sideways_forgets_the_goal() {
+    let mut doc = doc_with("long line\nab\nlong line", &[8]);
+    doc.run(go(Down)); // to the end of "ab", goal 8
+    doc.run(go(Left)); // column 1, no goal
+    doc.run(go(Down));
+    assert_eq!(doc.selections().primary(), cursor_with_goal(14, 1));
+}
+
+#[test]
+fn vertical_motion_takes_every_action() {
+    let text = "hello\nworld\nagain";
+    let sel = Selection::cursor(2).with_goal(2);
+    assert_eq!(selection_after(text, sel, go(Down).extend()), Selection::new(2, 8).with_goal(2));
+    assert_eq!(selection_after(text, sel, go(Down).select()), Selection::new(2, 8).with_goal(2));
+    // A selection moves from its head, without collapsing first.
+    let selected = Selection::new(0, 8).with_goal(2); // head on line 1
+    assert_eq!(selection_after(text, selected, go(Down)), cursor_with_goal(14, 2));
+    // The goal belongs to the head: moving the anchor starts from its own
+    // column and keeps no goal.
+    assert_eq!(selection_after(text, selected, go(Down).on(Anchor)), Selection::new(6, 8));
+    // on(End) here moves the head: it keeps the goal.
+    assert_eq!(selection_after(text, selected, go(Down).on(End)), Selection::new(0, 14).with_goal(2));
+}
+
+/// A move for the vertical property test.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Up,
+    Down,
+    Right,
+}
+
+proptest! {
+    /// Random walks of ↑ ↓ → with a cursor agree with a plain model: lines
+    /// as lists of chars, the column in chars, the goal kept by vertical
+    /// moves and dropped by sideways ones, nothing changed by a move that
+    /// can't be made.
+    #[test]
+    fn vertical_motion_agrees_with_a_model(
+        chars in prop::collection::vec(prop_oneof![Just('a'), Just('é'), Just('\n'), Just('🦀')], 0..40),
+        start in any::<Index>(),
+        steps in prop::collection::vec(prop_oneof![Just(Step::Up), Just(Step::Down), Just(Step::Right)], 1..30),
+    ) {
+        let text: String = chars.iter().collect();
+        let lines: Vec<&str> = text.split('\n').collect();
+        let line_starts: Vec<usize> = lines.iter().scan(0, |o, l| { let at = *o; *o += l.len() + 1; Some(at) }).collect();
+        let boundaries = crate::testing::char_boundaries(&text);
+        let mut offset = boundaries[start.index(boundaries.len())];
+        let mut goal: Option<usize> = None;
+        let mut doc = doc_with(&text, &[offset]);
+        for step in steps {
+            match step {
+                Step::Right => {
+                    doc.run(go(Right));
+                    if let Some(c) = text[offset..].chars().next() {
+                        offset += c.len_utf8();
+                        goal = None;
+                    }
+                }
+                Step::Up | Step::Down => {
+                    let up = matches!(step, Step::Up);
+                    if up { doc.run(go(Up)) } else { doc.run(go(Down)) }
+                    let line = line_starts.iter().rposition(|&s| s <= offset).unwrap();
+                    let column = text[line_starts[line]..offset].chars().count();
+                    let target = if up { line.checked_sub(1) } else { (line + 1 < lines.len()).then_some(line + 1) };
+                    if let Some(target) = target {
+                        let g = goal.unwrap_or(column);
+                        let in_line: usize = lines[target].chars().take(g).map(char::len_utf8).sum();
+                        offset = line_starts[target] + in_line;
+                        goal = Some(g);
+                    }
+                }
+            }
+            let want = Selection { anchor: offset, head: offset, goal };
+            prop_assert_eq!(doc.selections().primary(), want, "after {:?}", step);
+        }
+    }
+}

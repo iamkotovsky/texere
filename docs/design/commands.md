@@ -249,6 +249,13 @@ go(Offset(42))  go(Point { line: 3, column: 0 })
 
 ### What happens to the selection: actions
 
+**Built:** `Up`/`Down` with `by(n)` (no line patterns yet: the char
+rules exist only for a `Direction`, so `go(Down).over(…)` doesn't
+compile). They fail on the first or last line; the goal column
+belongs to the head, read when the motion starts there and kept when
+the head is where it ended. Lines come from the line index, only the
+column is walked.
+
 **Built** (`src/command/motion.rs`): `Move`, `.extend()`, `.select()`,
 `.on(Start | End | Anchor)` (`Side`). Only one action per motion: the
 methods exist on `Go<…, Move>` only, so a second one doesn't compile.

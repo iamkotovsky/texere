@@ -16,7 +16,7 @@ use criterion::{
     AxisScale, BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
     criterion_group, criterion_main,
 };
-use texere::command::{go, Left, Right};
+use texere::command::{go, Down, Left, Right, Up};
 use texere::document::Document;
 use texere::selection::{Selection, SelectionSet};
 
@@ -92,6 +92,15 @@ fn up_down(c: &mut Criterion) {
     });
 }
 
+/// `up_down` through the command API: `go(Down)` and `go(Up)`, the goal
+/// column kept the same way.
+fn go_up_down(c: &mut Criterion) {
+    bench(c, "document_go_up_down", |doc| {
+        doc.run(go(Down));
+        doc.run(go(Up));
+    });
+}
+
 /// Right and left again: one char boundary per cursor.
 fn left_right(c: &mut Criterion) {
     bench(c, "document_left_right", |doc| {
@@ -135,5 +144,5 @@ fn home_end(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, left_right, go_left_right, shift_left_right, go_shift_left_right, home_end);
+criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, shift_left_right, go_shift_left_right, home_end);
 criterion_main!(benches);
