@@ -3,7 +3,7 @@
 
 use super::heading::{Down, Up};
 use super::rule::{By, Chain, Implicit, Repeat};
-use super::Travel;
+use super::{Action, Go, Travel};
 use crate::command::sealed::Sealed;
 use crate::text::PieceTree;
 
@@ -11,6 +11,10 @@ use crate::text::PieceTree;
 /// implicit one line) for now; line patterns (vim's `}`, skipping blank
 /// lines) would come here.
 pub trait LineRule: Sealed {
+    /// Only for [`OrEnd`]: where the rules fail, go to the edge of the
+    /// text instead. Known per type, so the check compiles away.
+    #[doc(hidden)]
+    const OR_END: bool = false;
     /// Move `line` (of `0..=last`) up or down; `false` if it failed.
     #[doc(hidden)]
     fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool;
@@ -47,6 +51,7 @@ impl<A: LineRule, B: LineRule> LineRule for Chain<A, B> {
 }
 
 impl<R: LineRule> LineRule for Repeat<R> {
+    const OR_END: bool = R::OR_END;
     #[inline]
     fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
         for round in 0..self.1 {
@@ -57,6 +62,48 @@ impl<R: LineRule> LineRule for Repeat<R> {
             }
         }
         true
+    }
+}
+
+/// `or_end()`: the line rules, and where they fail (no line above or
+/// below to go to), the edge of the text: its start going up, its end
+/// going down. A vertical move all the same, so it keeps the goal
+/// column, and the way back finds it: the CUA ↑ and ↓ keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrEnd<R>(pub R);
+
+impl<R> Sealed for OrEnd<R> {}
+
+impl<R: LineRule> LineRule for OrEnd<R> {
+    const OR_END: bool = true;
+    #[inline]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
+        self.0.lines(line, last, up)
+    }
+}
+
+impl<D: Travel<OrEnd<R>>, R, A: Action> Go<D, R, A> {
+    /// Where the motion fails, go to the edge of the text instead: the
+    /// start going up, the end going down, keeping the goal column (CUA
+    /// ↑ on the first line). Only for [`Up`] and [`Down`], and last: no
+    /// rule follows it.
+    ///
+    /// ```
+    /// use texere::command::{go, Down, Up};
+    /// use texere::document::Document;
+    ///
+    /// let mut doc = Document::from_str("hello\nworld");
+    /// doc.run(go(Down));                   // column 0 of "world"
+    /// doc.run(go(Down).or_end());          // no line below: the end
+    /// assert_eq!(doc.selections().primary().head, 11);
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use texere::command::{go, Right};
+    /// let _ = go(Right).or_end(); // only for Up and Down, for now
+    /// ```
+    pub fn or_end(self) -> Go<D, OrEnd<R>, A> {
+        Go { direction: self.direction, rules: OrEnd(self.rules), action: self.action }
     }
 }
 
@@ -82,12 +129,13 @@ impl<R: LineRule> Travel<R> for Down {
 /// Columns count chars for now: right for plain text, not for tabs or
 /// wide chars (that needs the view).
 #[inline]
-fn vertical(text: &PieceTree, rules: &impl LineRule, from: usize, goal: Option<usize>, up: bool) -> Option<(usize, Option<usize>)> {
+fn vertical<R: LineRule>(text: &PieceTree, rules: &R, from: usize, goal: Option<usize>, up: bool) -> Option<(usize, Option<usize>)> {
     let line = text.line_of(from).expect("selections fit the text");
     let goal = goal.unwrap_or_else(|| column(text, line, from));
     let mut target = line;
     if !rules.lines(&mut target, text.line_count() - 1, up) {
-        return None;
+        // `or_end`: the edge, still a vertical move, so the goal stays.
+        return R::OR_END.then(|| (if up { 0 } else { text.len() }, Some(goal)));
     }
     Some((at_column(text, target, goal), Some(goal)))
 }

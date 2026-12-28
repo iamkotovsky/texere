@@ -113,3 +113,27 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn or_end_goes_to_the_edge_and_keeps_the_goal() {
+    let text = "hello\nworld";
+    // No line above or below: the edge of the text, as a vertical move.
+    assert_eq!(selection_after(text, Selection::cursor(3), go(Up).or_end()), cursor_with_goal(0, 3));
+    assert_eq!(selection_after(text, Selection::cursor(8), go(Down).or_end()), cursor_with_goal(11, 2));
+    // So the way back finds the column again.
+    let mut doc = doc_with(text, &[3]);
+    doc.run(go(Up).or_end());
+    doc.run(go(Down).or_end());
+    assert_eq!(doc.selections().primary(), cursor_with_goal(9, 3));
+    // It takes every action.
+    assert_eq!(selection_after(text, Selection::cursor(3), go(Up).or_end().extend()), Selection::new(3, 0).with_goal(3));
+}
+
+#[test]
+fn or_end_only_acts_where_the_motion_fails() {
+    // `by(5)` from line 1 moves one line: it didn't fail, so no edge.
+    assert_eq!(selection_after("a\nbcd", Selection::cursor(4), go(Up).by(5).or_end()), cursor_with_goal(1, 2));
+    // A repeat fails only if its first round does; then the edge.
+    assert_eq!(selection_after("a\nbcd", Selection::cursor(4), go(Up).repeat(3).or_end()), cursor_with_goal(1, 2));
+    assert_eq!(selection_after("abc\nd", Selection::cursor(2), go(Up).repeat(3).or_end()), cursor_with_goal(0, 2));
+}

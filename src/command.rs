@@ -23,7 +23,7 @@ mod ops;
 
 pub use motion::{
     go, Action, AddRule, By, Chain, Direction, Down, Extend, Go, Heading, Implicit, Left, LineEnd,
-    LineRule, LineStart, Move, On, Over, Pattern, Repeat, Right, Rule, ScanHeading, Select, Side,
+    LineRule, LineStart, Move, On, OrEnd, Over, Pattern, Repeat, Right, Rule, ScanHeading, Select, Side,
     Steps, TextEnd, TextStart, Through, Travel, Until, Up,
 };
 pub use motion::Side::{Anchor, End, Head, Start};

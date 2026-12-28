@@ -16,7 +16,7 @@ pub use action::{Action, Extend, Move, On, Select, Side};
 pub use heading::{
     Direction, Down, Heading, Left, LineEnd, LineStart, Right, ScanHeading, Steps, TextEnd, TextStart, Up,
 };
-pub use line::LineRule;
+pub use line::{LineRule, OrEnd};
 pub use rule::{AddRule, By, Chain, Implicit, Over, Pattern, Repeat, Rule, Through, Until};
 
 use crate::command::sealed::Sealed;
