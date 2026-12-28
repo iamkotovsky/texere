@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use super::node::{find_entry, Node};
 use super::PieceTree;
-use crate::change::TextSource;
 use crate::text::piece::Piece;
 use crate::text::position::{Bias, Point, PositionError};
 
@@ -14,8 +13,7 @@ impl PieceTree {
     /// a char? Like `str::is_char_boundary`.
     pub fn is_char_boundary(&self, offset: usize) -> bool {
         match self.locate(offset) {
-            // Piece starts are always boundaries (invariant).
-            Some((piece, inner)) => inner == 0 || self.piece_text(&piece).is_char_boundary(inner),
+            Some((piece, inner)) => self.is_boundary_in(&piece, inner),
             None => offset == self.len(),
         }
     }
@@ -137,8 +135,7 @@ impl PieceTree {
                 (leaf, leaf_start, leaf_end) = self.leaf_at(offset);
             }
             let (index, inner) = find_entry(leaf, offset - leaf_start, |p| p.len, Bias::Right);
-            // Piece starts are always boundaries (invariant).
-            if inner != 0 && !self.piece_text(&leaf[index]).is_char_boundary(inner) {
+            if !self.is_boundary_in(&leaf[index], inner) {
                 return Some(offset);
             }
         }
@@ -178,10 +175,8 @@ impl PieceTree {
         self.check_position(end)
     }
 
-    /// Check that `offset` is in bounds and on a char boundary.
-    ///
-    /// Piece boundaries are always char boundaries (invariant), so only
-    /// an offset inside a piece needs looking at its text.
+    /// Check that `offset` is in bounds and on a char boundary: one walk
+    /// down the tree, in `is_char_boundary`.
     pub(super) fn check_position(&self, offset: usize) -> Result<(), PositionError> {
         if offset > self.len() {
             return Err(PositionError::OutOfBounds {
@@ -189,14 +184,18 @@ impl PieceTree {
                 len: self.len(),
             });
         }
-        if let Some((piece, inner)) = self.locate(offset)
-            && inner != 0
-            && !self.buffers[piece.buffer.index()]
-                .text
-                .is_char_boundary(piece.start + inner)
-        {
+        if !self.is_char_boundary(offset) {
             return Err(PositionError::NotCharBoundary(offset));
         }
         Ok(())
+    }
+
+    /// Is `inner`, an offset inside `piece`, a char boundary?
+    ///
+    /// Piece starts always are (invariant), so only an offset inside a
+    /// piece looks at its text: one byte of its buffer.
+    #[inline]
+    fn is_boundary_in(&self, piece: &Piece, inner: usize) -> bool {
+        inner == 0 || self.buffers[piece.buffer.index()].text.is_char_boundary(piece.start + inner)
     }
 }

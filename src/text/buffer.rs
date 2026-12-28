@@ -6,7 +6,7 @@ use std::ops::Range;
 ///
 /// `u32` rather than `usize`: four billion buffers is plenty, and it
 /// keeps the door open to packing pieces smaller later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct BufferId(u32);
 
 impl BufferId {

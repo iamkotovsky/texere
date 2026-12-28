@@ -36,7 +36,6 @@ use node::{piece_metrics, Entries, Node};
 ///
 /// Buffer 0 holds the original text, the others are append-only add
 /// buffers.
-#[derive(Debug)]
 pub struct PieceTree {
     buffers: Vec<Buffer>,
     root: Arc<Node>,
@@ -139,6 +138,23 @@ impl fmt::Display for PieceTree {
             f.write_str(chunk)?;
         }
         Ok(())
+    }
+}
+
+/// A summary, not the text: a document can be megabytes, and `{:?}`
+/// output ends up in logs. `Display` (or `chunks`) gives the text.
+///
+/// ```text
+/// PieceTree { len: 12, lines: 2, pieces: 3, buffers: 2 }
+/// ```
+impl fmt::Debug for PieceTree {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PieceTree")
+            .field("len", &self.len())
+            .field("lines", &self.line_count())
+            .field("pieces", &self.pieces().count())
+            .field("buffers", &self.buffers.len())
+            .finish()
     }
 }
 

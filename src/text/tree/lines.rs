@@ -54,18 +54,18 @@ impl PieceTree {
                 line: point.line,
                 line_count: self.line_count(),
             })?;
-        let column_error = PositionError::ColumnOutOfBounds {
+        let column_error = || PositionError::ColumnOutOfBounds {
             line: point.line,
             byte_col: point.byte_col,
         };
         let offset = line_start
             .checked_add(point.byte_col)
             .filter(|&offset| offset <= self.len())
-            .ok_or(column_error.clone())?;
+            .ok_or_else(column_error)?;
         self.check_position(offset)?;
         // Past the end of the line, the offset lands on a later line.
         if self.line_of_unchecked(offset) != point.line {
-            return Err(column_error);
+            return Err(column_error());
         }
         Ok(offset)
     }

@@ -72,3 +72,10 @@ fn editing_goes_on_after_compact() {
     assert_eq!(tree.to_string(), "bcXYZdefghijklmnopqrst");
     assert_eq!(tree.chunks().collect::<Vec<_>>(), ["bc", "XYZ", "defghijklmnopqrst"]);
 }
+
+#[test]
+fn debug_shows_a_summary_not_the_text() {
+    let mut tree = PieceTree::from_str("hello\nworld");
+    tree.insert(5, ",").unwrap();
+    assert_eq!(format!("{tree:?}"), "PieceTree { len: 12, lines: 2, pieces: 3, buffers: 2 }");
+}
