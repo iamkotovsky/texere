@@ -81,7 +81,9 @@ write and still fast ([commands](docs/design/commands.md)).
   - [x] `go(Right|Left)` with `by`, `over`, `until`, `through`, the move
     action; a sealed `Command`; `Document::run` (`src/command/`);
   - [ ] actions: `extend`, `select`, `on(…)`;
-  - [ ] the budget: `go(Right)`/`go(Left)` against `move_right`/`move_left`;
+  - [x] the budget benchmark: `go(Right)`/`go(Left)` against
+    `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-goright-goleft-against-the-arrows));
+  - [ ] make a scanner cheap to create: the walk's path is copied whole;
   - [ ] `Up`/`Down` with the goal column, line targets;
   - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),

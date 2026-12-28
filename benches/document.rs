@@ -16,6 +16,7 @@ use criterion::{
     AxisScale, BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
     criterion_group, criterion_main,
 };
+use texere::command::{go, Left, Right};
 use texere::document::Document;
 use texere::selection::{Selection, SelectionSet};
 
@@ -99,6 +100,16 @@ fn left_right(c: &mut Criterion) {
     });
 }
 
+/// `left_right` through the command API: `go(Right)` and `go(Left)` run
+/// by `Document::run`, a scanner per cursor. Its budget: within 10% of
+/// `document_left_right` (see "Speed" in docs/design/commands.md).
+fn go_left_right(c: &mut Criterion) {
+    bench(c, "document_go_left_right", |doc| {
+        doc.run(go(Right));
+        doc.run(go(Left));
+    });
+}
+
 /// End and Home: the line of every cursor and its range.
 fn home_end(c: &mut Criterion) {
     bench(c, "document_home_end", |doc| {
@@ -107,5 +118,5 @@ fn home_end(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, left_right, home_end);
+criterion_group!(benches, typing, type_and_undo, up_down, left_right, go_left_right, home_end);
 criterion_main!(benches);

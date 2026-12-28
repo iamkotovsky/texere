@@ -274,6 +274,26 @@ Seeking: 74 ns at 100 edits, 81 at 1,000, 87 at 10,000, 97 at 100,000.
 - A seek is two descents (`check_position`, then `walk`); checking the
   char boundary in the walk's own descent would make it one.
 
+### Command budget: `go(Right)`/`go(Left)` against the arrows
+
+`benches/document.rs`, `document_go_left_right` next to
+`document_left_right`: right and left again at every cursor, 1 MiB
+fresh document, P-core. The budget is within 10% of the arrows.
+
+| per cursor | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| `move_right` + `move_left` | 124 ns | 49 ns | 42 ns | 40 ns |
+| `run(go(Right))` + `run(go(Left))` | 261 ns | 197 ns | 189 ns | 191 ns |
+| the same, `DEPTH` 4 (an experiment) | 187 ns | 119 ns | 112 ns | 111 ns |
+
+Over budget, 4.8× at 1000 cursors. callgrind (1000 cursors, 300 rounds):
+the arrows run 122 M instructions, the motions 330 M, of which 191 M
+(58%) are `memcpy` inside `PieceTree::scanner`. Without it the motions
+are at 139 M. The walk's path, an `ArrayVec` of 32 entries of 24 bytes
+(about 780 bytes), is copied whole each time the walk or the scanner
+moves (out of `walk`, into `Scanner`, into the `Result`), unused
+entries included. The scanning itself costs about what the arrows do.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
