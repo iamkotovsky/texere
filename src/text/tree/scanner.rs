@@ -7,8 +7,8 @@
 //! A path would make that step O(1) amortized instead of O(log n), but
 //! it has to be stored inline (to avoid allocating), and a value that
 //! big is copied whole every time it moves: 780 bytes per scanner made
-//! a motion 4.8× slower than the arrow keys (see "Command budget" in
-//! docs/benchmarks.md). A walk is 48 bytes.
+//! a motion 4.8× slower than the hand-written arrow keys (see "Command
+//! budget" in docs/benchmarks.md). A walk is 48 bytes.
 //!
 //! ```text
 //!                  root  [ A | B | C ]

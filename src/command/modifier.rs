@@ -118,7 +118,8 @@ impl<A: SelectionOp, B: SelectionOp> Command for Fallback<A, B> {
 }
 
 /// `op.times(n)`: the whole op `n` times on each selection, each time on
-/// the last result (vim `3dd` once edits exist). Compare
+/// the last result: `n` presses of a key as one command, such as
+/// `go(Down).fallback(go(TextEnd)).times(3)`. Compare
 /// [`repeat`](super::Go::repeat), which repeats a motion inside it: on
 /// `go(Right).select()`, `times(3)` selects the third char alone, where
 /// `go(Right).repeat(3).select()` selects all three.

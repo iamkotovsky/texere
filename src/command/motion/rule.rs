@@ -143,7 +143,9 @@ impl<A, B> Sealed for Chain<A, B> {}
 /// The rules a motion has after one more is written: the first replaces
 /// [`Implicit`], the next ones follow in a [`Chain`].
 pub trait AddRule<N> {
+    /// The rules with `N` added.
     type Output;
+    #[doc(hidden)]
     fn add(self, next: N) -> Self::Output;
 }
 

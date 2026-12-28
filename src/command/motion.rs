@@ -150,7 +150,8 @@ impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
     ///
     /// `#[inline]` with `run` and `SelectionSet::transform`: compiled in
     /// the caller's crate, these must land in one codegen unit, or each
-    /// cursor pays calls between them (1.56× the arrow keys without).
+    /// cursor pays calls between them (1.56× the hand-written arrow keys
+    /// without, see "Command budget" in docs/benchmarks.md).
     #[inline(always)]
     fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
         let from = self.action.start(selection);
