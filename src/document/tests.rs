@@ -65,23 +65,22 @@ fn move_right(doc: &mut Document, extend: bool) {
 }
 
 /// ↑ (shift+↑): a selection collapses to its start and moves from there;
-/// on the first line, to the start of the text (the goal is lost there:
-/// every action forgets it).
+/// on the first line, to the start of the text, keeping the goal.
 fn move_up(doc: &mut Document, extend: bool) {
     if extend {
-        doc.run(go(Up).extend().fallback(go(TextStart).extend()));
+        doc.run(go(Up).or_end().extend());
     } else {
-        doc.run(collapse(Start).when(is_selection).then(go(Up).fallback(go(TextStart))));
+        doc.run(collapse(Start).when(is_selection).then(go(Up).or_end()));
     }
 }
 
 /// ↓ (shift+↓): a selection collapses to its end and moves from there;
-/// on the last line, to the end of the text.
+/// on the last line, to the end of the text, keeping the goal.
 fn move_down(doc: &mut Document, extend: bool) {
     if extend {
-        doc.run(go(Down).extend().fallback(go(TextEnd).extend()));
+        doc.run(go(Down).or_end().extend());
     } else {
-        doc.run(collapse(End).when(is_selection).then(go(Down).fallback(go(TextEnd))));
+        doc.run(collapse(End).when(is_selection).then(go(Down).or_end()));
     }
 }
 

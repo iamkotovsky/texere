@@ -114,8 +114,9 @@ write and still fast ([commands](docs/design/commands.md)).
 - [x] Remove the old commands from `Document` (`move_*`, `delete_*`,
   `insert`, `paste`, `break_group`) and `MAX_GROUP_EDITS` with the word
   rule; their tests now build the keys from commands.
-- [ ] ↑ on the first line (↓ on the last) loses the goal column when
-  built as `go(Up).fallback(go(TextStart))`: the old key kept it.
+- [x] ↑ on the first line (↓ on the last) kept the goal column in the
+  old key: `go(Up).or_end()` goes to the edge as a vertical move
+  ([ADR 21](docs/adr/0021-or-end-keeps-the-goal-at-the-edge.md)).
 - [x] Remove `PieceTable`: the tree is tested against a `String`, and
   benchmarked against ropey and crop.
 - [ ] `.boxed()` for commands built at runtime; a static vs boxed
@@ -141,7 +142,8 @@ write and still fast ([commands](docs/design/commands.md)).
     chars (`['(', '[', '{']`), a run of one class (`Same(class_of)`),
     `Regex` (regex-automata reads chunk by chunk);
   - motion limits: `.within(Line)` (vim `f` stays on the line),
-    `.or_end()` (a failed rule goes to the edge instead);
+    `.or_end()` for char rules (a failed rule goes to the edge instead;
+    built for `Up`/`Down`);
   - targets: `Offset(n)`, `Point { line, column }`;
   - selection ops: `flip`, `keep_primary`, `select_all`, `keep(…)`
     (helix `K`), `split_lines`, `add_cursor_below`;

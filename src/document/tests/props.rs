@@ -96,7 +96,7 @@ fn moved_by_hand(text: &str, selections: &SelectionSet, left: bool, extend: bool
 /// `selections` after an up or down arrow, worked out by hand on the
 /// `String`: lines from `split('\n')`, columns as char counts. A
 /// selection collapses first (its goal goes with it); past the first or
-/// last line the head goes to the text edge, without a goal.
+/// last line the head goes to the text edge, keeping the goal.
 fn vertical_by_hand(text: &str, selections: &SelectionSet, up: bool, extend: bool) -> SelectionSet {
     let lines: Vec<&str> = text.split('\n').collect();
     let starts: Vec<usize> = lines.iter().scan(0, |at, l| { let s = *at; *at += l.len() + 1; Some(s) }).collect();
@@ -111,9 +111,9 @@ fn vertical_by_hand(text: &str, selections: &SelectionSet, up: bool, extend: boo
         let line = line_of(from);
         let anchor = |target| if extend { s.anchor } else { target };
         if up && line == 0 {
-            Selection::new(anchor(0), 0)
+            Selection::new(anchor(0), 0).with_goal(goal)
         } else if !up && line + 1 == lines.len() {
-            Selection::new(anchor(text.len()), text.len())
+            Selection::new(anchor(text.len()), text.len()).with_goal(goal)
         } else {
             let target = at_column(if up { line - 1 } else { line + 1 }, goal);
             Selection::new(anchor(target), target).with_goal(goal)

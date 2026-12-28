@@ -62,3 +62,4 @@ What follows, good and bad.
 | [18](0018-a-change-log-instead-of-callbacks.md) | A change log instead of callbacks | Proposed |
 | [19](0019-conditions-and-repetition.md) | Names for conditions and repetition | Accepted |
 | [20](0020-times-on-every-op.md) | `times` on every op | Accepted |
+| [21](0021-or-end-keeps-the-goal-at-the-edge.md) | `or_end`: the text's edge as part of a vertical move | Accepted |

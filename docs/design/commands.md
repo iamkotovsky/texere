@@ -13,7 +13,8 @@ Decisions: [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md) mechani
 [17](../adr/0017-runtime-commands-dynamic-outside-static-inside.md) runtime commands,
 [18](../adr/0018-a-change-log-instead-of-callbacks.md) change log (proposed),
 [19](../adr/0019-conditions-and-repetition.md) conditions and repetition,
-[20](../adr/0020-times-on-every-op.md) `times` on every op.
+[20](../adr/0020-times-on-every-op.md) `times` on every op,
+[21](../adr/0021-or-end-keeps-the-goal-at-the-edge.md) `or_end`.
 
 ## Layers
 
@@ -127,7 +128,7 @@ Modifier     :=  .when(Guard) [.otherwise(SelectionOp)]
               |  .fallback(SelectionOp)  |  .times(n)
 
 Motion       :=  go(Left | Right) ( CharRule | .repeat(n) )*  [Action]
-              |  go(Up | Down)    ( .by(n)  | .repeat(n) )*  [Action]
+              |  go(Up | Down)    ( .by(n)  | .repeat(n) )*  [.or_end()]  [Action]
               |  go(Target)       CharRule*                  [Action]
                                    -- no rule at all: an implicit .by(1),
                                    -- or only the jump for a target
@@ -203,7 +204,9 @@ go(LineStart).over(blank)      // past the indentation
   nothing, which `fallback` sees (smart Home). `LineEnd` stops before
   the `\n` ([ADR 2](../adr/0002-only-newline-breaks-lines.md)).
 - **`Up`/`Down` move by lines, into the goal column**, or to the end
-  of a shorter line. They fail on the first or last line. The goal
+  of a shorter line. They fail on the first or last line;
+  `.or_end()` goes to the text's edge there instead, still a vertical
+  move ([ADR 21](../adr/0021-or-end-keeps-the-goal-at-the-edge.md)). The goal
   column belongs to the head: read when the motion starts there, kept
   when the head is where it ended; every other motion forgets it.
   Lines come from the line index, so only the column is walked.
@@ -303,7 +306,7 @@ doc.run(go(Left).extend());              // Shift+←
 doc.run(&word_right);                    // Ctrl+→
 doc.run(word_right.extend());            // Shift+Ctrl+→
 doc.run(go(Down));                       // ↓, in the goal column
-doc.run(go(Up).fallback(go(TextStart))); // ↑, on the first line to the start
+doc.run(go(Up).or_end());                // ↑, on the first line to the start
 doc.run(go(LineEnd));                    // End
 
 // smart Home: first non-blank; if already there, column 0

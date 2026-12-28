@@ -30,11 +30,11 @@ fn columns_are_counted_in_chars() {
 fn past_the_first_or_last_line_goes_to_the_text_edge() {
     let mut doc = doc_with("abc\ndef", &[cursor(2)]);
     move_up(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(0)]); // the goal is lost (see move_up)
+    assert_eq!(selections(&doc), [cursor(0).with_goal(2)]); // the goal stays
     move_down(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(4).with_goal(0)]);
+    assert_eq!(selections(&doc), [cursor(6).with_goal(2)]); // back in column 2
     move_down(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(7)]);
+    assert_eq!(selections(&doc), [cursor(7).with_goal(2)]);
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn a_vertical_arrow_collapses_a_selection_from_its_side() {
     // "ab[c\nde]f\nghi": up starts at column 2 of line 0, down at column 2 of line 1.
     let mut doc = doc_with("abc\ndef\nghi", &[Selection::new(2, 6)]);
     move_up(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(0)]); // from line 0: to the text start
+    assert_eq!(selections(&doc), [cursor(0).with_goal(2)]); // from line 0: to the text start
     let mut doc = doc_with("abc\ndef\nghi", &[Selection::new(2, 6)]);
     move_down(&mut doc, false);
     assert_eq!(selections(&doc), [cursor(10).with_goal(2)]);
