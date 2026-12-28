@@ -61,8 +61,12 @@ src/
 │       └── tests/        one file per concept, and props.rs
 ├── selection.rs          Selection, SelectionSet
 ├── selection/tests.rs
-├── history.rs            Transaction, History, lazy groups
-├── history/tests.rs
+├── history.rs            History: record, undo/redo, limit, saved state
+├── history/
+│   ├── transaction.rs    Transaction: a change, its inverse, selections
+│   ├── group.rs          the open group: record_merged, settle, the fold
+│   ├── tests.rs          shared test helpers and models
+│   └── tests/            transaction, undo, group, props
 ├── command.rs            Command, SelectionOp, Run, then, Step, prelude
 ├── command/
 │   ├── motion.rs         Go, go(…), Travel: a motion end to end
