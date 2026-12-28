@@ -68,8 +68,9 @@ methods below come when motions need them.
 
 A position in the text that reads chars in both directions. Seeking
 costs O(log n) once; after that each char is O(1): inside a chunk it's
-a pointer bump, and crossing to another piece is amortized O(1) through
-a walk stack held in an `ArrayVec`, so nothing is allocated.
+a pointer bump, crossing to another piece in the same leaf is O(1),
+and to another leaf a seek from the root; nothing is allocated, and a
+scanner is small (80 bytes), so making one per selection is cheap.
 
 ```rust
 impl Scanner<'_> {
@@ -451,7 +452,7 @@ go(Right).over_with(|s: &mut Scanner| { /* … */ })
 - **Put dynamic dispatch on the outside.** `dyn` per selection costs
   nothing noticeable; `dyn` per char would. Even a keymap built at
   runtime keeps the per-char loops static.
-- **No allocation per motion:** an `ArrayVec` walk stack, and patterns
+- **No allocation per motion:** a small scanner (no stored path), and patterns
   don't collect text.
 - **One edit op is one `Patch`,** built from sorted, non-overlapping
   edits in one pass, as today.

@@ -124,13 +124,14 @@ side, which suits the cache):
   merged with a neighbour and split again if too big (`rebalance`), which
   covers both textbook cases, merge and borrow.
 - Walking both ways (`tree/scanner.rs`, for the `Scanner` of the
-  command API): `Walk` keeps a path, the children and the index taken at
-  each level, in an `ArrayVec` of `DEPTH` (32) levels, so it can step to
-  either neighbouring piece: O(1) in a leaf, O(1) amortized across
-  leaves in one direction. The forward-only `Pieces` walk (`chunks`)
-  keeps iterators instead, which forget what they yielded. 32 levels at
-  2 children per node (the test width) hold 2³² pieces; `grow_root`
-  checks it in debug builds.
+  command API): `Walk` keeps only the root, the current leaf and the
+  piece in it (48 bytes). It steps along the leaf, and at a leaf's edge
+  seeks again from the root at the offset where the leaf ends
+  (`Bias::Right`, landing on the next leaf's first piece) or starts
+  (`Bias::Left`, the previous leaf's last). A stored path would make
+  that O(1) amortized, but held inline it is copied whole on every
+  move: 780 bytes made each scanner, and a motion, several times
+  slower (see "Command budget" in docs/benchmarks.md).
 - `Scanner` (public, `texere::text::Scanner`, made by
   `PieceTree::scanner(offset)`): reads chars both ways on top of `Walk`,
   O(1) per char, no allocation; an `Iterator` over the chars ahead, plus

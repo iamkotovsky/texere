@@ -67,8 +67,8 @@ write and still fast ([commands](docs/design/commands.md)).
 - [x] Move the decisions into `docs/design/commands.md`; the sketch is
   gone.
 - [ ] `Scanner` in the text layer:
-  - [x] a two-way piece walk (`Walk`, `tree/scanner.rs`), a path in an
-    `ArrayVec` of 32 levels; tested against the list of pieces;
+  - [x] a two-way piece walk (`Walk`, `tree/scanner.rs`), (later without a
+    stored path, see below); tested against the list of pieces;
   - [x] `Scanner` on top: chars both ways, `peek`, `peek_back`,
     `offset`; an `Iterator`; tested against a `String`;
   - [x] a micro-benchmark, fresh and fragmented documents
@@ -83,7 +83,10 @@ write and still fast ([commands](docs/design/commands.md)).
   - [ ] actions: `extend`, `select`, `on(…)`;
   - [x] the budget benchmark: `go(Right)`/`go(Left)` against
     `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-goright-goleft-against-the-arrows));
-  - [ ] make a scanner cheap to create: the walk's path is copied whole;
+  - [x] make a scanner cheap to create: no stored path in the walk,
+    the seek path inlined: 4.8× → 1.6× the arrows;
+  - [ ] the rest of the budget: 61 ns against 39 per cursor in the
+    benchmark, 41 against 38 in a plain binary (codegen across crates);
   - [ ] `Up`/`Down` with the goal column, line targets;
   - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),

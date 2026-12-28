@@ -294,6 +294,37 @@ are at 139 M. The walk's path, an `ArrayVec` of 32 entries of 24 bytes
 moves (out of `walk`, into `Scanner`, into the `Result`), unused
 entries included. The scanning itself costs about what the arrows do.
 
+After the fix (`Walk` keeps no path, 48 bytes, and seeks again from the
+root at a leaf's edge; `scanner`, `walk` and `seek` marked `#[inline]`,
+since motions are generic and compiled in the caller's crate):
+
+| per cursor | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| `move_right` + `move_left` | 110 ns | 48 ns | 40 ns | 39 ns |
+| `run(go(Right))` + `run(go(Left))`, no path | 188 ns | 121 ns | 113 ns | 110 ns |
+| the same, the seek path `#[inline]` | 135 ns | 70 ns | 63 ns | 61 ns |
+
+- Without the path the instructions were close (150 M against 121 M),
+  cache misses and mispredicted branches the same, but 14 M more
+  stores: the scanner came back from a call in texere through memory.
+  Inlined, it lives in registers.
+- Still 1.6× over the arrows in this benchmark, while a plain binary
+  doing the same loop measures 41 against 38 ns. Marking `piece_text`
+  `#[inline]` as well made it worse (88 ns): the loop is sensitive to
+  how code is laid out across crates. Not explained yet.
+
+Reading and seeking after the fix (`benches/text.rs`):
+
+| 1 MiB, ASCII | 0 edits | 1,000 edits | 100,000 edits |
+|---|---|---|---|
+| scanner forward | 587 µs | 600 µs | 5.45 ms |
+| scanner backward | 643 µs | 679 µs | 6.37 ms |
+
+Seeking: 18 ns at 100 edits, 27 at 1,000, 37 at 10,000, 48 at 100,000
+(74 to 97 ns with the path). Fragmented reading pays for the seek per
+leaf: 5.45 ms forward against 4.61 ms with the path (and for
+`chunks()` + `chars`), 6.37 ms back against 5.06.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
