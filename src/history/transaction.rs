@@ -87,6 +87,14 @@ impl Transaction {
         self.selections_after = selections;
     }
 
+    /// Roughly the bytes this step keeps: its own size plus the content
+    /// of its patches and selections. What history's size limit counts.
+    pub fn size(&self) -> usize {
+        let selections = (self.selections_before.len() + self.selections_after.len())
+            * std::mem::size_of::<crate::selection::Selection>();
+        std::mem::size_of::<Self>() + self.patch.size() + self.inverse.size() + selections
+    }
+
     /// `self` followed by `next` as one transaction: one undo step for
     /// both, as when typing a word letter by letter.
     ///
@@ -107,14 +115,6 @@ impl Transaction {
     ///
     /// [`ApplyError::LengthMismatch`] if `next` was not made for the
     /// document `self` leaves (see [`Patch::compose`]).
-    /// Roughly the bytes this step keeps: its own size plus the content
-    /// of its patches and selections. What history's size limit counts.
-    pub fn size(&self) -> usize {
-        let selections = (self.selections_before.len() + self.selections_after.len())
-            * std::mem::size_of::<crate::selection::Selection>();
-        std::mem::size_of::<Self>() + self.patch.size() + self.inverse.size() + selections
-    }
-
     pub fn merge(&self, next: &Self) -> Result<Self, ApplyError> {
         Ok(Self {
             patch: self.patch.compose(&next.patch)?,

@@ -94,6 +94,13 @@ impl History {
         self.trim();
     }
 
+    /// Drop the oldest steps until the rest fit the limit, but keep the
+    /// newest one: the change just made can always be undone, however
+    /// big. Only done steps are dropped (redo replays steps in order);
+    /// right after recording, that is all of them.
+    ///
+    /// The indices shift down by the number dropped, the saved one too;
+    /// if the saved text was before the first step kept, it is gone.
     fn trim(&mut self) {
         let mut drop = 0;
         let mut size = self.size;

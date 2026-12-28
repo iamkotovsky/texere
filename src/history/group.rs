@@ -40,13 +40,6 @@ pub(super) fn compose_all(mut patches: Vec<Patch>) -> Patch {
 }
 
 impl History {
-    /// Drop the oldest steps until the rest fit the limit, but keep the
-    /// newest one: the change just made can always be undone, however
-    /// big. Only done steps are dropped (redo replays steps in order);
-    /// right after recording, that is all of them.
-    ///
-    /// The indices shift down by the number dropped, the saved one too;
-    /// if the saved text was before the first step kept, it is gone.
     /// Compose the open group into the last step, if there is one: once,
     /// when the step is needed whole (a new step, undo, a save).
     ///
