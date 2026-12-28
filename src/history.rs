@@ -7,6 +7,7 @@ mod transaction;
 pub use transaction::Transaction;
 
 use group::OpenGroup;
+use crate::selection::{Selection, SelectionSet};
 
 /// Undo and redo: a linear list of transactions and a position in it.
 ///
@@ -45,6 +46,11 @@ pub struct History {
     size: usize,
     /// Above this many bytes, the oldest steps are dropped.
     limit: usize,
+}
+
+/// The bytes `selections` keep, as counted in history's size.
+fn selections_size(selections: &SelectionSet) -> usize {
+    selections.len() * size_of::<Selection>()
 }
 
 /// The default size limit: 64 MiB of steps.

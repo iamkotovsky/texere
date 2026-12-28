@@ -1,7 +1,7 @@
 //! The open group: changes joined to the last step, composed into it
 //! lazily, once, in a balanced fold.
 
-use super::{History, Transaction};
+use super::{selections_size, History, Transaction};
 use crate::change::Patch;
 use crate::selection::SelectionSet;
 
@@ -117,12 +117,11 @@ impl History {
                     len_after: 0,
                     size: 0,
                 });
-                let selections = selections_after.len() * size_of::<crate::selection::Selection>();
                 let old = open.size;
                 // The old selections are part of `open.size`: add first, then
                 // take them out, so this can't underflow.
-                open.size = open.size + patch.size() + inverse.size() + selections
-                    - open.selections_after.len() * size_of::<crate::selection::Selection>();
+                open.size = open.size + patch.size() + inverse.size() + selections_size(&selections_after)
+                    - selections_size(&open.selections_after);
                 open.len_after = patch.len_after();
                 open.parts.push((patch, inverse));
                 open.selections_after = selections_after;
