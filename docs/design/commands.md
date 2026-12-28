@@ -342,6 +342,15 @@ pass over the selections, merged once. `fallback` counts a selection
 as unchanged when its anchor and head are: the goal column is memory,
 not position, or smart Home would stop toggling after `↑`/`↓`.
 
+`m.repeat(n)` wraps the motion's rules (`Repeat<R>`), only for headings
+that step (`Left`, `Right`, `Up`, `Down`): a round that fails is undone
+and ends the repeating; only a failed first round fails the motion.
+`op.times(n)` repeats a finished selection op, on each selection,
+merged once. Unlike ADR 19's "`times` not on motions", `times` exists
+on motions too, since a motion with an action is an op and the two
+differ: `go(Right).select().times(3)` selects the third char,
+`go(Right).repeat(3).select()` all three.
+
 | combinator | kind | meaning | example |
 |---|---|---|---|
 | `a.then(b)` | chaining | `a`, then `b` on the result | `go(…).select().then(delete())` |

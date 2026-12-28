@@ -22,11 +22,11 @@ mod ops;
 
 pub use motion::{
     go, Action, AddRule, By, Chain, Direction, Down, Extend, Go, Heading, Implicit, Left, LineEnd,
-    LineRule, LineStart, Move, On, Over, Pattern, Right, Rule, ScanHeading, Select, Side, TextEnd,
-    TextStart, Through, Travel, Until, Up,
+    LineRule, LineStart, Move, On, Over, Pattern, Repeat, Right, Rule, ScanHeading, Select, Side,
+    Steps, TextEnd, TextStart, Through, Travel, Until, Up,
 };
 pub use motion::Side::{Anchor, End, Head, Start};
-pub use modifier::{is_cursor, is_selection, Fallback, Guard, When};
+pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
 use crate::selection::{Selection, SelectionSet};
@@ -100,6 +100,15 @@ pub trait SelectionOp: Command {
         Self: Sized,
     {
         Fallback::new(self, fallback)
+    }
+
+    /// This op `n` times on each selection, each time on the last
+    /// result. For a motion, [`repeat`](Go::repeat) repeats inside it.
+    fn times(self, n: usize) -> Times<Self>
+    where
+        Self: Sized,
+    {
+        Times::new(self, n)
     }
 }
 

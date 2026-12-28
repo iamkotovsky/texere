@@ -116,3 +116,40 @@ impl<A: SelectionOp, B: SelectionOp> Command for Fallback<A, B> {
         run_each(self, cx);
     }
 }
+
+/// `op.times(n)`: the whole op `n` times on each selection, each time on
+/// the last result (vim `3dd` once edits exist). Compare
+/// [`repeat`](super::Go::repeat), which repeats a motion inside it: on
+/// `go(Right).select()`, `times(3)` selects the third char alone, where
+/// `go(Right).repeat(3).select()` selects all three.
+///
+/// The selections are merged once, after all rounds: what one key press
+/// does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "an op does nothing until it is run"]
+pub struct Times<A> {
+    op: A,
+    n: usize,
+}
+
+impl<A> Times<A> {
+    pub(super) fn new(op: A, n: usize) -> Self {
+        Times { op, n }
+    }
+}
+
+impl<A> Sealed for Times<A> {}
+
+impl<A: SelectionOp> SelectionOp for Times<A> {
+    #[inline]
+    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
+        (0..self.n).fold(selection, |s, _| self.op.apply(text, s))
+    }
+}
+
+impl<A: SelectionOp> Command for Times<A> {
+    #[inline]
+    fn run(&self, cx: &mut Run<'_>) {
+        run_each(self, cx);
+    }
+}

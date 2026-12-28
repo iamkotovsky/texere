@@ -223,7 +223,7 @@ macro_rules! chains {
         }
     )*};
 }
-chains!(By, Over<P>, Until<P>, Through<P>, Chain<A, B>);
+chains!(By, Over<P>, Until<P>, Through<P>, Chain<A, B>, Repeat<R>);
 
 /// How a heading travels with rules `R`: from `from`, with the goal
 /// column if the motion starts at the head, to where it ends and the
@@ -369,6 +369,52 @@ impl Sealed for Down {}
 impl Heading for Up {}
 impl Heading for Down {}
 
+/// `repeat(n)`: the rules so far, `n` times, as one motion (vim `3w`).
+/// Goes as far as it can, like `by`: a round that fails is undone and
+/// ends the repeating, and only a failed first round fails the motion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Repeat<R>(pub R, pub usize);
+
+impl<R> Sealed for Repeat<R> {}
+
+impl<R: Rule> Rule for Repeat<R> {
+    #[inline]
+    fn apply<D: Direction>(&self, s: &mut Scanner<'_>) -> bool {
+        for round in 0..self.1 {
+            let before = s.clone();
+            if !self.0.apply::<D>(s) {
+                *s = before;
+                return round > 0;
+            }
+        }
+        true
+    }
+}
+
+impl<R: LineRule> LineRule for Repeat<R> {
+    #[inline]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
+        for round in 0..self.1 {
+            let before = *line;
+            if !self.0.lines(line, last, up) {
+                *line = before;
+                return round > 0;
+            }
+        }
+        true
+    }
+}
+
+/// A heading that steps, char by char or line by line: [`Left`],
+/// [`Right`], [`Up`], [`Down`]. Only these can [`repeat`](Go::repeat):
+/// repeating a jump would land where the first one did.
+pub trait Steps: Heading {}
+
+impl Steps for Left {}
+impl Steps for Right {}
+impl Steps for Up {}
+impl Steps for Down {}
+
 /// A rule for [`Up`] and [`Down`]: how many lines. Only `by(n)` (and the
 /// implicit one line) for now; line patterns (vim's `}`, skipping blank
 /// lines) would come here.
@@ -476,6 +522,13 @@ fn at_column(text: &PieceTree, line: usize, column: usize) -> usize {
 /// ```compile_fail
 /// use texere::command::{go, Right};
 /// let _ = go(Right).extend().select(); // a second action: no such method
+/// ```
+///
+/// Jumps can't repeat (they would land where the first did):
+///
+/// ```compile_fail
+/// use texere::command::{go, LineStart};
+/// let _ = go(LineStart).repeat(2); // no such method for targets
 /// ```
 ///
 /// Lines have no char rules either:
@@ -627,6 +680,17 @@ pub struct Go<D, R = Implicit, A = Move> {
 /// ```
 pub fn go<D: Heading>(direction: D) -> Go<D> {
     Go { direction, rules: Implicit, action: Move }
+}
+
+/// Repetition, for the headings that step.
+impl<D: Steps, R, A: Action> Go<D, R, A> {
+    /// The motion so far (its rules), `n` times, as one motion: one seek,
+    /// one action at the end. Rules may follow:
+    /// `go(Right).over(word).repeat(3).over(blank)`. Compare
+    /// [`times`](SelectionOp::times), which repeats a whole op.
+    pub fn repeat(self, n: usize) -> Go<D, Repeat<R>, A> {
+        Go { direction: self.direction, rules: Repeat(self.rules, n), action: self.action }
+    }
 }
 
 impl<D: Heading, R, A: Action> Go<D, R, A> {

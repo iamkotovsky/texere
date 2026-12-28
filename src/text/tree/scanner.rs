@@ -169,6 +169,7 @@ impl<'a> Walk<'a> {
 /// assert_eq!(scanner.prev(), Some('h'));
 /// assert_eq!(scanner.prev(), None); // the start
 /// ```
+#[derive(Clone)]
 pub struct Scanner<'a> {
     tree: &'a PieceTree,
     walk: Walk<'a>,
