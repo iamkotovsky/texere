@@ -242,12 +242,32 @@ document; `scanner_seek` makes a scanner at 100 random offsets. P-core
 Seeking (a scanner plus one `peek`): 64 ns at 100 edits, 73 at 1,000,
 84 at 10,000, 99 at 100,000.
 
+After tuning (the piece's text kept in the scanner, an ASCII fast path,
+one descent per seek):
+
+| 1 MiB, ASCII | 0 edits (one piece) | 1,000 edits | 100,000 edits |
+|---|---|---|---|
+| `str::chars` (the floor) | 460 µs | 463 µs | 679 µs |
+| `chunks()` + `chars` | 460 µs | 482 µs | 4.61 ms |
+| scanner forward | 648 µs (0.62 ns/char) | 683 µs | 4.61 ms |
+| scanner backward | 748 µs (0.71 ns/char) | 784 µs | 5.06 ms |
+
+Seeking: 74 ns at 100 edits, 81 at 1,000, 87 at 10,000, 97 at 100,000.
+
+- Reading is 7.8× faster forward, 6.1× backward, within 1.4× of
+  `str::chars` in one piece and level with `chunks()` + `chars` once the
+  text is fragmented, where crossing pieces dominates.
+- One descent per seek didn't make seeking faster: the second descent
+  walked nodes the first had just brought into cache, so it was cheap;
+  what's left is mostly the cache misses of the one descent. (It is a
+  little slower in small trees, 64 → 74 ns at 100 edits, for reasons
+  not yet found.)
+
 - About 4.4 ns per char of overhead in every document, as the one-piece
   document shows (no piece to cross): each char looks the piece up
   twice and slices three times (`walk.piece()`, `piece_text`, `[inner..]`)
   before decoding one byte. `chunks()` + `chars` does that once per
-  piece. To do: keep the piece's text in the scanner, refreshed when the
-  walk steps, and an ASCII fast path.
+  piece. Fixed, see "After tuning" above.
 - Crossing pieces costs about what the forward walk does (20–28 ns per
   piece at 100,000 edits, cache misses on scattered leaves): `Walk` is
   fine.

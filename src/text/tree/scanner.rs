@@ -209,30 +209,42 @@ enum Side {
 pub struct Scanner<'a> {
     tree: &'a PieceTree,
     walk: Walk<'a>,
-    /// The position inside the walk's piece: `0..=piece.len`, a char
-    /// boundary. Between two pieces both forms are valid, the end of the
-    /// left one and the start of the right one: the same offset. Each
-    /// read turns to the piece on the side it reads (`turn_forward`,
-    /// `turn_backward`), so the walk only steps when reading crosses an
-    /// edge, and going back right after going forward costs nothing.
+    /// The text of the walk's piece (`""` in an empty text), kept here so
+    /// that reading a char doesn't look the piece up: it changes only
+    /// when the walk steps.
+    text: &'a str,
+    /// The position in `text`: `0..=text.len()`, a char boundary. Between
+    /// two pieces both forms are valid, the end of the left one and the
+    /// start of the right one: the same offset. Each read turns to the
+    /// piece on the side it reads (`turn_forward`, `turn_backward`), so
+    /// the walk only steps when reading crosses an edge, and going back
+    /// right after going forward costs nothing.
     inner: usize,
 }
 
 impl PieceTree {
-    /// A [`Scanner`] at `offset`.
+    /// A [`Scanner`] at `offset`. One walk down the tree: the char
+    /// boundary is checked in the piece the walk lands on.
     ///
     /// # Errors
     ///
     /// `offset` past the end, or inside a char (see [`PositionError`]).
     pub fn scanner(&self, offset: usize) -> Result<Scanner<'_>, PositionError> {
-        self.check_position(offset)?;
+        if offset > self.len() {
+            return Err(PositionError::OutOfBounds { offset, len: self.len() });
+        }
         let (walk, inner) = self.walk(offset);
-        Ok(Scanner { tree: self, walk, inner })
+        let text = walk.piece().map_or("", |piece| self.piece_text(piece));
+        if !text.is_char_boundary(inner) {
+            return Err(PositionError::NotCharBoundary(offset));
+        }
+        Ok(Scanner { tree: self, walk, text, inner })
     }
 }
 
 impl<'a> Scanner<'a> {
     /// Where the scanner is: the offset of the char `next` would read.
+    #[inline]
     pub fn offset(&self) -> usize {
         self.walk.start() + self.inner
     }
@@ -241,51 +253,73 @@ impl<'a> Scanner<'a> {
     ///
     /// `&mut self`, as `Peekable::peek`: at the end of a piece it turns
     /// to the next one, which changes no offset.
+    #[inline]
     pub fn peek(&mut self) -> Option<char> {
-        self.turn_forward()?;
-        self.piece_text()[self.inner..].chars().next()
+        if self.inner == self.text.len() {
+            self.turn_forward()?;
+        }
+        Some(char_at(self.text, self.inner))
     }
 
     /// The char behind, without moving; `None` at the start of the text.
+    #[inline]
     pub fn peek_back(&mut self) -> Option<char> {
-        self.turn_backward()?;
-        self.piece_text()[..self.inner].chars().next_back()
+        if self.inner == 0 {
+            self.turn_backward()?;
+        }
+        Some(char_before(self.text, self.inner))
     }
 
     /// Step back over the char behind and return it; `None` (and stay)
     /// at the start of the text.
+    #[inline]
     pub fn prev(&mut self) -> Option<char> {
         let c = self.peek_back()?;
         self.inner -= c.len_utf8();
         Some(c)
     }
 
-    /// At the end of a piece, turn to the start of the next one, if
-    /// there is one. `None`: no piece (an empty text).
+    /// At the end of a piece, turn to the start of the next one.
+    /// `None` (nothing changes) at the end of the text.
+    #[cold]
     fn turn_forward(&mut self) -> Option<()> {
-        let piece = self.walk.piece()?;
-        if self.inner == piece.len && self.walk.next_piece().is_some() {
-            self.inner = 0;
-        }
+        let piece = self.walk.next_piece()?;
+        self.text = self.tree.piece_text(piece);
+        self.inner = 0;
         Some(())
     }
 
-    /// At the start of a piece, turn to the end of the previous one, if
-    /// there is one. `None`: no piece (an empty text).
+    /// At the start of a piece, turn to the end of the previous one.
+    /// `None` (nothing changes) at the start of the text.
+    #[cold]
     fn turn_backward(&mut self) -> Option<()> {
-        self.walk.piece()?;
-        if self.inner == 0
-            && let Some(previous) = self.walk.prev_piece()
-        {
-            self.inner = previous.len;
-        }
+        let piece = self.walk.prev_piece()?;
+        self.text = self.tree.piece_text(piece);
+        self.inner = self.text.len();
         Some(())
     }
+}
 
-    /// The text of the current piece; `""` in an empty text.
-    fn piece_text(&self) -> &'a str {
-        self.walk.piece().map_or("", |piece| self.tree.piece_text(piece))
+/// The char starting at `at` in `text`, a char boundary before its end.
+/// A byte below 0x80 is a whole char (ASCII, most text): one compare
+/// instead of a UTF-8 decode.
+#[inline]
+fn char_at(text: &str, at: usize) -> char {
+    let byte = text.as_bytes()[at];
+    if byte < 0x80 {
+        return char::from(byte);
     }
+    text[at..].chars().next().expect("a char boundary before the end")
+}
+
+/// The char ending at `at` in `text`, a char boundary after its start.
+#[inline]
+fn char_before(text: &str, at: usize) -> char {
+    let byte = text.as_bytes()[at - 1];
+    if byte < 0x80 {
+        return char::from(byte);
+    }
+    text[..at].chars().next_back().expect("a char boundary after the start")
 }
 
 impl Iterator for Scanner<'_> {
@@ -293,6 +327,7 @@ impl Iterator for Scanner<'_> {
 
     /// Step over the char ahead and return it; `None` (and stay) at the
     /// end of the text.
+    #[inline]
     fn next(&mut self) -> Option<char> {
         let c = self.peek()?;
         self.inner += c.len_utf8();

@@ -73,7 +73,7 @@ write and still fast ([commands](docs/design/commands.md)).
     `offset`; an `Iterator`; tested against a `String`;
   - [x] a micro-benchmark, fresh and fragmented documents
     ([results](docs/benchmarks.md#scanner));
-  - [ ] tune: the piece text kept in the scanner, an ASCII fast path,
+  - [x] tune: the piece text kept in the scanner, an ASCII fast path,
     one descent per seek.
 - [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
   `Document::run`; the existing movement rebuilt on them, with
