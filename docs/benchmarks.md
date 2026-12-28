@@ -66,15 +66,24 @@ What it says:
 ## Document commands
 
 Per command, P-core (`taskset -c 2`), 1 MiB document, cursors one per
-line (`benches/document.rs`):
+line (`benches/document.rs`). Since 2026-12-28 benchmarks build with
+`codegen-units = 1` (see "Command budget" below); the other tables in
+this file were measured with the default 16 units, a few percent
+slower.
 
 | command | 1 cursor | 10 | 100 | 1000 |
 |---|---|---|---|---|
-| type a word (8 keys) + undo | 3.7 µs | 23.7 µs | 196 µs | 2.65 ms |
-| type a char + undo | 370 ns | 3.0 µs | 29 µs | 415 µs |
-| down + up | 397 ns | 3.9 µs | 40 µs | 399 µs |
-| right + left | 119 ns | 487 ns | 4.1 µs | 40 µs |
-| End + Home | 203 ns | 2.0 µs | 21 µs | 207 µs |
+| type a word (8 keys) + undo | 3.3 µs | 22.5 µs | 185 µs | 2.64 ms |
+| type a char + undo | 326 ns | 2.9 µs | 28.9 µs | 410 µs |
+| down + up | 380 ns | 3.7 µs | 38.3 µs | 384 µs |
+| right + left | 105 ns | 454 ns | 3.8 µs | 38.3 µs |
+| `go(Right)` + `go(Left)` | 102 ns | 465 ns | 3.9 µs | 40.6 µs |
+| Shift+right + Shift+left | 105 ns | 480 ns | 3.8 µs | 37.9 µs |
+| `go(Right).extend()` + `go(Left).extend()` | 110 ns | 464 ns | 4.0 µs | 41.2 µs |
+| End + Home | 182 ns | 2.0 µs | 20.1 µs | 202 µs |
+
+Before one codegen unit (16, the default): 3.7 µs, 370 ns, 397 ns,
+119 ns and 203 ns at one cursor.
 
 About 0.3 µs per cursor per keystroke; a vertical move costs about as
 much as a keystroke. Not because of `chunks_in`: checking its start in
@@ -376,6 +385,11 @@ The same motion code measures 43.6 or 46.0 ns depending on which other
 functions the benchmark binary holds: they change how the crate is cut
 into codegen units, and so what gets inlined. With one unit the numbers
 are steady and the actions are at the budget's edge.
+
+**Now measured with `codegen-units = 1`** (`[profile.bench]`), the whole
+document benchmark in one binary. At 1000 cursors: `go(…)` 40.6 ns
+against 38.3 (+6.2%), `.extend()` 41.2 against 37.9 (+8.5%); within
+the budget at every cursor count.
 
 ## Open performance work
 

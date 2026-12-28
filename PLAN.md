@@ -82,8 +82,8 @@ write and still fast ([commands](docs/design/commands.md)).
     action; a sealed `Command`; `Document::run` (`src/command/`);
   - [x] actions: `extend`, `select`, `on(Start | End | Anchor)`; the
     Shift+arrow budget: +9.3% (+10.0% with one codegen unit);
-  - [ ] measure the budget with `codegen-units = 1`: with 16 units the
-    same code moves by 6% when other benchmarks are added;
+  - [x] measure the budget with `codegen-units = 1` (`[profile.bench]`):
+    →← +6.2%, Shift+→← +8.5% at 1000 cursors;
   - [x] the budget benchmark: `go(Right)`/`go(Left)` against
     `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-goright-goleft-against-the-arrows));
   - [x] make a scanner cheap to create: no stored path in the walk,

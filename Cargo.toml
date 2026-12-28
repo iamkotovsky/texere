@@ -46,3 +46,8 @@ harness = false
 # adds information to the binary, the optimizations stay the same.
 [profile.bench]
 debug = "line-tables-only"
+# One codegen unit: motions are generic and compile in the benchmark's
+# crate, and with 16 units the same code measured 6% apart depending on
+# which other benchmarks shared the binary (see "Command budget" in
+# docs/benchmarks.md). Slower to build, but the numbers measure the code.
+codegen-units = 1

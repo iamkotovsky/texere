@@ -466,9 +466,9 @@ go(Right).over_with(|s: &mut Scanner| { /* … */ })
   selection instead of from the root.
 
 **Budget.** The existing commands get rebuilt on top of this API.
-`benches/document.rs` must stay within about 10% of today's numbers:
-→← 119 ns, ↓↑ 397 ns, End/Home 203 ns, a typed char plus undo 370 ns,
-per cursor. That's the middle point between easy and fast, made
+`benches/document.rs` must stay within about 10% of the hand-written
+commands, measured side by side with `codegen-units = 1` (one cursor:
+→← 105 ns, ↓↑ 380 ns, End/Home 182 ns, a typed char plus undo 326 ns). That's the middle point between easy and fast, made
 measurable.
 
 ### Commands built at runtime (a vim parser, keymaps)
