@@ -77,7 +77,13 @@ write and still fast ([commands](docs/design/commands.md)).
     one descent per seek.
 - [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
   `Document::run`; the existing movement rebuilt on them, with
-  `benches/document.rs` within 10% of today.
+  `benches/document.rs` within 10% of today:
+  - [x] `go(Right|Left)` with `by`, `over`, `until`, `through`, the move
+    action; a sealed `Command`; `Document::run` (`src/command/`);
+  - [ ] actions: `extend`, `select`, `on(…)`;
+  - [ ] the budget: `go(Right)`/`go(Left)` against `move_right`/`move_left`;
+  - [ ] `Up`/`Down` with the goal column, line targets;
+  - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),
   then `Step::New`/`Join` and edit ops.
 - [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,

@@ -11,6 +11,7 @@ texere
 ├── text/        PieceTree (and PieceTable, the test model), buffers, positions
 ├── selection/   Selection { anchor, head, goal }, SelectionSet
 ├── history/     Transaction, History (undo/redo, grouping)
+├── command/     go(…) motions and rules, Command, run by Document::run
 └── document/    Document = text + selections + history (editor-facing API)
 ```
 
@@ -40,6 +41,7 @@ src/
 │   └── table/{mod,tests}.rs          PieceTable
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping
+├── command/{mod,motion,tests}.rs   Command (sealed), Run; go, rules, Move
 └── document/{mod,tests}.rs    Document: editing, undo/redo, selections, movement
 benches/
 ├── common/mod.rs         Doc trait over table, tree, ropey, crop

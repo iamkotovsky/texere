@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::change::{Edit, Patch};
+use crate::command::{Command, Run};
 use crate::history::{History, Transaction};
 use crate::selection::{Selection, SelectionSet};
 use crate::text::{Bias, PieceTree};
@@ -124,6 +125,18 @@ impl Document {
     /// snapping merge.
     pub fn set_selections(&mut self, selections: SelectionSet) {
         self.selections = selections.transform(|s| self.clip(s));
+    }
+
+    /// Run `command` on every selection: `doc.run(go(Right).over(…))`.
+    /// A stored command runs by reference, `doc.run(&command)`. See
+    /// [`command`](crate::command).
+    ///
+    /// Motions only move selections: the text and history are untouched,
+    /// and an open undo step closes when the next edit doesn't continue
+    /// where the cursors were (as with `move_left`).
+    pub fn run(&mut self, command: impl Command) {
+        let mut cx = Run { text: &self.text, selections: &mut self.selections };
+        command.run(&mut cx);
     }
 
     /// Add a cursor at `pos` (snapped like `set_selections`), e.g. after

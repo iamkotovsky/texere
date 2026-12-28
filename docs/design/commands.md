@@ -236,6 +236,12 @@ go(Offset(42))  go(Point { line: 3, column: 0 })
   line.
 - **A rule that finds nothing** (`until('x')` with no `x` ahead) leaves
   that selection where it was; `.or_end()` goes to the boundary instead.
+- **`by(n)` goes as far as it can:** up to `n` chars, failing only if it
+  can't move at all. An arrow at the end of the text does nothing, vim's
+  `5l` near the end goes to the end, and `fallback` still sees "already
+  at the edge".
+- **`until` already before a match doesn't move;** `through` then steps
+  over the match.
 - **Units:** `Char` by default; `.graphemes()` later, behind a cargo
   feature. `Up`/`Down` use the `Line` unit, which reads and keeps the
   goal column.

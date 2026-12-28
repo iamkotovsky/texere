@@ -11,9 +11,12 @@
 //! - [`text`]: piece tree text storage with byte and line-break metrics.
 //! - [`selection`]: multi-cursor selections, mapped through changes.
 //! - [`history`]: undo/redo transactions.
+//! - [`command`]: descriptions of what to do to every selection (motions),
+//!   run with `Document::run`.
 //! - [`document`]: text + selections + history, the editor-facing API.
 
 pub mod change;
+pub mod command;
 pub mod document;
 pub mod history;
 pub mod selection;
