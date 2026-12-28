@@ -59,8 +59,11 @@ src/
 │       ├── invariants.rs check_invariants (tests only)
 │       ├── tests.rs      shared test helpers
 │       └── tests/        one file per concept, and props.rs
-├── selection.rs          Selection, SelectionSet
-├── selection/tests.rs
+├── selection.rs          Selection: anchor, head, goal; mapping
+├── selection/
+│   ├── set.rs            SelectionSet: sorted, merged, one primary
+│   ├── tests.rs          shared test helpers
+│   └── tests/            selection, set, goal, set_map, typing, props
 ├── history.rs            History: record, undo/redo, limit, saved state
 ├── history/
 │   ├── transaction.rs    Transaction: a change, its inverse, selections
