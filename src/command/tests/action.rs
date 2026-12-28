@@ -117,7 +117,7 @@ proptest! {
         n in 0..6usize,
     ) {
         let text: String = chars.iter().collect();
-        let boundaries = crate::testing::char_boundaries(&text);
+        let boundaries = char_boundaries(&text);
         let sel = Selection::new(boundaries[anchor.index(boundaries.len())], boundaries[head.index(boundaries.len())]);
         let from = match action {
             AnyAction::On(Start) => sel.start(),

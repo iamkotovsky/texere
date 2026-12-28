@@ -77,7 +77,7 @@ proptest! {
         skip_spaces in any::<bool>(),
     ) {
         let text: String = chars.iter().collect();
-        let boundaries = crate::testing::char_boundaries(&text);
+        let boundaries = char_boundaries(&text);
         let at = boundaries[start.index(boundaries.len())];
         let (jump, rightwards) = match target {
             AnyTarget::LineStart => (text[..at].rfind('\n').map_or(0, |i| i + 1), true),

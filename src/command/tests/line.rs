@@ -81,7 +81,7 @@ proptest! {
         let text: String = chars.iter().collect();
         let lines: Vec<&str> = text.split('\n').collect();
         let line_starts: Vec<usize> = lines.iter().scan(0, |o, l| { let at = *o; *o += l.len() + 1; Some(at) }).collect();
-        let boundaries = crate::testing::char_boundaries(&text);
+        let boundaries = char_boundaries(&text);
         let mut offset = boundaries[start.index(boundaries.len())];
         let mut goal: Option<usize> = None;
         let mut doc = doc_with(&text, &[offset]);

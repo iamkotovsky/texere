@@ -1,8 +1,10 @@
 //! Property tests: the tree against a `String`, after random edits.
 
-use super::*;
-use crate::testing::{char_boundaries, make_edits, text};
+use proptest::prelude::*;
+use proptest::sample::Index;
 
+use super::*;
+use crate::testing::{char_boundaries, make_edits, raw_edits, text};
 
 #[derive(Debug, Clone, Copy)]
 enum Read {
@@ -119,17 +121,12 @@ proptest! {
         check_walk(&tree, at.index(len + 1), &moves)?;
     }
 }
-// `raw_edits` here makes this module's RawEdits; these seed a `Patch`.
-use crate::testing::raw_edits as raw_patch_edits;
-use proptest::prelude::*;
-use proptest::sample::Index;
-
 /// The seed of one edit. Positions are `Index` seeds that become char
 /// boundaries once the text is known; `None` means "at the cursor",
 /// where the previous edit ended. That makes typing runs (which
 /// extend a piece) and backspacing common instead of almost never.
 #[derive(Debug, Clone)]
-enum RawEdit {
+enum RawTreeEdit {
     Insert(Option<Index>, String),
     /// Delete the range between two random positions.
     Delete(Index, Index),
@@ -139,12 +136,12 @@ enum RawEdit {
 
 /// Mostly inserts, so trees still grow to depth 3–4 with
 /// `MAX_ENTRIES` 4, but with enough deletes to shrink them again.
-fn raw_edits() -> impl Strategy<Value = Vec<RawEdit>> {
+fn raw_tree_edits() -> impl Strategy<Value = Vec<RawTreeEdit>> {
     let edit = prop_oneof![
         6 => (prop::option::of(any::<Index>()), text(4))
-            .prop_map(|(at, text)| RawEdit::Insert(at, text)),
-        1 => (any::<Index>(), any::<Index>()).prop_map(|(a, b)| RawEdit::Delete(a, b)),
-        2 => Just(RawEdit::Backspace),
+            .prop_map(|(at, text)| RawTreeEdit::Insert(at, text)),
+        1 => (any::<Index>(), any::<Index>()).prop_map(|(a, b)| RawTreeEdit::Delete(a, b)),
+        2 => Just(RawTreeEdit::Backspace),
     ];
     prop::collection::vec(edit, 0..100)
 }
@@ -154,10 +151,10 @@ fn apply_edit(
     model: &mut String,
     tree: &mut PieceTree,
     cursor: usize,
-    edit: RawEdit,
+    edit: RawTreeEdit,
 ) -> usize {
     let range = match edit {
-        RawEdit::Insert(at, text) => {
+        RawTreeEdit::Insert(at, text) => {
             let offset = match at {
                 Some(index) => *index.get(&char_boundaries(model)),
                 None => cursor,
@@ -166,12 +163,12 @@ fn apply_edit(
             tree.insert(offset, &text).unwrap();
             return offset + text.len();
         }
-        RawEdit::Delete(a, b) => {
+        RawTreeEdit::Delete(a, b) => {
             let boundaries = char_boundaries(model);
             let (a, b) = (*a.get(&boundaries), *b.get(&boundaries));
             a.min(b)..a.max(b)
         }
-        RawEdit::Backspace => match model[..cursor].chars().next_back() {
+        RawTreeEdit::Backspace => match model[..cursor].chars().next_back() {
             Some(c) => cursor - c.len_utf8()..cursor,
             None => cursor..cursor,
         },
@@ -189,7 +186,7 @@ fn apply_edit(
 
 /// A tree shaped by random edits, and the `String` it should equal.
 fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
-    (text(20), raw_edits()).prop_map(|(initial, edits)| {
+    (text(20), raw_tree_edits()).prop_map(|(initial, edits)| {
         let mut model = initial.clone();
         let mut tree = PieceTree::from_str(&initial);
         let mut cursor = 0;
@@ -237,7 +234,7 @@ proptest! {
     /// its line count. Checked after *every* edit, so a failure
     /// points at the edit that broke it.
     #[test]
-    fn edits_match_the_string(initial in text(20), edits in raw_edits()) {
+    fn edits_match_the_string(initial in text(20), edits in raw_tree_edits()) {
         let mut model = initial.clone();
         let mut tree = PieceTree::from_str(&initial);
         let mut cursor = 0;
@@ -253,7 +250,7 @@ proptest! {
     }
 
     #[test]
-    fn compact_keeps_the_document((mut tree, mut model) in edited_tree(), edits in raw_edits()) {
+    fn compact_keeps_the_document((mut tree, mut model) in edited_tree(), edits in raw_tree_edits()) {
         tree.compact();
         tree.check_invariants();
         prop_assert_eq!(tree.to_string(), model.clone());
@@ -374,7 +371,7 @@ proptest! {
     #[test]
     fn apply_matches_patch_apply(
         (mut tree, _) in edited_tree(),
-        raw_patches in prop::collection::vec(raw_patch_edits(), 1..4),
+        raw_patches in prop::collection::vec(raw_edits(), 1..4),
     ) {
         for raw in raw_patches {
             let doc = tree.to_string();

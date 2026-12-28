@@ -55,7 +55,7 @@ fn a_motion_returns_no_patch() {
 
 /// Random selections on `text`: pairs of char boundaries, merged.
 fn selections_on(text: &str, seeds: &[(Index, Index)]) -> SelectionSet {
-    let bounds = crate::testing::char_boundaries(text);
+    let bounds = char_boundaries(text);
     let mut all = seeds.iter().map(|(a, h)| Selection::new(bounds[a.index(bounds.len())], bounds[h.index(bounds.len())]));
     SelectionSet::new(all.next().unwrap(), all)
 }
@@ -68,9 +68,9 @@ proptest! {
     /// undo brings back both text and selections, redo the new ones.
     #[test]
     fn edit_ops_agree_with_a_string_model(
-        start in crate::testing::text(12),
+        start in text(12),
         seeds in prop::collection::vec((any::<Index>(), any::<Index>()), 1..5),
-        typed in crate::testing::text(3),
+        typed in text(3),
         typing in any::<bool>(),
     ) {
         let selections = selections_on(&start, &seeds);

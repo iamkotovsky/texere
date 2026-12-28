@@ -4,6 +4,7 @@ use proptest::sample::Index;
 use super::*;
 use crate::document::Document;
 use crate::selection::{Selection, SelectionSet};
+use crate::testing::{char_boundaries, text};
 
 mod action;
 mod edit;
