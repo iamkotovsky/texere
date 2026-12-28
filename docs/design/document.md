@@ -4,6 +4,8 @@ The `document` layer (`src/document/`): text, selections and history
 tied together; the editor-facing API today. The command API that is
 to replace its commands is drafted in `API-SKETCH.md`.
 
+Decisions: [4](../adr/0004-result-for-stale-input-panic-for-bugs.md) errors, [10](../adr/0010-selections-will-belong-to-views.md) views, [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md)–[18](../adr/0018-a-change-log-instead-of-callbacks.md) the command API.
+
 - `Document { text, selections, history }` (done): keeps all three on
   the same version. Every change goes through one private `change`:
   make the transaction (inverse read before applying), apply to the

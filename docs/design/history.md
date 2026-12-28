@@ -2,6 +2,8 @@
 
 The `history` layer (`src/history/`): undo steps and their grouping.
 
+Decisions: [11](../adr/0011-the-document-groups-undo-steps.md) grouping (superseded by [16](../adr/0016-the-caller-decides-undo-steps.md)), [12](../adr/0012-history-limit-in-bytes.md) limit in bytes.
+
 - `Transaction { patch, inverse, selections_before, selections_after }`
   (done). The inverse is computed when the transaction is made, from the
   old document (only it holds the deleted text). The selections after

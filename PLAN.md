@@ -12,6 +12,7 @@ and *how* live in the docs:
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | modules, files, how a change flows, errors |
 | [docs/design/](docs/design/) | one file per layer: [text](docs/design/text.md), [change](docs/design/change.md), [selection](docs/design/selection.md), [history](docs/design/history.md), [document](docs/design/document.md) |
+| [docs/adr/](docs/adr/) | decision records: why things are the way they are, and what was rejected |
 | [API-SKETCH.md](API-SKETCH.md) | the command API, a draft under discussion |
 | [docs/benchmarks.md](docs/benchmarks.md) | how we measure, results, profiling, lessons |
 | [docs/testing.md](docs/testing.md) | testing strategy and lessons |

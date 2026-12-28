@@ -3,6 +3,8 @@
 The `text` layer: what positions are, how text is stored, and the two
 text structures (`src/text/`).
 
+Decisions: [1](../adr/0001-byte-offsets-checked-at-the-boundary.md) byte offsets, [2](../adr/0002-only-newline-breaks-lines.md) only `\n` breaks lines, [5](../adr/0005-lanes-for-multi-cursor-typing.md) lanes, [6](../adr/0006-the-piece-tree-is-a-b-tree.md) B-tree, [9](../adr/0009-keep-arc-nodes-before-snapshots.md) `Arc` nodes.
+
 ## Units
 
 - All core positions are **byte offsets**. `Point { line, byte_col }`

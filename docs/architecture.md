@@ -64,6 +64,8 @@ Start as one crate with modules; split into a workspace only if needed.
 
 ## Errors: panic vs. Result
 
+See [ADR 4](adr/0004-result-for-stale-input-panic-for-bugs.md).
+
 - `Result` for anything that can happen with correct code. In an editor
   stale input is normal (LSP edits or formatter output computed for an
   older version), and a panic would lose unsaved work.

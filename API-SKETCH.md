@@ -5,6 +5,8 @@ the code below shows the *shape* of the API, not working Rust. Once we
 agree, the decisions move into `docs/design/commands.md` and this file
 goes away.
 
+Decided points are recorded as ADRs 13–18 in `docs/adr/`.
+
 ---
 
 ## 1. The principle: mechanism in texere, policy in the editor

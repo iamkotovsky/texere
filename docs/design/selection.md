@@ -2,6 +2,8 @@
 
 The `selection` layer (`src/selection/`).
 
+Decisions: [8](../adr/0008-mapped-selections-keep-their-text.md) rule B.
+
 - `Selection { anchor, head, goal }` in byte offsets (done); cursor =
   empty selection. `SelectionSet` (done) keeps them sorted, merges
   collisions, tracks a primary selection, is never empty. `edits(text)`
