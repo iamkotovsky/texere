@@ -3,7 +3,7 @@
 use super::{sealed, Command, Run};
 use crate::change::{Edit, Patch};
 use crate::history::Transaction;
-use crate::selection::Selection;
+use crate::selection::{Selection, SelectionSet};
 use crate::text::PieceTree;
 
 /// An op that changes the text: at most one [`Edit`] per selection, all
@@ -104,10 +104,14 @@ fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
         return;
     }
     let after = cx.selections.map(&patch).expect("the selections fit the text");
-    let change = Transaction::new(text, patch, cx.selections.clone(), after.clone())
+    let old = std::mem::replace(cx.selections, after);
+    // Before: what the command started with (moved, not copied). After: a
+    // placeholder, set when the command ends (`Document::run`), since
+    // later ops may still move the selections.
+    let before = cx.before.take().unwrap_or(old);
+    let change = Transaction::new(text, patch, before, SelectionSet::placeholder())
         .expect("the patch was made for this text");
     cx.text.apply(change.patch()).expect("the patch was made for this text");
-    *cx.selections = after;
     cx.step = Some(match cx.step.take() {
         Some(step) => step.merge(&change).expect("the change follows the step"),
         None => change,

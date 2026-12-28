@@ -330,6 +330,15 @@ impl SelectionSet {
     }
 }
 
+impl SelectionSet {
+    /// An empty set, which no other constructor makes: only a stand-in
+    /// the command engine overwrites before anyone sees it. Allocates
+    /// nothing.
+    pub(crate) fn placeholder() -> Self {
+        Self { selections: Vec::new(), primary: 0 }
+    }
+}
+
 impl Default for SelectionSet {
     /// A cursor at 0: the selections of a new document.
     fn default() -> Self {

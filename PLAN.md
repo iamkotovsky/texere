@@ -105,7 +105,11 @@ write and still fast ([commands](docs/design/commands.md)).
   composed once in a balanced fold when the step is needed whole.
 - [x] Edit ops: `insert`, `delete`; a command is one undo step, `run`
   returns its patch (`None`: the text didn't change).
-- [ ] `then`, then `Step::New`/`Join`.
+- [x] `then`: undo goes back to the selections the command started
+  with (kept, not copied), redo to where it ended; a `prelude`.
+- [ ] `Step::New`/`Join`.
+- [ ] Backspace from parts is 16% over budget with one cursor (one
+  extra pass): try a `SelectionSet` with one selection inline.
 - [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,
   `paste`) and `MAX_GROUP_EDITS` with the built-in word rule.
 - [ ] `.boxed()` for commands built at runtime; a static vs boxed

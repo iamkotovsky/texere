@@ -138,9 +138,11 @@ impl Document {
     ///
     /// For now every edit is an undo step of its own, as `paste` is.
     pub fn run(&mut self, command: impl Command) -> Option<Patch> {
-        let mut cx = Run { text: &mut self.text, selections: &mut self.selections, step: None };
+        let mut cx = Run { text: &mut self.text, selections: &mut self.selections, step: None, before: None };
         command.run(&mut cx);
-        let step = cx.step?;
+        let mut step = cx.step?;
+        // Where the selections are now, after the ops that followed the edits.
+        step.set_selections_after(self.selections.clone());
         let patch = step.patch().clone();
         self.history.record(step);
         self.break_group();

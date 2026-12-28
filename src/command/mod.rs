@@ -31,6 +31,7 @@ pub use edit::{delete, insert, Delete, EditOp, Insert};
 pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
+
 use crate::history::Transaction;
 use crate::selection::{Selection, SelectionSet};
 use crate::text::PieceTree;
@@ -48,6 +49,26 @@ pub trait Command: sealed::Sealed {
     /// loops are compiled inside each concrete type.
     #[doc(hidden)]
     fn run(&self, cx: &mut Run<'_>);
+
+    /// This command, then `next` on the text and selections it left: one
+    /// command, one undo step. vim `dw` is a motion then a delete, an
+    /// auto-pair an insert then a motion.
+    ///
+    /// ```
+    /// use texere::command::prelude::*;
+    /// use texere::document::Document;
+    ///
+    /// let mut doc = Document::from_str("");
+    /// doc.run(insert("()").then(go(Left)));
+    /// assert_eq!(doc.text().to_string(), "()");
+    /// assert_eq!(doc.selections().primary().head, 1); // between them
+    /// ```
+    fn then<B: Command>(self, next: B) -> Then<Self, B>
+    where
+        Self: Sized,
+    {
+        Then(self, next)
+    }
 }
 
 impl<C: Command + ?Sized> sealed::Sealed for &C {}
@@ -115,12 +136,33 @@ pub trait SelectionOp: Command {
     }
 }
 
+/// See [`Command::then`]: `0`, then `1`. Two passes even if both are
+/// selection ops, merged in between: each sees what the other left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Then<A, B>(pub A, pub B);
+
+impl<A: Command, B: Command> sealed::Sealed for Then<A, B> {}
+
+impl<A: Command, B: Command> Command for Then<A, B> {
+    #[inline]
+    fn run(&self, cx: &mut Run<'_>) {
+        self.0.run(cx);
+        self.1.run(cx);
+    }
+}
+
 /// `Command::run` for a selection op: `apply` on every selection, then
 /// merge once. Inlined, so the op's whole nest compiles into the loop.
 #[inline]
 fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let text: &PieceTree = cx.text;
-    *cx.selections = cx.selections.transform(|s| op.apply(text, s));
+    let new = cx.selections.transform(|s| op.apply(text, s));
+    let old = std::mem::replace(cx.selections, new);
+    // Keep the selections the command started with, for its undo step:
+    // moved, not copied; a command without edits just drops them later.
+    if cx.before.is_none() && cx.step.is_none() {
+        cx.before = Some(old);
+    }
 }
 
 /// The document's state while a command runs: what the ops read and
@@ -133,6 +175,18 @@ pub struct Run<'a> {
     /// op changes the text. The document records it when the command
     /// ends.
     pub(crate) step: Option<Transaction>,
+    /// The selections the command started with, once an op replaced them
+    /// (`None`: they are still `selections`): what undo goes back to.
+    pub(crate) before: Option<SelectionSet>,
+}
+
+/// The builders and both traits, for one `use` in a keymap:
+/// `use texere::command::prelude::*`.
+pub mod prelude {
+    pub use super::{
+        collapse, delete, go, insert, is_cursor, is_selection, Anchor, Command, Down, End, Head,
+        Left, LineEnd, LineStart, Right, SelectionOp, Start, Stay, TextEnd, TextStart, Up,
+    };
 }
 
 /// Keeps [`Command`] and the motion traits implemented only here.

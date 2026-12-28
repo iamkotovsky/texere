@@ -337,6 +337,11 @@ any `S: AsRef<str>`, `delete()` (cursors: nothing). The command collects
 its change in `Run`; `Document::run` records it as one new undo step and
 returns `Option<Patch>`, `None` when the text didn't change: an identity
 patch would cost an allocation on every motion.
+`a.then(b)` runs two passes, merged in between. The step goes from the
+selections the command started with (the first op to replace them keeps
+the old set in `Run`, moved, not copied) to the ones it ended with (set
+by `Document::run`), so undo of a Backspace from parts gives back the
+cursor, not the char it selected on the way.
 
 ## Combinators
 

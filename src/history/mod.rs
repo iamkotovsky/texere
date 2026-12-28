@@ -81,6 +81,12 @@ impl Transaction {
         &self.selections_after
     }
 
+    /// Set the selections after the change: for the command engine, which
+    /// knows them only when the command ends.
+    pub(crate) fn set_selections_after(&mut self, selections: SelectionSet) {
+        self.selections_after = selections;
+    }
+
     /// `self` followed by `next` as one transaction: one undo step for
     /// both, as when typing a word letter by letter.
     ///

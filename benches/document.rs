@@ -17,7 +17,7 @@ use criterion::{
     criterion_group, criterion_main,
 };
 use texere::command::{
-    collapse, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, SelectionOp, Start, Up,
+    collapse, delete, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Up,
 };
 use texere::change::{Edit, Patch};
 use texere::document::Document;
@@ -100,6 +100,25 @@ fn paste_and_undo(c: &mut Criterion) {
 fn run_insert_and_undo(c: &mut Criterion) {
     bench(c, "document_run_insert_undo", |doc| {
         doc.run(insert("a"));
+        doc.undo();
+    });
+}
+
+/// Backspace at every cursor and undo: `delete_backward`, the reference
+/// for `go_backspace_undo`.
+fn backspace_and_undo(c: &mut Criterion) {
+    bench(c, "document_backspace_undo", |doc| {
+        doc.delete_backward();
+        doc.undo();
+    });
+}
+
+/// `backspace_and_undo` from parts: extend each cursor over the char
+/// before it, then delete.
+fn go_backspace_and_undo(c: &mut Criterion) {
+    let backspace = go(Left).extend().when(is_cursor).then(delete());
+    bench(c, "document_go_backspace_undo", |doc| {
+        doc.run(&backspace);
         doc.undo();
     });
 }
@@ -246,5 +265,5 @@ fn keystroke(text: &String, i: usize) -> Transaction {
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 
-criterion_group!(benches, typing, type_and_undo, paste_and_undo, run_insert_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
+criterion_group!(benches, typing, type_and_undo, paste_and_undo, run_insert_and_undo, backspace_and_undo, go_backspace_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
 criterion_main!(benches);

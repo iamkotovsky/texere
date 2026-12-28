@@ -448,6 +448,31 @@ Within budget: the work is the same (`Document::change` moved into the
 engine), with the step carried in `Run`. The motions didn't move with
 `Run`'s text now `&mut`: `go(Right)`/`go(Left)` 40.9 ns, the arrows 37.6.
 
+After `then` (`edit_each` stopped cloning: the starting selections are
+moved into the step, and its "after" set once when the command ends),
+`run(insert)` is +0.5%, +2.7%, +2.5%, +1.3%.
+
+### `then`: Backspace from parts against `delete_backward`
+
+`go(Left).extend().when(is_cursor).then(delete())` and undo, against
+`delete_backward` and undo (`document_go_backspace_undo`,
+`document_backspace_undo`):
+
+| cursors | `delete_backward` | from parts | |
+|---|---|---|---|
+| 1 | 402 ns | 466 ns | **+16%** |
+| 10 | 3.63 µs | 3.97 µs | +9.3% |
+| 100 | 38.5 µs | 41.8 µs | +8.5% |
+| 1000 | 676 µs | 731 µs | +8.2% |
+
+Within budget from 10 cursors; over with one. The motions alone are
+not slower with one cursor (`go_left_right/1` 100 ns against 104): the
+excess, about 64 ns, is the extra pass "select, then act" makes, about
+50 ns of fixed cost with one cursor (a new `SelectionSet`, allocated
+and normalized), where `delete_backward` builds its edits straight from
+the cursors. Open: a `SelectionSet` holding one selection inline would
+take the allocation out of every pass.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
