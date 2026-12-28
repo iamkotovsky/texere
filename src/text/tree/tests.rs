@@ -1226,9 +1226,124 @@ fn a_walk_visits_every_piece_of_a_deep_tree_both_ways() {
     }
 }
 
+#[test]
+fn a_scanner_checks_its_offset() {
+    let tree = PieceTree::from_str("é!");
+    assert_eq!(tree.scanner(4).unwrap_err(), PositionError::OutOfBounds { offset: 4, len: 3 });
+    assert_eq!(tree.scanner(1).unwrap_err(), PositionError::NotCharBoundary(1));
+    assert_eq!(tree.scanner(3).map(|s| s.offset()), Ok(3));
+}
+
+#[test]
+fn an_empty_text_has_nothing_to_scan() {
+    let tree = PieceTree::new();
+    let mut scanner = tree.scanner(0).unwrap();
+    assert_eq!((scanner.peek(), scanner.peek_back()), (None, None));
+    assert_eq!((scanner.next(), scanner.prev()), (None, None));
+    assert_eq!(scanner.offset(), 0);
+}
+
+#[test]
+fn a_scanner_reads_across_pieces_both_ways() {
+    // Multi-byte chars, one piece per char, in a deep tree.
+    let text = "aé🦀b\nü€x".repeat(4);
+    let cuts: Vec<usize> = char_boundaries(&text).into_iter().filter(|&i| i > 0 && i < text.len()).collect();
+    let tree = tree_with_cuts(&text, &cuts);
+    assert!(depth(&tree.root) >= 3);
+    for offset in char_boundaries(&text) {
+        let ahead: String = tree.scanner(offset).unwrap().collect();
+        assert_eq!(ahead, text[offset..], "forward from {offset}");
+        let mut scanner = tree.scanner(offset).unwrap();
+        let behind: String = std::iter::from_fn(|| scanner.prev()).collect();
+        assert_eq!(behind, text[..offset].chars().rev().collect::<String>(), "back from {offset}");
+        assert_eq!(scanner.offset(), 0);
+    }
+}
+
+#[test]
+fn peeking_at_a_piece_edge_moves_nothing() {
+    let tree = tree_with_cuts("abcd", &[2]); // "ab" "cd"
+    let mut scanner = tree.scanner(2).unwrap();
+    for _ in 0..3 {
+        assert_eq!((scanner.peek(), scanner.peek_back()), (Some('c'), Some('b')));
+        assert_eq!(scanner.offset(), 2);
+    }
+    assert_eq!(scanner.next(), Some('c'));
+    assert_eq!(scanner.prev(), Some('c'));
+    assert_eq!(scanner.prev(), Some('b'));
+    assert_eq!(scanner.offset(), 1);
+}
+
 mod props {
     use super::*;
     use crate::testing::{char_boundaries, make_edits, text};
+
+
+    #[derive(Debug, Clone, Copy)]
+    enum Read {
+        Next,
+        Prev,
+        Peek,
+        PeekBack,
+    }
+
+    fn read() -> impl Strategy<Value = Read> {
+        prop_oneof![Just(Read::Next), Just(Read::Prev), Just(Read::Peek), Just(Read::PeekBack)]
+    }
+
+    /// Follow `reads` from `start` (an `Index` into the char boundaries)
+    /// and check every one against `text` itself.
+    fn check_scanner(tree: &PieceTree, text: &str, start: Index, reads: &[Read]) -> Result<(), TestCaseError> {
+        let boundaries = char_boundaries(text);
+        let mut offset = boundaries[start.index(boundaries.len())];
+        let mut scanner = tree.scanner(offset).unwrap();
+        for &read in reads {
+            let ahead = text[offset..].chars().next();
+            let behind = text[..offset].chars().next_back();
+            let got = match read {
+                Read::Next => scanner.next(),
+                Read::Prev => scanner.prev(),
+                Read::Peek => scanner.peek(),
+                Read::PeekBack => scanner.peek_back(),
+            };
+            let (want, moved) = match read {
+                Read::Next => (ahead, ahead.map_or(0, |c| c.len_utf8() as isize)),
+                Read::Prev => (behind, behind.map_or(0, |c| -(c.len_utf8() as isize))),
+                Read::Peek => (ahead, 0),
+                Read::PeekBack => (behind, 0),
+            };
+            prop_assert_eq!(got, want, "{:?} at {}", read, offset);
+            offset = offset.checked_add_signed(moved).unwrap();
+            prop_assert_eq!(scanner.offset(), offset);
+        }
+        Ok(())
+    }
+
+    proptest! {
+        /// Random reads both ways agree with the `String`: in edited
+        /// trees ...
+        #[test]
+        fn a_scanner_agrees_with_the_string(
+            (tree, model) in edited_tree(),
+            start in any::<Index>(),
+            reads in prop::collection::vec(read(), 0..80),
+        ) {
+            check_scanner(&tree, &model, start, &reads)?;
+        }
+
+        /// ... and in deep ones, multi-byte chars cut one per piece.
+        #[test]
+        fn a_scanner_agrees_with_the_string_in_a_deep_tree(
+            text in prop::collection::vec(prop_oneof![Just('a'), Just('é'), Just('🦀'), Just('\n')], 1..60)
+                .prop_map(String::from_iter),
+            start in any::<Index>(),
+            reads in prop::collection::vec(read(), 0..200),
+        ) {
+            let cuts: Vec<usize> = char_boundaries(&text).into_iter().filter(|&i| i > 0 && i < text.len()).collect();
+            let tree = tree_with_cuts(&text, &cuts);
+            check_scanner(&tree, &text, start, &reads)?;
+        }
+    }
 
     /// Follow `moves` (true: next piece, false: previous) from `offset`,
     /// checking every step against the list of pieces.

@@ -131,6 +131,14 @@ side, which suits the cache):
   keeps iterators instead, which forget what they yielded. 32 levels at
   2 children per node (the test width) hold 2³² pieces; `grow_root`
   checks it in debug builds.
+- `Scanner` (public, `texere::text::Scanner`, made by
+  `PieceTree::scanner(offset)`): reads chars both ways on top of `Walk`,
+  O(1) per char, no allocation; an `Iterator` over the chars ahead, plus
+  `prev`, `peek`, `peek_back`, `offset`. Between two pieces it may stand
+  at the end of the left one or the start of the right one (the same
+  offset); each read turns to the piece on its side, so the walk only
+  steps when reading crosses an edge. `peek` takes `&mut self` for that,
+  as `Peekable::peek` does.
 - Invariants (fill, all leaves at one depth, metrics sums, pieces in
   their buffers, on char boundaries) are checked by `check_invariants` after operations in the
   tests; every operation is also tested against a `String` and against

@@ -62,6 +62,10 @@ tree, `Selection`/`SelectionSet`, the history machinery.
 
 ## The base: `Scanner` (text layer)
 
+**Built** (`src/text/tree/scanner.rs`): `offset`, `next` (as an
+`Iterator`), `prev`, `peek`, `peek_back`. `starts_with` and the line
+methods below come when motions need them.
+
 A position in the text that reads chars in both directions. Seeking
 costs O(log n) once; after that each char is O(1): inside a chunk it's
 a pointer bump, and crossing to another piece is amortized O(1) through

@@ -13,6 +13,8 @@
 mod metrics;
 mod scanner;
 
+pub use scanner::Scanner;
+
 use std::fmt;
 use std::ops::Range;
 use std::slice;

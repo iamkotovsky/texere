@@ -69,8 +69,8 @@ write and still fast ([commands](docs/design/commands.md)).
 - [ ] `Scanner` in the text layer:
   - [x] a two-way piece walk (`Walk`, `tree/scanner.rs`), a path in an
     `ArrayVec` of 32 levels; tested against the list of pieces;
-  - [ ] `Scanner` on top: chars both ways, `peek`, `offset`; tested
-    against a `String`;
+  - [x] `Scanner` on top: chars both ways, `peek`, `peek_back`,
+    `offset`; an `Iterator`; tested against a `String`;
   - [ ] a micro-benchmark, fresh and fragmented documents.
 - [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
   `Document::run`; the existing movement rebuilt on them, with

@@ -25,4 +25,4 @@ mod tree;
 
 pub use position::{Bias, Point, PositionError};
 pub use table::PieceTable;
-pub use tree::PieceTree;
+pub use tree::{PieceTree, Scanner};
