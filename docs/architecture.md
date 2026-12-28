@@ -84,7 +84,9 @@ src/
 │   ├── tests.rs          shared test helpers, the rule model
 │   └── tests/            one file per concept
 ├── document.rs           Document: run, undo/redo, selections
-└── document/tests.rs
+└── document/
+    ├── tests.rs          shared helpers, the CUA keys made of commands
+    └── tests/            edit, steps, selections, chars, lines, home_end, props
 benches/
 ├── common/mod.rs         Doc trait over tree, ropey, crop
 ├── text.rs               synthetic workloads
