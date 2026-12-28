@@ -36,3 +36,17 @@ fn a_cursor_added_inside_a_selection_merges_into_it() {
     assert_eq!(selections(&doc), [Selection::new(1, 4), cursor(5)]);
     assert_eq!(doc.selections().primary(), Selection::new(1, 4)); // the merged one
 }
+
+#[test]
+fn set_selections_keeps_goal_columns() {
+    // Restoring saved selections, say on switching back to a tab: the
+    // goal comes back with them, even where a position was snapped.
+    let mut doc = Document::from_str("abcdef\nab\nabcdef");
+    doc.set_selections(SelectionSet::single(cursor(9).with_goal(4)));
+    assert_eq!(doc.selections().primary(), cursor(9).with_goal(4));
+    doc.run(go(Down));
+    assert_eq!(doc.selections().primary().head, 14); // column 4 of the last line
+
+    doc.set_selections(SelectionSet::single(cursor(99).with_goal(4)));
+    assert_eq!(doc.selections().primary(), cursor(16).with_goal(4));
+}

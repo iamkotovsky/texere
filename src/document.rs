@@ -78,7 +78,8 @@ impl Document {
     /// Positions from outside may be imprecise (a click mapped into the
     /// middle of a char, past the end of the text), so they are snapped
     /// to the nearest valid position rather than rejected: past the end →
-    /// the end, inside a char → its start. Selections that collide after
+    /// the end, inside a char → its start. Goal columns are kept, so
+    /// saved selections come back whole. Selections that collide after
     /// snapping merge.
     pub fn set_selections(&mut self, selections: SelectionSet) {
         self.selections = selections.transform(|s| self.clip(s));
@@ -92,12 +93,14 @@ impl Document {
         self.selections = SelectionSet::new(cursor, self.selections.iter().copied());
     }
 
-    /// `selection` with both ends on valid positions.
+    /// `selection` with both ends on valid positions, its goal column
+    /// kept.
     fn clip(&self, selection: Selection) -> Selection {
-        Selection::new(
-            self.text.clip(selection.anchor, Bias::Left),
-            self.text.clip(selection.head, Bias::Left),
-        )
+        Selection {
+            anchor: self.text.clip(selection.anchor, Bias::Left),
+            head: self.text.clip(selection.head, Bias::Left),
+            ..selection
+        }
     }
 
     /// Run `command` on every selection: `doc.run(go(Right).over(…))`.
@@ -112,7 +115,13 @@ impl Document {
     /// The step is new unless the command asks to join the last one
     /// ([`Command::step`]).
     pub fn run(&mut self, command: impl Command) -> Option<Patch> {
-        let mut cx = Run { text: &mut self.text, selections: &mut self.selections, step: None, before: None, join: Step::New };
+        let mut cx = Run {
+            text: &mut self.text,
+            selections: &mut self.selections,
+            step: None,
+            before: None,
+            join: Step::New,
+        };
         command.run(&mut cx);
         let join = cx.join;
         let mut step = cx.step?;
