@@ -167,7 +167,8 @@ write and still fast ([commands](docs/design/commands.md)).
 - [ ] Compaction policy and leaf compaction; mmap or chunked loading
   of big files; a cap on add-buffer size (a huge `String` copies all of
   itself when it reallocates).
-- [ ] Undo tree; anchors (bookmarks, diagnostics, marks); search.
+- [ ] Undo tree (perhaps whole tree versions, once snapshots exist);
+  anchors (bookmarks, diagnostics, marks); search.
 - [ ] Commands as data (config files), interpreted.
 - [ ] Lookup caching: combined walks, a piece cache with a generation
   counter, a newline block index; after measuring on edited documents

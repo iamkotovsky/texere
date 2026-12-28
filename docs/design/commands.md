@@ -367,7 +367,7 @@ this one starts), or when the last step ends at the save point
 
 A join costs O(1): history keeps the joined changes as parts of an
 open group and composes them once, when the step is needed whole (an
-undo, a new step, the size limit).
+undo, a new step, a save).
 
 ## Performance
 
