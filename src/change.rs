@@ -14,8 +14,6 @@
 //! new:  "hello! world!"
 //! ```
 
-use std::slice;
-
 mod apply;
 mod compose;
 mod edit;
@@ -27,6 +25,8 @@ pub use edit::Edit;
 pub use error::{ApplyError, EditError};
 pub use map::Assoc;
 pub use source::TextSource;
+
+use std::slice;
 
 /// One step of a `Patch`, walking the old document from start to end,
 /// as [`Patch::ops`] hands it out. The inserted text is borrowed from

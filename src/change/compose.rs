@@ -1,6 +1,5 @@
 //! Composing two patches into one.
 
-
 use super::{ApplyError, Operation, Patch};
 
 impl Patch {

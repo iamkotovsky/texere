@@ -17,6 +17,7 @@ pub trait TextSource {
     /// Length in bytes.
     fn len(&self) -> usize;
 
+    /// Is the document empty?
     fn is_empty(&self) -> bool {
         self.len() == 0
     }

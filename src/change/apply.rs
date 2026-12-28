@@ -1,6 +1,5 @@
 //! Applying a patch to a document, and inverting it against one.
 
-
 use super::{ApplyError, Operation, Patch, TextSource};
 
 impl Patch {

@@ -2,7 +2,6 @@
 
 use std::fmt;
 
-
 /// A change doesn't fit what it is used with: the document it is applied
 /// to or inverted against, or the change it is composed with. Returned
 /// by `Patch::apply`, `invert`, `compose`, and the text structures'

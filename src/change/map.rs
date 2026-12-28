@@ -1,6 +1,5 @@
 //! Mapping positions through a patch.
 
-
 use super::{Operation, Patch};
 
 /// Which side of inserted text a position sticks to, for a position
