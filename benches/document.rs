@@ -62,7 +62,7 @@ fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document)) 
 ///
 /// (Typing on forever instead would make one ever-growing undo step:
 /// each keystroke composes it anew, so the cost would depend on how
-/// many iterations ran, see "Grouping cost" in PLAN.md.)
+/// many iterations ran, see "Grouping cost" in docs/benchmarks.md.)
 fn typing(c: &mut Criterion) {
     bench(c, "document_type_word", |doc| {
         for letter in ["w", "o", "r", "d", "w", "o", "r", "d"] {

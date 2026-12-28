@@ -297,7 +297,7 @@ fn rebalance(children: &mut Entries<Child>, index: usize) {
 /// cloning a tree only clones the root's `Arc`, and an edit copies just
 /// the nodes on its path (`Arc::make_mut`). Not possible yet: the tree
 /// is not `Clone` and its buffers are not shared (see "Snapshots and
-/// `Arc`" in PLAN.md).
+/// `Arc`" in docs/design/text.md).
 #[derive(Debug, Clone)]
 struct Child {
     metrics: Metrics,

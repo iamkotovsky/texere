@@ -21,7 +21,7 @@ use crate::text::{Bias, PieceTree};
 ///
 /// Commands never fail: they build their edits from the selections,
 /// which the document keeps valid. A failure inside would be a bug in
-/// texere, so it panics (see "Errors" in PLAN.md).
+/// texere, so it panics (see "Errors" in docs/architecture.md).
 ///
 /// Every command returns the patch it applied, for whoever else follows
 /// the text (a language server, syntax highlighting, the view).
@@ -63,7 +63,7 @@ pub struct Document {
 /// The most edits one undo step holds. Merging an edit composes the
 /// step anew, copying all its text, so a step that never closed would
 /// make every keystroke slower (13.8 µs instead of 0.3 µs after 100 000
-/// keys, see "Grouping cost" in PLAN.md). Word boundaries close steps
+/// keys, see "Grouping cost" in docs/benchmarks.md). Word boundaries close steps
 /// long before this; it only stops a key held down, or a word without
 /// end.
 pub const MAX_GROUP_EDITS: usize = 100;

@@ -1,0 +1,245 @@
+# Benchmarks (`benches/`)
+
+Two benchmark files share one interface, `benches/common`'s `Doc`
+trait, implemented for the table, the tree, `ropey` and `crop`, so
+every workload runs on all four (`insert/tree/1000`,
+`insert/crop/1000`...). A check before the benchmarks makes sure all
+four end with the same text and line numbers.
+
+- `benches/text.rs`: synthetic workloads. A seeded xorshift `Rng`, a
+  1 MiB document cut up by scattered inserts (`fragmented(edits)`,
+  about 2 pieces per edit in a piece structure; a rope doesn't
+  fragment), and 100 fixed random offsets instead of one position
+  (one position is a sample of one, kept warm in the cache).
+- `benches/document.rs`: commands through `Document` (typing a word
+  and undoing it, typing and undoing a char, up/down, left/right,
+  Home/End) with 1 to 1000 cursors, one per line. Every workload keeps
+  a steady state (one undo step, or there and back again), so
+  iterations are alike and history doesn't grow.
+- `benches/traces.rs`: real editing sessions replayed keystroke by
+  keystroke from an empty document, the traces published rope
+  benchmarks use (`benches/traces/`, ASCII-only variants from
+  josephg/editing-traces, CC BY 4.0, attribution in its README).
+  Each replay is checked once against the recorded final text.
+
+## Results (laptop, December 2026)
+
+Editing traces, whole replay:
+
+| trace | edits | table | tree | ropey | crop |
+|---|---|---|---|---|---|
+| automerge-paper | 259,778 | 314 ms | 30.0 ms | 36.3 ms | 15.8 ms |
+| seph-blog1 | 137,993 | 169 ms | 15.6 ms | 20.0 ms | 9.0 ms |
+| rustcode | 40,173 | 18.0 ms | 5.9 ms | 7.3 ms | 3.7 ms |
+| sveltecomponent | 19,749 | 5.5 ms | 2.6 ms | 3.1 ms | 1.1 ms |
+| friendsforever | 26,078 | 15.6 ms | 2.7 ms | 3.4 ms | 1.0 ms |
+| clownschool | 23,182 | 21.6 ms | 2.5 ms | 3.1 ms | 0.96 ms |
+
+The tree takes about 115 ns per edit, crop about 60, ropey 140. (The
+tree started at 40.3 ms on automerge-paper, see "Profiling".)
+
+Synthetic workloads, measured before profiling (the tree's edits are
+now about 25% faster, loading 27%):
+
+| | table | tree | ropey | crop |
+|---|---|---|---|---|
+| load 1 MiB (now) | 200 µs | 199 µs | 408 µs | 149 µs |
+| 100 insert + delete, 200k pieces | 43.7 ms | 32 µs | 33 µs | 16 µs |
+| 100 line lookups, 200k pieces | 190 ms | 17.6 µs | 11.1 µs | 9.4 µs |
+| keystroke + backspace, 100 cursors | 6.8 ms | 45 µs | 53 µs | 29 µs |
+| keystroke + backspace, 1000 cursors | 71 ms | 1.05 ms | 0.68 ms | 0.57 ms |
+| continuous typing, 1000 cursors | 24 ms | 0.38 ms | 0.50 ms | 0.52 ms |
+| read everything, 200 pieces | 0.47 µs | 0.77 µs | 9.1 µs | 6.0 µs |
+| read everything, 200k pieces | 0.49 ms | 1.75 ms | 16 µs | 14 µs |
+
+What it says:
+
+- Where the piece design was meant to win, it does: continuous typing
+  with lanes, and reading a lightly edited document.
+- Edits and lookups cost about 2× crop's. crop's leaves are 2 KB gap
+  buffers in a shallow tree; ours hold 16 short pieces, so the tree
+  is deeper and each edit touches more nodes.
+- Reading a heavily edited document is ~100× slower than a rope,
+  which never fragments, until `compact()` (see
+  "Fragmentation").
+
+## Document commands
+
+Per command, P-core (`taskset -c 2`), 1 MiB document, cursors one per
+line (`benches/document.rs`):
+
+| command | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| type a word (8 keys) + undo | 3.7 µs | 23.7 µs | 196 µs | 2.65 ms |
+| type a char + undo | 370 ns | 3.0 µs | 29 µs | 415 µs |
+| down + up | 397 ns | 3.9 µs | 40 µs | 399 µs |
+| right + left | 119 ns | 487 ns | 4.1 µs | 40 µs |
+| End + Home | 203 ns | 2.0 µs | 21 µs | 207 µs |
+
+About 0.3 µs per cursor per keystroke; a vertical move costs about as
+much as a keystroke. Not because of `chunks_in`: checking its start in
+the walk that finds it (one walk less) measured no change. callgrind
+shows `line_start` at 49% of the instructions, nearly all binary
+searches: the benchmark's fresh document is one 1 MiB piece, so every
+line lookup searches its 17 000 newline offsets, twice (`newlines_in`
+looks up both ends), about 10 searches per cursor and move. Fixed
+in part: `line_start` does one search (`Buffer::nth_newline_from`), the
+document asks only for the line start when it needs a column, and the
+walk to the goal column stops at the `\n` instead of looking up the line
+end. About 4 searches are left per cursor and move (`line_of` needs two);
+down + up went from 578 ns to 397 ns per cursor, End + Home from 224 to
+203 ns.
+
+**Grouping cost.** Merging a keystroke into the open undo step composes
+the whole step again (`Transaction::merge`), copying all the text typed
+in it: O(group) per keystroke, quadratic over a group. Fine for words
+(8 keys: nothing to see), but a group that never closes gets slower:
+13.8 µs per keystroke after 100 000 keys in one step, against 0.3 µs as
+a step of its own. Fixed by bounding steps: the document closes them at
+word boundaries and after `MAX_GROUP_EDITS` (100) edits; now about
+0.6 µs per keystroke however long typing goes on. (The alternative,
+composing an open group once when it closes, would keep steps unbounded
+but needs an "open group" state in history; not needed while steps stay
+small.)
+
+## Fragmentation and `compact()`
+
+Real editing fragments a document heavily. Replaying the traces ends
+with one piece per 5 to 40 bytes (typing extends pieces, but every
+insert into existing text and every backspace away from the end of
+the typed run splits one):
+
+| trace | final size | pieces | bytes per piece |
+|---|---|---|---|
+| automerge-paper | 105 KB | 5,755 | 18 |
+| seph-blog1 | 57 KB | 6,250 | 9 |
+| rustcode | 65 KB | 2,419 | 27 |
+| sveltecomponent | 18 KB | 450 | 41 |
+| friendsforever | 21 KB | 3,046 | 7 |
+| clownschool | 21 KB | 3,868 | 5.5 |
+
+So the `fragmented` fixtures are not exaggerated: 1,000 random edits
+leave ~500 bytes per piece, better than any trace. Costs: reading
+hands out thousands of tiny chunks, pieces take more memory than the
+text (24 bytes each: 138 KB of pieces for automerge-paper's 105 KB),
+the tree gets deeper, and the add buffers keep every byte ever typed.
+
+`PieceTree::compact()` copies the text into one fresh buffer, as one
+piece: reading is then ~25 ns however the document was edited (one
+chunk), and the old buffers are freed. Measured (one-off program; a
+criterion benchmark would rebuild a fragmented tree per iteration):
+
+| document | read before | compact |
+|---|---|---|
+| automerge-paper | 26.5 µs | 0.25 ms |
+| rustcode | 12.1 µs | 0.12 ms |
+| 1 MiB, 1,000 edits | 22.6 µs | 0.85 ms |
+| 1 MiB, 100,000 edits | 2.27 ms | 7.07 ms |
+
+About 1 ms per MB, 5× a load; likely page faults on the fresh buffer
+and freeing the old tree (not profiled). Fine at save time for usual
+files; for very large files compact single fragmented leaves instead
+(copy a leaf's small pieces into one), incrementally.
+
+When to compact is the `document` layer's policy, not the tree's: on
+save, when idle, or when bytes per piece drop below a threshold.
+
+## Cursor scaling
+
+Keystroke + backspace per cursor (20k pieces). Valgrind's cache
+simulation (`--cache-sim=yes`, on a small harness that builds only
+this fixture) showed constant instructions per cursor but L1 misses
+rising, 76-84% of them in boundary checks: every check walks from the
+root, and with many cursors the checks run in separate passes over all
+cursors (`from_edits`, `check_patch`, then each edit checked again),
+so each pass finds the leaves evicted again.
+
+| change | 10 cursors | 100 | 1000 |
+|---|---|---|---|
+| before | 574 ns | 824 ns | 1376 ns |
+| `apply` checks each boundary once (`check_patch`), edits skip it | ~510 | ~540 | ~1045 |
+| `check_patch` remembers the leaf of the last end | ~494 | ~503 | ~1003 |
+
+What is left, from 100 to 1000 cursors, is the L1 cache (`perf stat`
+on a performance core): L1 misses go from 0.4 to 40 per cursor
+keystroke and instructions per cycle from 3.96 to 2.03, while TLB and
+last-level misses stay negligible. A keystroke at 1000 cursors touches
+~1000 leaves, their lane buffers and the patch, far more than the
+48 KB L1; every structure pays that (crop: ~576 ns per cursor).
+Merging the remaining passes (checking inside the edit, no separate
+check in `from_edits`) is the only lever left; not worth it for now.
+
+## Profiling (valgrind's callgrind)
+
+`debug = "line-tables-only"` in `[profile.bench]` keeps function and
+line names in the optimized build. To count one replay exactly:
+
+```sh
+valgrind --tool=callgrind \
+  --toggle-collect='traces::replay::<texere::text::tree::PieceTree>' \
+  <traces bench binary> --bench --profile-time 1 automerge-paper/crop
+callgrind_annotate --inclusive=yes callgrind.out.<pid>
+```
+
+(Selecting crop's benchmark while collecting only inside the tree's
+`replay` counts the single correctness-check replay of the tree. The
+binary path is printed by `cargo bench --no-run`; the demangled
+function names by `nm -C`.)
+
+Changes, automerge-paper (instructions per replay, time):
+
+| change | instructions | time |
+|---|---|---|
+| start | 626.5M | 40.3 ms |
+| `Piece::append`: an inserted piece's line breaks come from the append, no binary search | 544.5M | 33.6 ms |
+| `cut` in place: a delete touches only the affected pieces | 506.7M | 30.2 ms |
+| `memchr` for newlines in `Buffer::append` (load −27%) | 514.8M | 30.0 ms |
+
+Tried and dropped:
+
+- Checking char boundaries during the edit's own descent instead of a
+  separate `locate` walk: −4% instructions, but time −2…−7% on short
+  traces and +2% on automerge-paper. The checking walk visits the
+  same nodes the edit visits next, so the edit finds them in cache:
+  many instructions, little time.
+- Counting a split piece's line breaks by scanning up to 64 bytes
+  near its ends instead of binary searching: deletes −7%
+  instructions, but net time ±2–4%.
+
+Lessons:
+
+- Instructions are not time. Removing mispredicted binary searches
+  saved more time than instructions; removing a walk over cached
+  nodes saved instructions but little time. Always time it too.
+- rustc splits the crate into codegen units; inlining across them is
+  weaker. An unrelated change can move a small hot function out of
+  line (+2% on inserts once). `#[inline]` on small functions called
+  from other modules makes that independent of the split.
+- `#[inline(never)]` on helpers, in a profiling build only, shows
+  costs that inlining otherwise hides in their callers.
+- On this laptop, differences under ~3% are within noise and code
+  layout effects; balanced power mode varies more than power saving.
+- The CPU (Core Ultra 5 225H) has performance cores (0-3: 48 KB L1,
+  3 MB L2), efficiency cores (4-11: 32 KB L1) and low-power cores
+  (12-13), and the OS moves a benchmark between them. Pin runs to a
+  performance core for stable numbers: `taskset -c 2 cargo bench ...`.
+- `perf stat -e cycles,instructions,L1-dcache-load-misses,dTLB-load-misses,LLC-load-misses`
+  (in the dev shell) reads the real counters; use the `cpu_core` lines.
+
+## Open performance work
+
+- **Compaction policy and leaf compaction**: `compact()` exists (see
+  above); when to call it belongs to the `document` layer. For very
+  large files, compact single fragmented leaves incrementally. Reading
+  a fragmented tree without compacting is still ~9 ns per piece (the
+  table ~2.5 ns): leaves are scattered in memory.
+- **The structural gap to crop** (~2× on edits): larger leaves, or a
+  cached last-edit position (a "finger") so local edits skip the
+  descent. A design discussion, not a micro-optimization.
+- **The tests cover width 4 only.** At 16 the proptests pass, but
+  their documents are too small for deep trees, and the unit tests
+  assume width-4 shapes. Consider a cfg flag for larger random
+  documents at the release width.
+- **Table: boundary checks cost more than the edit.** Not worth
+  fixing if the table stays only as a test model.
+- Still to measure: a 10 MB file, memory use (counting allocator).

@@ -4,7 +4,7 @@
 //! The name is Latin for "to weave", the root of the word *text*: a
 //! document here is woven together from pieces of text.
 //!
-//! Layers (see `PLAN.md`):
+//! Layers (see `docs/architecture.md`):
 //!
 //! - [`change`]: `Patch`, one step from a document version to the next; the
 //!   common currency between all other layers.
