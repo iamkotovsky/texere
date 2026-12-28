@@ -13,7 +13,36 @@ mod set;
 mod set_map;
 mod typing;
 
+// Helpers shared by the test files.
+
 const DOC: &str = "hello world";
+
+fn sel(anchor: usize, head: usize) -> Selection {
+    Selection::new(anchor, head)
+}
+
+fn cursor(pos: usize) -> Selection {
+    Selection::cursor(pos)
+}
+
+/// `SelectionSet::new` with the first selection as the primary.
+fn set(selections: &[Selection]) -> SelectionSet {
+    SelectionSet::new(selections[0], selections[1..].iter().copied())
+}
+
+/// `selection` mapped through the patch of `edits` on `doc`.
+fn mapped(doc: &str, selection: Selection, edits: &[(std::ops::Range<usize>, &'static str)]) -> Option<Selection> {
+    let edits = edits.iter().map(|(range, text)| Edit::new(range.clone(), *text));
+    selection.map(&Patch::from_edits(doc, edits).unwrap())
+}
+
+/// One keystroke, as the `insert` command makes it: the set's edits
+/// become a patch, the text applies it, the set maps through it.
+fn type_text(tree: &mut PieceTree, set: &SelectionSet, text: &str) -> SelectionSet {
+    let patch = Patch::from_edits(&*tree, set.edits(text)).unwrap();
+    tree.apply(&patch).unwrap();
+    set.map(&patch).unwrap()
+}
 
 /// A random document and selections on its char boundaries, the first
 /// one primary.
@@ -32,31 +61,4 @@ fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Selection>)> {
             (doc, selections)
         },
     )
-}
-
-fn sel(anchor: usize, head: usize) -> Selection {
-    Selection::new(anchor, head)
-}
-
-/// `SelectionSet::new` with the first selection as the primary.
-fn set(selections: &[Selection]) -> SelectionSet {
-    SelectionSet::new(selections[0], selections[1..].iter().copied())
-}
-
-/// `selection` mapped through the patch of `edits` on `doc`.
-fn mapped(doc: &str, selection: Selection, edits: &[(std::ops::Range<usize>, &'static str)]) -> Option<Selection> {
-    let edits = edits.iter().map(|(range, text)| Edit::new(range.clone(), *text));
-    selection.map(&Patch::from_edits(doc, edits).unwrap())
-}
-
-fn cursor(pos: usize) -> Selection {
-    Selection::cursor(pos)
-}
-
-/// One keystroke the way the document layer will do it: the set's
-/// edits become a patch, the text applies it, the set maps through it.
-fn type_text(tree: &mut PieceTree, set: &SelectionSet, text: &str) -> SelectionSet {
-    let patch = Patch::from_edits(&*tree, set.edits(text)).unwrap();
-    tree.apply(&patch).unwrap();
-    set.map(&patch).unwrap()
 }

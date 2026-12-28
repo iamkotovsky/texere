@@ -18,7 +18,7 @@ use crate::change::{Assoc, Edit, Patch};
 ///
 /// # Merging
 ///
-/// Selections that collide are merged (see `normalize`):
+/// Selections that collide are merged (see `normalized`):
 ///
 /// ```text
 /// cursors at the same place:      ab|cd + ab|cd     → ab|cd
@@ -189,9 +189,7 @@ impl SelectionSet {
             primary,
         }
     }
-}
 
-impl SelectionSet {
     /// An empty set, which no other constructor makes: only a stand-in
     /// the command engine overwrites before anyone sees it. Allocates
     /// nothing.
