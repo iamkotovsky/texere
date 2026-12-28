@@ -309,7 +309,8 @@ impl Iterator for Scanner<'_> {
 }
 
 impl fmt::Debug for Scanner<'_> {
-    /// Only the offset: the walk's path is a list of node slices.
+    /// Only the offset: the tree, the walk's leaf and the piece's text
+    /// are how it reads, not where it is.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Scanner").field("offset", &self.offset()).finish()
     }

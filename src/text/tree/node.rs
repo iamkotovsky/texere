@@ -180,9 +180,9 @@ impl Node {
     ///
     /// How far over can a node be? A leaf gains up to two pieces from an
     /// insert (left + new + right) and one from a delete (a cut inside a
-    /// piece); an internal node gains one child. Halving 5 or 6 entries
-    /// gives halves of at least `MIN_ENTRIES`; the left one keeps the
-    /// extra entry of an odd count.
+    /// piece); an internal node gains one child. Halving `MAX_ENTRIES + 1`
+    /// or `+ 2` entries gives halves of at least `MIN_ENTRIES`; the left
+    /// one keeps the extra entry of an odd count.
     fn split_if_overfull(&mut self) -> Option<Child> {
         match self {
             Node::Leaf(pieces) if pieces.len() > MAX_ENTRIES => {
@@ -380,9 +380,9 @@ pub(super) fn piece_metrics(piece: &Piece) -> Metrics {
 ///   before the offset, which typing can extend. Requires `offset` <=
 ///   total size and at least one entry.
 ///
-/// The same scan works for children (`size` = their bytes, or later
-/// their line breaks) and pieces. The caller checks the bounds; an
-/// offset past the end is a bug.
+/// The same scan works for pieces and for children, by their bytes
+/// (seeking an offset) or their line breaks (`line_start`). The caller
+/// checks the bounds; an offset past the end is a bug.
 pub(super) fn find_entry<T>(
     entries: &[T],
     mut offset: usize,
