@@ -61,12 +61,11 @@ pub struct Document {
     typed_whitespace: bool,
 }
 
-/// The most edits one undo step holds. Merging an edit composes the
-/// step anew, copying all its text, so a step that never closed would
-/// make every keystroke slower (13.8 µs instead of 0.3 µs after 100 000
-/// keys, see "Grouping cost" in docs/benchmarks.md). Word boundaries close steps
-/// long before this; it only stops a key held down, or a word without
-/// end.
+/// The most edits one undo step holds. No longer for speed: history
+/// joins an edit in O(1) and composes the group once (see "Lazy groups"
+/// in docs/benchmarks.md). It keeps the document's own grouping as it
+/// was until commands decide their steps (`Step::Join`, ADR 16); word
+/// boundaries close steps long before this.
 pub const MAX_GROUP_EDITS: usize = 100;
 
 /// What a command does, for grouping edits into undo steps.

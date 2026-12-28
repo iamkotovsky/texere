@@ -101,8 +101,9 @@ write and still fast ([commands](docs/design/commands.md)).
     test) at +9%;
   - [x] modifiers, part 2: `repeat` (motions that step; a failed round
     is undone), `times` (any selection op);
-- [ ] Lazy undo groups in history (compose once when a group closes),
-  then `Step::New`/`Join` and edit ops.
+- [x] Lazy undo groups in history: joined changes kept as parts,
+  composed once in a balanced fold when the step is needed whole.
+- [ ] `Step::New`/`Join` and edit ops (`insert`, `delete`, `then`).
 - [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,
   `paste`) and `MAX_GROUP_EDITS` with the built-in word rule.
 - [ ] `.boxed()` for commands built at runtime; a static vs boxed

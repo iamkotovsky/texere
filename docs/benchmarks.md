@@ -116,10 +116,29 @@ in it: O(group) per keystroke, quadratic over a group. Fine for words
 13.8 µs per keystroke after 100 000 keys in one step, against 0.3 µs as
 a step of its own. Fixed by bounding steps: the document closes them at
 word boundaries and after `MAX_GROUP_EDITS` (100) edits; now about
-0.6 µs per keystroke however long typing goes on. (The alternative,
-composing an open group once when it closes, would keep steps unbounded
-but needs an "open group" state in history; not needed while steps stay
-small.)
+0.6 µs per keystroke however long typing goes on.
+
+**Lazy groups.** ADR 16 lets the caller join as long as it likes (a vim
+insert session), so history now keeps an open group: a joined change is
+pushed as its patch and inverse, and the group is composed once, when
+the step is needed whole (a new step, undo, a save), in a balanced fold
+(O(size · log parts), the same patch as composing in order). Measured on
+`History` alone (`history_group`, one group of N keystrokes then undo,
+per keystroke):
+
+| keys in the group | composed at once | lazy |
+|---|---|---|
+| 100 | 0.32 µs | 0.35 µs |
+| 1 000 | 0.38 µs | 0.48 µs |
+| 10 000 | 0.48 µs | 0.49 µs |
+| 100 000 | 2.29 µs | 0.55 µs |
+
+Composing at once grows with the group (each key copies the step);
+lazy stays flat. For short groups the open group costs a little: typing
+a word with one cursor (`document_type_word/1`) went from 3.26 to
+3.44 µs (+5%, about 22 ns a key: the parts' vector and the fold's), and
+nothing measurable from 10 cursors up. `MAX_GROUP_EDITS` still bounds
+groups in `Document` until commands decide them (`Step::Join`).
 
 ## Fragmentation and `compact()`
 

@@ -19,7 +19,9 @@ use criterion::{
 use texere::command::{
     collapse, go, is_cursor, Down, End, Left, LineEnd, LineStart, Right, SelectionOp, Start, Up,
 };
+use texere::change::{Edit, Patch};
 use texere::document::Document;
+use texere::history::{History, Transaction};
 use texere::selection::{Selection, SelectionSet};
 
 const CURSORS: [usize; 4] = [1, 10, 100, 1000];
@@ -166,5 +168,66 @@ fn go_home_end(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end);
+/// One undo group of `keys` keystrokes, typed at the end of the text one
+/// at a time and joined (`History::record_merged`), then undone (which
+/// composes the group once). Reported per keystroke: with groups
+/// composed lazily it should stay flat as groups grow.
+///
+/// History alone, not `Document`, which still closes groups at 100
+/// edits. The text is a `String` that only grows at the end, so the
+/// text costs nothing and only history is measured.
+fn history_group(c: &mut Criterion) {
+    let mut group: BenchmarkGroup<WallTime> = c.benchmark_group("history_group");
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+    for keys in [100, 1000, 10_000, 100_000] {
+        group.throughput(Throughput::Elements(keys as u64));
+        group.bench_function(BenchmarkId::from_parameter(keys), |b| {
+            let mut history = History::new();
+            b.iter(|| {
+                let mut text = String::new();
+                for i in 0..keys {
+                    let t = keystroke(&text, i);
+                    text.push('a');
+                    if i == 0 { history.record(t) } else { history.record_merged(t); }
+                }
+                history.undo().unwrap();
+            });
+        });
+    }
+    group.finish();
+}
+
+/// `history_group` as history used to do it: each keystroke composed
+/// into the step at once (`Transaction::merge`), copying the whole step:
+/// quadratic in the group (10 samples, the longest takes seconds).
+fn history_group_eager(c: &mut Criterion) {
+    let mut group: BenchmarkGroup<WallTime> = c.benchmark_group("history_group_eager");
+    group.sample_size(10);
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+    for keys in [100, 1000, 10_000, 100_000] {
+        group.throughput(Throughput::Elements(keys as u64));
+        group.bench_function(BenchmarkId::from_parameter(keys), |b| {
+            b.iter(|| {
+                let mut text = String::new();
+                let mut step: Option<Transaction> = None;
+                for i in 0..keys {
+                    let t = keystroke(&text, i);
+                    text.push('a');
+                    step = Some(match step { Some(s) => s.merge(&t).unwrap(), None => t });
+                }
+                step
+            });
+        });
+    }
+    group.finish();
+}
+
+/// Typing "a" at the end of `text`, the `i`th key: the cursor at `i`.
+fn keystroke(text: &String, i: usize) -> Transaction {
+    let patch = Patch::from_edits(text, [Edit::new(i..i, "a")]).unwrap();
+    let cursor = |at| SelectionSet::single(Selection::cursor(at));
+    Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
+}
+
+criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
 criterion_main!(benches);
