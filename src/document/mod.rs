@@ -130,12 +130,21 @@ impl Document {
     /// A stored command runs by reference, `doc.run(&command)`. See
     /// [`command`](crate::command).
     ///
-    /// Motions only move selections: the text and history are untouched,
-    /// and an open undo step closes when the next edit doesn't continue
+    /// A command that changes the text is one undo step, however many
+    /// edits it makes, and returns its patch, for whatever follows the
+    /// text. One that doesn't (a motion) returns `None` and leaves history
+    /// alone; an open undo step closes when the next edit doesn't continue
     /// where the cursors were (as with `move_left`).
-    pub fn run(&mut self, command: impl Command) {
-        let mut cx = Run { text: &self.text, selections: &mut self.selections };
+    ///
+    /// For now every edit is an undo step of its own, as `paste` is.
+    pub fn run(&mut self, command: impl Command) -> Option<Patch> {
+        let mut cx = Run { text: &mut self.text, selections: &mut self.selections, step: None };
         command.run(&mut cx);
+        let step = cx.step?;
+        let patch = step.patch().clone();
+        self.history.record(step);
+        self.break_group();
+        Some(patch)
     }
 
     /// Add a cursor at `pos` (snapped like `set_selections`), e.g. after

@@ -1,7 +1,7 @@
 //! Commands: descriptions of what to do to every selection, run with
 //! [`Document::run`](crate::document::Document::run). See
-//! `docs/design/commands.md` for the whole design; this is its first
-//! part, motions that move cursors.
+//! `docs/design/commands.md` for the whole design: motions that move
+//! cursors, modifiers around them, and edit ops that change the text.
 //!
 //! Building a command does nothing yet, as building an iterator chain
 //! does nothing: `run` consumes it, the way `collect` consumes an
@@ -16,6 +16,7 @@
 //! assert_eq!(doc.selections().primary().head, 6);
 //! ```
 
+mod edit;
 mod modifier;
 mod motion;
 mod ops;
@@ -26,9 +27,11 @@ pub use motion::{
     Steps, TextEnd, TextStart, Through, Travel, Until, Up,
 };
 pub use motion::Side::{Anchor, End, Head, Start};
+pub use edit::{delete, insert, Delete, EditOp, Insert};
 pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
+use crate::history::Transaction;
 use crate::selection::{Selection, SelectionSet};
 use crate::text::PieceTree;
 
@@ -116,7 +119,7 @@ pub trait SelectionOp: Command {
 /// merge once. Inlined, so the op's whole nest compiles into the loop.
 #[inline]
 fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
-    let text = cx.text;
+    let text: &PieceTree = cx.text;
     *cx.selections = cx.selections.transform(|s| op.apply(text, s));
 }
 
@@ -124,8 +127,12 @@ fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
 /// change. Only the engine makes one.
 #[derive(Debug)]
 pub struct Run<'a> {
-    pub(crate) text: &'a PieceTree,
+    pub(crate) text: &'a mut PieceTree,
     pub(crate) selections: &'a mut SelectionSet,
+    /// The command's change so far, one undo step: `None` until an edit
+    /// op changes the text. The document records it when the command
+    /// ends.
+    pub(crate) step: Option<Transaction>,
 }
 
 /// Keeps [`Command`] and the motion traits implemented only here.

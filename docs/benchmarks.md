@@ -431,6 +431,23 @@ budget: 40.7 ns against 37.8 (+8%), the CUA arrows from parts 41.0
 (+9%). The rule: on the per-cursor path, `#[inline]` is not enough;
 each level that grows pushes the one above it out.
 
+### Edit ops: `run(insert("a"))` against `paste("a")`
+
+Pasting "a" at every cursor and undoing it, against the same through
+the command API (`document_paste_undo`, `document_run_insert_undo`;
+`paste`, not `insert`, since both make a step of their own):
+
+| cursors | `paste` | `run(insert)` | |
+|---|---|---|---|
+| 1 | 333 ns | 352 ns | +5.7% |
+| 10 | 2.96 µs | 2.99 µs | +0.9% |
+| 100 | 28.9 µs | 29.7 µs | +2.9% |
+| 1000 | 409 µs | 418 µs | +2.3% |
+
+Within budget: the work is the same (`Document::change` moved into the
+engine), with the step carried in `Run`. The motions didn't move with
+`Run`'s text now `&mut`: `go(Right)`/`go(Left)` 40.9 ns, the arrows 37.6.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

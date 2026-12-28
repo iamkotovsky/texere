@@ -332,6 +332,12 @@ go(LineEnd).then(insert("\n"))                       // vim o (open a line below
 The order of ops is the order of effects: in `insert("()").then(go(Left))`
 the motion runs on the text *after* the insert, on the mapped cursor.
 
+**Built:** `EditOp` (one edit per selection, inside it), `insert(s)` for
+any `S: AsRef<str>`, `delete()` (cursors: nothing). The command collects
+its change in `Run`; `Document::run` records it as one new undo step and
+returns `Option<Patch>`, `None` when the text didn't change: an identity
+patch would cost an allocation on every motion.
+
 ## Combinators
 
 **Built:** `SelectionOp` (an op on one selection; the modifiers are its

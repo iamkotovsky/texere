@@ -103,7 +103,9 @@ write and still fast ([commands](docs/design/commands.md)).
     is undone), `times` (any selection op);
 - [x] Lazy undo groups in history: joined changes kept as parts,
   composed once in a balanced fold when the step is needed whole.
-- [ ] `Step::New`/`Join` and edit ops (`insert`, `delete`, `then`).
+- [x] Edit ops: `insert`, `delete`; a command is one undo step, `run`
+  returns its patch (`None`: the text didn't change).
+- [ ] `then`, then `Step::New`/`Join`.
 - [ ] Remove the old commands from `Document` (`move_*`, `delete_*`,
   `paste`) and `MAX_GROUP_EDITS` with the built-in word rule.
 - [ ] `.boxed()` for commands built at runtime; a static vs boxed

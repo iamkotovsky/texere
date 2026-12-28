@@ -17,7 +17,7 @@ use criterion::{
     criterion_group, criterion_main,
 };
 use texere::command::{
-    collapse, go, is_cursor, Down, End, Left, LineEnd, LineStart, Right, SelectionOp, Start, Up,
+    collapse, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, SelectionOp, Start, Up,
 };
 use texere::change::{Edit, Patch};
 use texere::document::Document;
@@ -83,6 +83,23 @@ fn typing(c: &mut Criterion) {
 fn type_and_undo(c: &mut Criterion) {
     bench(c, "document_type_undo", |doc| {
         doc.insert("a");
+        doc.undo();
+    });
+}
+
+/// Pasting "a" at every cursor and undoing it: what `document_type_undo`
+/// does, always a step of its own. The reference for `run_insert_undo`.
+fn paste_and_undo(c: &mut Criterion) {
+    bench(c, "document_paste_undo", |doc| {
+        doc.paste("a");
+        doc.undo();
+    });
+}
+
+/// `paste_and_undo` through the command API: `run(insert("a"))`.
+fn run_insert_and_undo(c: &mut Criterion) {
+    bench(c, "document_run_insert_undo", |doc| {
+        doc.run(insert("a"));
         doc.undo();
     });
 }
@@ -229,5 +246,5 @@ fn keystroke(text: &String, i: usize) -> Transaction {
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 
-criterion_group!(benches, typing, type_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
+criterion_group!(benches, typing, type_and_undo, paste_and_undo, run_insert_and_undo, up_down, go_up_down, left_right, go_left_right, cua_left_right, shift_left_right, go_shift_left_right, home_end, go_home_end, history_group, history_group_eager);
 criterion_main!(benches);
