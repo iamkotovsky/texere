@@ -23,12 +23,7 @@ impl Sealed for Collapse {}
 impl SelectionOp for Collapse {
     #[inline]
     fn apply(&self, _text: &PieceTree, selection: Selection) -> Selection {
-        Selection::cursor(match self.0 {
-            Side::Start => selection.start(),
-            Side::End => selection.end(),
-            Side::Head => selection.head,
-            Side::Anchor => selection.anchor,
-        })
+        Selection::cursor(self.0.of(selection))
     }
 }
 

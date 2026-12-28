@@ -73,6 +73,19 @@ pub enum Side {
     Anchor,
 }
 
+impl Side {
+    /// The offset of this end of `selection`.
+    #[inline]
+    pub(crate) fn of(self, selection: Selection) -> usize {
+        match self {
+            Side::Start => selection.start(),
+            Side::End => selection.end(),
+            Side::Head => selection.head,
+            Side::Anchor => selection.anchor,
+        }
+    }
+}
+
 impl Sealed for Move {}
 impl Sealed for Extend {}
 impl Sealed for Select {}
@@ -114,12 +127,7 @@ impl Action for Select {
 impl Action for On {
     #[inline]
     fn start(&self, selection: Selection) -> usize {
-        match self.0 {
-            Side::Start => selection.start(),
-            Side::End => selection.end(),
-            Side::Head => selection.head,
-            Side::Anchor => selection.anchor,
-        }
+        self.0.of(selection)
     }
     #[inline]
     fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {

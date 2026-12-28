@@ -114,7 +114,6 @@ impl<D: Heading, R, A: Action> Go<D, R, A> {
 /// The char rules: for headings that scan chars, directions and targets
 /// ([`ScanHeading`]); `go(Down).over(…)` doesn't compile.
 impl<D: ScanHeading, R, A: Action> Go<D, R, A> {
-
     /// Step while the char ahead matches `pattern`.
     pub fn over<P: Pattern>(self, pattern: P) -> Go<D, R::Output, A>
     where
@@ -139,7 +138,6 @@ impl<D: ScanHeading, R, A: Action> Go<D, R, A> {
     {
         self.with(Through(pattern))
     }
-
 }
 
 impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {

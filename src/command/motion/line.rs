@@ -7,20 +7,6 @@ use super::Travel;
 use crate::command::sealed::Sealed;
 use crate::text::PieceTree;
 
-impl<R: LineRule> LineRule for Repeat<R> {
-    #[inline]
-    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
-        for round in 0..self.1 {
-            let before = *line;
-            if !self.0.lines(line, last, up) {
-                *line = before;
-                return round > 0;
-            }
-        }
-        true
-    }
-}
-
 /// A rule for [`Up`] and [`Down`]: how many lines. Only `by(n)` (and the
 /// implicit one line) for now; line patterns (vim's `}`, skipping blank
 /// lines) would come here.
@@ -57,6 +43,20 @@ impl<A: LineRule, B: LineRule> LineRule for Chain<A, B> {
     #[inline]
     fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
         self.0.lines(line, last, up) && self.1.lines(line, last, up)
+    }
+}
+
+impl<R: LineRule> LineRule for Repeat<R> {
+    #[inline]
+    fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
+        for round in 0..self.1 {
+            let before = *line;
+            if !self.0.lines(line, last, up) {
+                *line = before;
+                return round > 0;
+            }
+        }
+        true
     }
 }
 

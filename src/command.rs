@@ -31,7 +31,6 @@ pub use edit::{delete, insert, Delete, EditOp, Insert};
 pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
-
 use crate::history::Transaction;
 use crate::selection::{Selection, SelectionSet};
 use crate::text::PieceTree;
@@ -241,8 +240,7 @@ pub struct Run<'a> {
 pub mod prelude {
     pub use super::{
         collapse, delete, go, insert, is_cursor, is_selection, Anchor, Command, Down, End, Head,
-        Left, LineEnd, LineStart, Right, SelectionOp, Start, Stay, Step,
-        TextEnd, TextStart, Up,
+        Left, LineEnd, LineStart, Right, SelectionOp, Start, Stay, Step, TextEnd, TextStart, Up,
     };
 }
 
