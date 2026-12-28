@@ -347,6 +347,20 @@ Where the remaining 1.6× comes from (the budget pair, 1000 cursors):
   are, gets within 15%. Without it, closing the rest means fewer calls
   per cursor in the caller's crate (the transform closure, `apply`).
 
+Within budget after `#[inline]` on `Go::apply`, `Go::run` and
+`SelectionSet::transform`, so the per-cursor closure, the motion and the
+scanner are compiled together in whichever unit runs the command (two
+runs, default build):
+
+| per cursor | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| `move_right` + `move_left` | 120 ns | 49 ns | 40 ns | 39.7 ns |
+| `run(go(Right))` + `run(go(Left))` | 119 ns | 50 ns | 42 ns | 43.4 ns |
+| | −1% | +1% | +3% | +9.4% |
+
+The other document benchmarks didn't move (`transform` is theirs too):
+a char + undo 385 ns, ↓↑ 400 ns, End/Home 203 ns at one cursor.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

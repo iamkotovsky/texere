@@ -227,6 +227,7 @@ impl SelectionSet {
     /// collide; the primary stays primary (or the selection it merged
     /// into). For changes that don't come from a patch: snapping to valid
     /// positions, moving cursors.
+    #[inline]
     pub fn transform(&self, mut f: impl FnMut(Selection) -> Selection) -> Self {
         let marked = self.selections.iter().enumerate().map(|(i, s)| (f(*s), i == self.primary));
         Self::normalized(marked.collect())

@@ -85,9 +85,8 @@ write and still fast ([commands](docs/design/commands.md)).
     `move_right`/`move_left` ([4.8× over](docs/benchmarks.md#command-budget-goright-goleft-against-the-arrows));
   - [x] make a scanner cheap to create: no stored path in the walk,
     the seek path inlined: 4.8× → 1.6× the arrows;
-  - [ ] the rest of the budget: 61 ns against 39 per cursor; 1.15× with
-    LTO, 1.17× with one codegen unit (codegen-unit splitting in the
-    caller's crate, see docs/benchmarks.md);
+  - [x] the rest of the budget: `#[inline]` on `Go::apply`, `Go::run`,
+    `transform`: within 10% at every cursor count (+9.4% at 1000);
   - [ ] `Up`/`Down` with the goal column, line targets;
   - [ ] modifiers: `when`/`otherwise`, `fallback`, `times`, `repeat`.
 - [ ] Lazy undo groups in history (compose once when a group closes),

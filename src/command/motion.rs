@@ -307,6 +307,10 @@ impl<D: Direction, R: Rule, A: Action> Go<D, R, A> {
     }
 
     /// Where this motion takes one selection in `text`.
+    /// `#[inline]` with `run` and `SelectionSet::transform`: compiled in
+    /// the caller's crate, these must land in one codegen unit, or each
+    /// cursor pays calls between them (1.56× the arrow keys without).
+    #[inline]
     fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
         let from = selection.head;
         let mut scanner = text.scanner(from).expect("selections fit the text");
@@ -320,6 +324,7 @@ impl<D: Direction, R: Rule, A: Action> Go<D, R, A> {
 impl<D, R, A> Sealed for Go<D, R, A> {}
 
 impl<D: Direction, R: Rule, A: Action> Command for Go<D, R, A> {
+    #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         let text = cx.text;
         *cx.selections = cx.selections.transform(|s| self.apply(text, s));
