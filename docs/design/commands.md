@@ -346,9 +346,9 @@ not position, or smart Home would stop toggling after `↑`/`↓`.
 that step (`Left`, `Right`, `Up`, `Down`): a round that fails is undone
 and ends the repeating; only a failed first round fails the motion.
 `op.times(n)` repeats a finished selection op, on each selection,
-merged once. Unlike ADR 19's "`times` not on motions", `times` exists
-on motions too, since a motion with an action is an op and the two
-differ: `go(Right).select().times(3)` selects the third char,
+merged once, and exists on motions too
+([ADR 20](../adr/0020-times-on-every-op.md)): a motion with an action
+is an op, and the two differ: `go(Right).select().times(3)` selects the third char,
 `go(Right).repeat(3).select()` all three.
 
 | combinator | kind | meaning | example |

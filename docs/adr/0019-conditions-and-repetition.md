@@ -1,7 +1,8 @@
 # 19. Names for conditions and repetition
 
-Status: Accepted (not implemented yet). Date: 2026-12-28.
-Settles the names ADR 15 left open.
+Status: Accepted. Date: 2026-12-28.
+Settles the names ADR 15 left open. Amended by
+[20](0020-times-on-every-op.md): `times` exists on motions too.
 
 ## Context
 ADR 15 left five names open: `otherwise` and `fallback` for conditions,
