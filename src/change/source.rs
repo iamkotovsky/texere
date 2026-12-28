@@ -6,13 +6,13 @@ use std::ops::Range;
 /// without rendering the whole document into a `String` first.
 ///
 /// `Patch::from_edits` only needs `len` and `is_char_boundary`;
-/// `Patch::invert` also needs the text it deletes (`slice_into`). The
-/// text types implement it with O(log n) lookups, so building a change
+/// `Patch::invert` also needs the text it deletes (`slice_into`).
+/// `PieceTree` implements it with O(log n) lookups, so building a change
 /// costs O(edits · log n) instead of O(document).
 ///
 /// Defined here, not in `text`, so that `change` does not depend on
 /// `text`: `text` depends on `change` (for `apply`), and implements this
-/// trait for its types.
+/// trait for `PieceTree`.
 pub trait TextSource {
     /// Length in bytes.
     fn len(&self) -> usize;

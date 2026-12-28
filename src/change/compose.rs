@@ -21,6 +21,10 @@ impl Patch {
     ///   `other.len_before()`.
     /// - [`ApplyError::NotCharBoundary`] if `other` splits text inserted by
     ///   `self` inside a UTF-8 character. The offset is in doc1.
+    ///
+    /// Text that `self` only retains can't be checked: `compose` never
+    /// sees the documents. If `other` splits a char there, the result
+    /// fails when it is applied.
     pub fn compose(&self, other: &Self) -> Result<Self, ApplyError> {
         if self.len_after != other.len_before {
             return Err(ApplyError::LengthMismatch {

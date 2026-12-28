@@ -37,7 +37,7 @@ impl Patch {
     /// and non-overlapping. Touching is fine: `3..5` followed by `5..5`.
     /// Several inserts at the same offset are applied in the given order.
     ///
-    /// `doc` is any [`TextSource`]: a `&str`, or a text type, which saves
+    /// `doc` is any [`TextSource`]: a `&str`, or a `PieceTree`, which saves
     /// rendering it. Only its length and char boundaries are read.
     ///
     /// ```text
