@@ -1160,9 +1160,125 @@ fn many_cursors_typing_in_a_deep_tree() {
     assert_eq!(tree.buffers.len(), 1 + n);
 }
 
+/// Each piece's start offset and text, in order: what a walk visits.
+fn starts_and_pieces(tree: &PieceTree) -> Vec<(usize, &str)> {
+    let mut start = 0;
+    tree.chunks()
+        .map(|chunk| {
+            let at = start;
+            start += chunk.len();
+            (at, chunk)
+        })
+        .collect()
+}
+
+/// Where a walk is, as (start offset, piece text).
+fn walk_at<'a>(tree: &'a PieceTree, walk: &scanner::Walk<'a>) -> Option<(usize, &'a str)> {
+    walk.piece().map(|piece| (walk.start(), tree.piece_text(piece)))
+}
+
+#[test]
+fn an_empty_tree_has_nothing_to_walk() {
+    let tree = PieceTree::new();
+    let (mut walk, inner) = tree.walk(0);
+    assert_eq!((walk.piece(), inner), (None, 0));
+    assert_eq!(walk.next_piece(), None);
+    assert_eq!(walk.prev_piece(), None);
+}
+
+#[test]
+fn a_walk_starts_at_the_piece_holding_the_offset() {
+    let tree = tree_with_cuts("Hello, world", &[2, 5, 6]); // "He" "llo" "," " world"
+    let at = |offset| {
+        let (walk, inner) = tree.walk(offset);
+        (walk_at(&tree, &walk).unwrap(), inner)
+    };
+    assert_eq!(at(0), ((0, "He"), 0));
+    assert_eq!(at(3), ((2, "llo"), 1));
+    assert_eq!(at(5), ((5, ","), 0)); // a boundary: the piece starting there
+    assert_eq!(at(12), ((6, " world"), 6)); // the end: the end of the last piece
+}
+
+#[test]
+fn a_walk_visits_every_piece_of_a_deep_tree_both_ways() {
+    let (text, tree) = one_piece_per_char(40);
+    assert!(depth(&tree.root) >= 3);
+    let pieces = starts_and_pieces(&tree);
+    for offset in 0..=text.len() {
+        let first = offset.min(text.len() - 1);
+        // Forward to the end, then past it.
+        let (mut walk, _) = tree.walk(offset);
+        let mut seen = vec![walk_at(&tree, &walk).unwrap()];
+        while walk.next_piece().is_some() {
+            seen.push(walk_at(&tree, &walk).unwrap());
+        }
+        assert_eq!(seen, pieces[first..], "forward from {offset}");
+        assert_eq!(walk_at(&tree, &walk), pieces.last().copied()); // stayed at the end
+        // Backward to the start, then past it.
+        let (mut walk, _) = tree.walk(offset);
+        let mut seen = vec![walk_at(&tree, &walk).unwrap()];
+        while walk.prev_piece().is_some() {
+            seen.push(walk_at(&tree, &walk).unwrap());
+        }
+        seen.reverse();
+        assert_eq!(seen, pieces[..=first], "backward from {offset}");
+        assert_eq!(walk_at(&tree, &walk), pieces.first().copied()); // stayed at the start
+    }
+}
+
 mod props {
     use super::*;
     use crate::testing::{char_boundaries, make_edits, text};
+
+    /// Follow `moves` (true: next piece, false: previous) from `offset`,
+    /// checking every step against the list of pieces.
+    fn check_walk(tree: &PieceTree, offset: usize, moves: &[bool]) -> Result<(), TestCaseError> {
+        let pieces = starts_and_pieces(tree);
+        let (mut walk, inner) = tree.walk(offset);
+        if pieces.is_empty() {
+            prop_assert_eq!(walk.piece(), None);
+            return Ok(());
+        }
+        // The piece starting at or before `offset`: at a boundary the one
+        // starting there, at the end the last.
+        let mut at = pieces.iter().rposition(|&(start, _)| start <= offset).unwrap();
+        prop_assert_eq!(inner, offset - pieces[at].0);
+        prop_assert_eq!(walk_at(tree, &walk), Some(pieces[at]));
+        for &forward in moves {
+            let moved = if forward { walk.next_piece() } else { walk.prev_piece() };
+            let can = if forward { at + 1 < pieces.len() } else { at > 0 };
+            prop_assert_eq!(moved.is_some(), can);
+            if can {
+                at = if forward { at + 1 } else { at - 1 };
+            }
+            prop_assert_eq!(walk_at(tree, &walk), Some(pieces[at]));
+        }
+        Ok(())
+    }
+
+    proptest! {
+        /// Random steps both ways visit the tree's pieces in order, with
+        /// their offsets, and stay put at either end: in edited trees ...
+        #[test]
+        fn a_walk_agrees_with_the_pieces(
+            (tree, model) in edited_tree(),
+            at in any::<prop::sample::Index>(),
+            moves in prop::collection::vec(any::<bool>(), 0..60),
+        ) {
+            check_walk(&tree, at.index(model.len() + 1), &moves)?;
+        }
+
+        /// ... and in deep ones, one piece per char.
+        #[test]
+        fn a_walk_agrees_with_the_pieces_of_a_deep_tree(
+            len in 1..120usize,
+            at in any::<prop::sample::Index>(),
+            moves in prop::collection::vec(any::<bool>(), 0..200),
+        ) {
+            let (_, tree) = one_piece_per_char(len);
+            check_walk(&tree, at.index(len + 1), &moves)?;
+        }
+    }
     // `raw_edits` here makes this module's RawEdits; these seed a `Patch`.
     use crate::testing::raw_edits as raw_patch_edits;
     use crate::text::PieceTable;

@@ -123,6 +123,14 @@ side, which suits the cache):
 - A delete cuts the touched leaf in place (`cut`); an underfull node is
   merged with a neighbour and split again if too big (`rebalance`), which
   covers both textbook cases, merge and borrow.
+- Walking both ways (`tree/scanner.rs`, for the `Scanner` of the
+  command API): `Walk` keeps a path, the children and the index taken at
+  each level, in an `ArrayVec` of `DEPTH` (32) levels, so it can step to
+  either neighbouring piece: O(1) in a leaf, O(1) amortized across
+  leaves in one direction. The forward-only `Pieces` walk (`chunks`)
+  keeps iterators instead, which forget what they yielded. 32 levels at
+  2 children per node (the test width) hold 2³² pieces; `grow_root`
+  checks it in debug builds.
 - Invariants (fill, all leaves at one depth, metrics sums, pieces in
   their buffers, on char boundaries) are checked by `check_invariants` after operations in the
   tests; every operation is also tested against a `String` and against

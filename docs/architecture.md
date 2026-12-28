@@ -36,7 +36,7 @@ src/
 │   ├── buffer.rs         BufferId, Buffer (append-only, newline offsets)
 │   ├── piece.rs          Piece (24 bytes, with its line-break count)
 │   ├── position.rs       Point, Bias, PositionError (shared by both)
-│   ├── tree/{mod,metrics,tests}.rs   PieceTree, Metrics
+│   ├── tree/{mod,metrics,scanner,tests}.rs   PieceTree, Metrics, Walk
 │   └── table/{mod,tests}.rs          PieceTable
 ├── selection/{mod,tests}.rs   Selection, SelectionSet
 ├── history/{mod,tests}.rs     Transaction, History, grouping

@@ -11,6 +11,7 @@
 //! ```
 
 mod metrics;
+mod scanner;
 
 use std::fmt;
 use std::ops::Range;
@@ -831,6 +832,10 @@ impl PieceTree {
             node: std::mem::replace(&mut self.root, Arc::new(Node::Leaf(Entries::new()))),
         };
         self.root = Arc::new(Node::Internal([left, sibling].into_iter().collect()));
+        debug_assert!(
+            self.depth() <= scanner::DEPTH,
+            "a tree deeper than a walk can follow"
+        );
     }
 
     /// Apply `patch` to this document, in place.
@@ -1062,6 +1067,18 @@ impl PieceTree {
             return Err(PositionError::NotCharBoundary(offset));
         }
         Ok(())
+    }
+
+    /// How many levels the tree has, the leaves included. Every leaf is
+    /// at the same depth, so the leftmost branch tells.
+    fn depth(&self) -> usize {
+        let mut node = &*self.root;
+        let mut depth = 1;
+        while let Node::Internal(children) = node {
+            node = &children[0].node;
+            depth += 1;
+        }
+        depth
     }
 
     /// The text a piece points to.

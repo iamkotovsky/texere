@@ -66,8 +66,12 @@ write and still fast ([commands](docs/design/commands.md)).
   `repeat` / `times` ([ADR 19](docs/adr/0019-conditions-and-repetition.md)).
 - [x] Move the decisions into `docs/design/commands.md`; the sketch is
   gone.
-- [ ] `Scanner` in the text layer: both directions, an `ArrayVec` walk
-  stack; tested against a `String`, a micro-benchmark.
+- [ ] `Scanner` in the text layer:
+  - [x] a two-way piece walk (`Walk`, `tree/scanner.rs`), a path in an
+    `ArrayVec` of 32 levels; tested against the list of pieces;
+  - [ ] `Scanner` on top: chars both ways, `peek`, `offset`; tested
+    against a `String`;
+  - [ ] a micro-benchmark, fresh and fragmented documents.
 - [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
   `Document::run`; the existing movement rebuilt on them, with
   `benches/document.rs` within 10% of today.
