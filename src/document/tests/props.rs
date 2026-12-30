@@ -182,7 +182,7 @@ proptest! {
     /// takes the previous text to the new one.
     #[test]
     fn the_document_agrees_with_a_model(start in lines_text(12), actions in prop::collection::vec(action(), 0..30)) {
-        let mut doc = Document::from_str(&start);
+        let mut doc = TestDoc::from_str(&start);
         let mut model = Model { versions: vec![start.clone()], steps: Vec::new(), at: 0 };
         for action in actions {
             let old = doc.text().to_string();

@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn a_new_document_is_empty_with_a_cursor_at_0() {
-    let doc = Document::new();
+    let doc = TestDoc::new();
     assert_eq!(doc.text().to_string(), "");
     assert_eq!(selections(&doc), [cursor(0)]);
     assert!(!doc.history().can_undo());

@@ -4,7 +4,7 @@ use super::*;
 
 /// Type `text` one char at a time, the first a new step and the rest
 /// joined to it: an insert session.
-fn type_chars(doc: &mut Document, text: &str) {
+fn type_chars(doc: &mut TestDoc, text: &str) {
     for (i, c) in text.chars().enumerate() {
         let step = if i == 0 { Step::New } else { Step::Join };
         doc.run(insert(c.encode_utf8(&mut [0; 4])).step(step));
@@ -12,7 +12,7 @@ fn type_chars(doc: &mut Document, text: &str) {
 }
 
 /// The texts undo goes through, from now back to the first version.
-fn undo_all(doc: &mut Document) -> Vec<String> {
+fn undo_all(doc: &mut TestDoc) -> Vec<String> {
     let mut texts = vec![doc.text().to_string()];
     while doc.undo().is_some() {
         texts.push(doc.text().to_string());
@@ -22,7 +22,7 @@ fn undo_all(doc: &mut Document) -> Vec<String> {
 
 #[test]
 fn every_edit_is_a_step_unless_it_joins() {
-    let mut doc = Document::new();
+    let mut doc = TestDoc::new();
     type_text(&mut doc, "a");
     type_text(&mut doc, "b");
     type_chars(&mut doc, "cd");
@@ -54,7 +54,7 @@ fn moving_the_cursor_starts_a_new_step() {
 
 #[test]
 fn undo_closes_the_step() {
-    let mut doc = Document::new();
+    let mut doc = TestDoc::new();
     type_text(&mut doc, "a");
     type_text(&mut doc, "b");
     doc.undo();
@@ -71,7 +71,7 @@ fn undo_closes_the_step() {
 
 #[test]
 fn saving_marks_the_text_unmodified_and_undo_comes_back_to_it() {
-    let mut doc = Document::from_str("ab");
+    let mut doc = TestDoc::from_str("ab");
     assert!(!doc.is_modified()); // just opened
     move_text_end(&mut doc, false);
     type_chars(&mut doc, "cd");
@@ -90,7 +90,7 @@ fn saving_marks_the_text_unmodified_and_undo_comes_back_to_it() {
 
 #[test]
 fn a_small_history_limit_keeps_the_newest_steps() {
-    let mut doc = Document::new();
+    let mut doc = TestDoc::new();
     doc.set_history_limit(0);
     for word in ["one", " two", " three"] {
         type_chars(&mut doc, word);

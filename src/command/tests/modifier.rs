@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn when_runs_the_op_only_where_the_guard_holds() {
-    let mut doc = Document::from_str("abcdefgh");
+    let mut doc = TestDoc::from_str("abcdefgh");
     doc.set_selections(SelectionSet::new(Selection::cursor(1), [Selection::new(3, 5)]));
     doc.run(go(Right).when(is_cursor));
     assert_eq!(selections_of(&doc), [Selection::cursor(2), Selection::new(3, 5)]); // the selection stays

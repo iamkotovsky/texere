@@ -3,7 +3,8 @@ use proptest::sample::Index;
 
 use super::*;
 use crate::command::prelude::*;
-use crate::selection::Selection;
+use crate::selection::{Selection, SelectionSet};
+use crate::text::Bias;
 
 mod chars;
 mod edit;
@@ -20,13 +21,13 @@ fn cursor(pos: usize) -> Selection {
 }
 
 /// A document holding `text` with these selections, the first primary.
-fn doc_with(text: &str, selections: &[Selection]) -> Document {
-    let mut doc = Document::from_str(text);
+fn doc_with(text: &str, selections: &[Selection]) -> TestDoc {
+    let mut doc = TestDoc::from_str(text);
     doc.set_selections(SelectionSet::new(selections[0], selections[1..].iter().copied()));
     doc
 }
 
-fn selections(doc: &Document) -> Vec<Selection> {
+fn selections(doc: &TestDoc) -> Vec<Selection> {
     doc.selections().iter().copied().collect()
 }
 
@@ -34,22 +35,22 @@ fn selections(doc: &Document) -> Vec<Selection> {
 // them: the document has no arrow keys or Backspace of its own.
 
 /// Type (or paste) `text` at every selection: a new undo step.
-fn type_text(doc: &mut Document, text: &str) -> Option<Patch> {
+fn type_text(doc: &mut TestDoc, text: &str) -> Option<Patch> {
     doc.run(insert(text)).cloned()
 }
 
 /// Backspace: a cursor takes the char before it, then everything selected goes.
-fn delete_backward(doc: &mut Document) -> Option<Patch> {
+fn delete_backward(doc: &mut TestDoc) -> Option<Patch> {
     doc.run(go(Left).extend().when(is_cursor).then(delete())).cloned()
 }
 
 /// The Delete key: as Backspace, the char after a cursor.
-fn delete_forward(doc: &mut Document) -> Option<Patch> {
+fn delete_forward(doc: &mut TestDoc) -> Option<Patch> {
     doc.run(go(Right).extend().when(is_cursor).then(delete())).cloned()
 }
 
 /// ← (shift+← with `extend`): a selection collapses to its start.
-fn move_left(doc: &mut Document, extend: bool) {
+fn move_left(doc: &mut TestDoc, extend: bool) {
     if extend {
         doc.run(go(Left).extend());
     } else {
@@ -58,7 +59,7 @@ fn move_left(doc: &mut Document, extend: bool) {
 }
 
 /// → (shift+→): a selection collapses to its end.
-fn move_right(doc: &mut Document, extend: bool) {
+fn move_right(doc: &mut TestDoc, extend: bool) {
     if extend {
         doc.run(go(Right).extend());
     } else {
@@ -68,7 +69,7 @@ fn move_right(doc: &mut Document, extend: bool) {
 
 /// ↑ (shift+↑): a selection collapses to its start and moves from there;
 /// on the first line, to the start of the text, keeping the goal.
-fn move_up(doc: &mut Document, extend: bool) {
+fn move_up(doc: &mut TestDoc, extend: bool) {
     if extend {
         doc.run(go(Up).or_end().extend());
     } else {
@@ -78,7 +79,7 @@ fn move_up(doc: &mut Document, extend: bool) {
 
 /// ↓ (shift+↓): a selection collapses to its end and moves from there;
 /// on the last line, to the end of the text, keeping the goal.
-fn move_down(doc: &mut Document, extend: bool) {
+fn move_down(doc: &mut TestDoc, extend: bool) {
     if extend {
         doc.run(go(Down).or_end().extend());
     } else {
@@ -87,22 +88,22 @@ fn move_down(doc: &mut Document, extend: bool) {
 }
 
 /// Home (shift+Home).
-fn move_line_start(doc: &mut Document, extend: bool) {
+fn move_line_start(doc: &mut TestDoc, extend: bool) {
     if extend { doc.run(go(LineStart).extend()) } else { doc.run(go(LineStart)) };
 }
 
 /// End (shift+End).
-fn move_line_end(doc: &mut Document, extend: bool) {
+fn move_line_end(doc: &mut TestDoc, extend: bool) {
     if extend { doc.run(go(LineEnd).extend()) } else { doc.run(go(LineEnd)) };
 }
 
 /// ctrl+Home (shift+ctrl+Home).
-fn move_text_start(doc: &mut Document, extend: bool) {
+fn move_text_start(doc: &mut TestDoc, extend: bool) {
     if extend { doc.run(go(TextStart).extend()) } else { doc.run(go(TextStart)) };
 }
 
 /// ctrl+End (shift+ctrl+End).
-fn move_text_end(doc: &mut Document, extend: bool) {
+fn move_text_end(doc: &mut TestDoc, extend: bool) {
     if extend { doc.run(go(TextEnd).extend()) } else { doc.run(go(TextEnd)) };
 }
 

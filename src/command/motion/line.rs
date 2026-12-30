@@ -91,11 +91,13 @@ impl<D: Travel<OrEnd<R>>, R, A: Action> Go<D, R, A> {
     /// ```
     /// use texere::command::{go, Down, Up};
     /// use texere::document::Document;
+    /// use texere::selection::Selection;
     ///
     /// let mut doc = Document::from_str("hello\nworld");
-    /// doc.run(go(Down));                   // column 0 of "world"
-    /// doc.run(go(Down).or_end());          // no line below: the end
-    /// assert_eq!(doc.selections().primary().head, 11);
+    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// doc.run(&mut caret, go(Down)).unwrap();          // column 0 of "world"
+    /// doc.run(&mut caret, go(Down).or_end()).unwrap(); // no line below: the end
+    /// assert_eq!(doc.current(&mut caret).unwrap().head, 11);
     /// ```
     ///
     /// ```compile_fail

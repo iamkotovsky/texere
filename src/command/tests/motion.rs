@@ -45,7 +45,7 @@ fn a_rule_that_finds_nothing_leaves_the_selection_alone() {
     assert_eq!(after("abc", 1, go(Right).until('x')), 1);
     assert_eq!(after("abc", 1, go(Left).through('x')), 1);
     // A failed motion leaves a selection a selection, not a cursor.
-    let mut doc = Document::from_str("abc");
+    let mut doc = TestDoc::from_str("abc");
     doc.set_selections(SelectionSet::single(Selection::new(0, 2)));
     doc.run(go(Right).until('x'));
     assert_eq!(doc.selections().primary(), Selection::new(0, 2));

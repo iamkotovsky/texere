@@ -3,7 +3,7 @@
 
 use crate::change::Patch;
 use crate::selection::{Selection, SelectionSet};
-use crate::text::{PieceTree, PositionError};
+use crate::text::{Bias, PieceTree, PositionError};
 
 use super::{Document, LogError, Version};
 
@@ -16,8 +16,8 @@ use super::{Document, LogError, Version};
 /// that doesn't fit.
 #[derive(Debug, Clone)]
 pub struct Tracked<T> {
-    value: T,
-    version: Version,
+    pub(super) value: T,
+    pub(super) version: Version,
 }
 
 /// What can be tracked: [`Selection`] and [`SelectionSet`]. Sealed:
@@ -32,6 +32,20 @@ pub trait Trackable: sealed::Sealed + Sized {
     /// `patch` was made for.
     #[doc(hidden)]
     fn map(&self, patch: &Patch) -> Option<Self>;
+
+    /// The value with every position snapped to a valid one (past the
+    /// end → the end, inside a char → its start), goal columns kept.
+    #[doc(hidden)]
+    fn clip(&self, text: &PieceTree) -> Self;
+
+    /// Run `f`, the engine, on the value as a set.
+    #[doc(hidden)]
+    fn with_set<R>(&mut self, f: impl FnOnce(&mut SelectionSet) -> R) -> R;
+
+    /// Take the selections of an undo step: a set takes them all, a
+    /// single selection the primary.
+    #[doc(hidden)]
+    fn restore(&mut self, selections: &SelectionSet);
 }
 
 mod sealed {
@@ -53,6 +67,26 @@ impl Trackable for Selection {
     fn map(&self, patch: &Patch) -> Option<Self> {
         Selection::map(self, patch)
     }
+
+    fn clip(&self, text: &PieceTree) -> Self {
+        Selection {
+            anchor: text.clip(self.anchor, Bias::Left),
+            head: text.clip(self.head, Bias::Left),
+            ..*self
+        }
+    }
+
+    // A set of one, for now: the engine runs on sets only.
+    fn with_set<R>(&mut self, f: impl FnOnce(&mut SelectionSet) -> R) -> R {
+        let mut set = SelectionSet::single(*self);
+        let result = f(&mut set);
+        *self = set.primary();
+        result
+    }
+
+    fn restore(&mut self, selections: &SelectionSet) {
+        *self = selections.primary();
+    }
 }
 
 impl Trackable for SelectionSet {
@@ -63,6 +97,18 @@ impl Trackable for SelectionSet {
     fn map(&self, patch: &Patch) -> Option<Self> {
         SelectionSet::map(self, patch)
     }
+
+    fn clip(&self, text: &PieceTree) -> Self {
+        self.transform(|s| s.clip(text))
+    }
+
+    fn with_set<R>(&mut self, f: impl FnOnce(&mut SelectionSet) -> R) -> R {
+        f(self)
+    }
+
+    fn restore(&mut self, selections: &SelectionSet) {
+        self.clone_from(selections);
+    }
 }
 
 impl Document {
@@ -70,6 +116,15 @@ impl Document {
     /// char boundary) and stamp it with the current version. From then
     /// on it is kept valid by catching up, never checked again. A
     /// position from outside, such as a click, is snapped first.
+    /// `value` with every position snapped to a valid one: past the end
+    /// → the end, inside a char → its start. Goal columns are kept, so
+    /// saved selections come back whole; selections of a set that
+    /// collide after snapping merge. For positions from outside (a click,
+    /// a saved session), before [`track`](Self::track).
+    pub fn snap<T: Trackable>(&self, value: T) -> T {
+        value.clip(&self.text)
+    }
+
     pub fn track<T: Trackable>(&self, value: T) -> Result<Tracked<T>, PositionError> {
         value.check(&self.text)?;
         Ok(Tracked { value, version: self.version() })
@@ -83,6 +138,12 @@ impl Document {
     /// [`LogError::OtherDocument`] if another document tracks it; either
     /// way it is left as it was, for the caller to discard or replace.
     pub fn current<'t, T: Trackable>(&self, tracked: &'t mut Tracked<T>) -> Result<&'t T, LogError> {
+        self.catch_up(tracked)?;
+        Ok(&tracked.value)
+    }
+
+    /// Bring `tracked` to the current version, patch by patch.
+    pub(super) fn catch_up<T: Trackable>(&self, tracked: &mut Tracked<T>) -> Result<(), LogError> {
         let now = self.version();
         if tracked.version != now {
             for patch in self.log.since(tracked.version)? {
@@ -90,6 +151,6 @@ impl Document {
             }
             tracked.version = now;
         }
-        Ok(&tracked.value)
+        Ok(())
     }
 }

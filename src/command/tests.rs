@@ -2,7 +2,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 
 use super::*;
-use crate::document::Document;
+use crate::document::TestDoc;
 use crate::selection::{Selection, SelectionSet};
 use crate::testing::{char_boundaries, text};
 
@@ -17,15 +17,15 @@ mod target;
 mod then;
 
 /// A document holding `text` with cursors at `cursors`, the first primary.
-fn doc_with(text: &str, cursors: &[usize]) -> Document {
-    let mut doc = Document::from_str(text);
+fn doc_with(text: &str, cursors: &[usize]) -> TestDoc {
+    let mut doc = TestDoc::from_str(text);
     let mut cursors = cursors.iter().map(|&c| Selection::cursor(c));
     doc.set_selections(SelectionSet::new(cursors.next().unwrap(), cursors));
     doc
 }
 
 /// The heads of the document's selections, in order.
-fn heads(doc: &Document) -> Vec<usize> {
+fn heads(doc: &TestDoc) -> Vec<usize> {
     doc.selections().iter().map(|s| s.head).collect()
 }
 
@@ -107,13 +107,13 @@ fn any_rule() -> impl Strategy<Value = AnyRule> {
 
 /// Run `command` on `text` with one selection; the selection after it.
 fn selection_after(text: &str, selection: Selection, command: impl Command) -> Selection {
-    let mut doc = Document::from_str(text);
+    let mut doc = TestDoc::from_str(text);
     doc.set_selections(SelectionSet::single(selection));
     doc.run(command);
     doc.selections().primary()
 }
 
 /// The document's selections, in order.
-fn selections_of(doc: &Document) -> Vec<Selection> {
+fn selections_of(doc: &TestDoc) -> Vec<Selection> {
     doc.selections().iter().copied().collect()
 }

@@ -21,7 +21,7 @@ use texere::command::{
     collapse, delete, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Step, Up,
 };
 use texere::change::{Edit, Patch};
-use texere::document::Document;
+use texere::document::{Document, Tracked};
 use texere::history::{History, Transaction};
 use texere::selection::{Selection, SelectionSet};
 
@@ -34,29 +34,29 @@ fn text() -> String {
     line.repeat((1 << 20) / line.len())
 }
 
-/// A document holding `text()` with `cursors` cursors, spread evenly
-/// over the lines, one per line, in column 10: moving up and down never
-/// makes two of them meet.
-fn document(cursors: usize) -> Document {
+/// A document holding `text()` and a tracked set of `cursors` cursors,
+/// spread evenly over the lines, one per line, in column 10: moving up
+/// and down never makes two of them meet.
+fn document(cursors: usize) -> (Document, Tracked<SelectionSet>) {
     let text = text();
     let line_len = text.find('\n').unwrap() + 1;
     let lines = text.len() / line_len;
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
     let first = Selection::cursor(positions.next().unwrap());
-    let mut doc = Document::from_str(&text);
-    doc.set_selections(SelectionSet::new(first, positions.map(Selection::cursor)));
-    doc
+    let doc = Document::from_str(&text);
+    let view = doc.track(SelectionSet::new(first, positions.map(Selection::cursor))).unwrap();
+    (doc, view)
 }
 
 /// One group per command, `cursors` as the parameter, reported per
 /// cursor (one element is one cursor doing the command once).
-fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document)) {
+fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Tracked<SelectionSet>)) {
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
     for cursors in CURSORS {
-        let mut doc = document(cursors);
+        let (mut doc, mut view) = document(cursors);
         group.throughput(Throughput::Elements(cursors as u64));
-        group.bench_function(BenchmarkId::from_parameter(cursors), |b| b.iter(|| command(&mut doc)));
+        group.bench_function(BenchmarkId::from_parameter(cursors), |b| b.iter(|| command(&mut doc, &mut view)));
     }
     group.finish();
 }
@@ -69,12 +69,12 @@ fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document)) 
 fn join_word(c: &mut Criterion) {
     let first = insert("w");
     let rest = ["o", "r", "d", "w", "o", "r", "d"].map(|letter| insert(letter).step(Step::Join));
-    bench(c, "document_join_word", |doc| {
-        doc.run(first);
+    bench(c, "document_join_word", |doc, view| {
+        doc.run(view, first).unwrap();
         for letter in &rest {
-            doc.run(letter);
+            doc.run(view, letter).unwrap();
         }
-        doc.undo();
+        doc.undo(view).unwrap();
     });
 }
 
@@ -84,9 +84,9 @@ fn join_word(c: &mut Criterion) {
 /// with its inverse, dropped again by the next keystroke (it truncates
 /// the redo step).
 fn run_insert_and_undo(c: &mut Criterion) {
-    bench(c, "document_run_insert_undo", |doc| {
-        doc.run(insert("a"));
-        doc.undo();
+    bench(c, "document_run_insert_undo", |doc, view| {
+        doc.run(view, insert("a")).unwrap();
+        doc.undo(view).unwrap();
     });
 }
 
@@ -95,9 +95,9 @@ fn run_insert_and_undo(c: &mut Criterion) {
 /// over the char before it, then delete.
 fn go_backspace_and_undo(c: &mut Criterion) {
     let backspace = go(Left).extend().when(is_cursor).then(delete());
-    bench(c, "document_go_backspace_undo", |doc| {
-        doc.run(backspace);
-        doc.undo();
+    bench(c, "document_go_backspace_undo", |doc, view| {
+        doc.run(view, backspace).unwrap();
+        doc.undo(view).unwrap();
     });
 }
 
@@ -105,18 +105,18 @@ fn go_backspace_and_undo(c: &mut Criterion) {
 /// Down and up again: a column lookup and a line lookup per cursor, the
 /// goal column kept.
 fn go_up_down(c: &mut Criterion) {
-    bench(c, "document_go_up_down", |doc| {
-        doc.run(go(Down));
-        doc.run(go(Up));
+    bench(c, "document_go_up_down", |doc, view| {
+        doc.run(view, go(Down)).unwrap();
+        doc.run(view, go(Up)).unwrap();
     });
 }
 
 
 /// Right and left again: a scanner per cursor, one char boundary.
 fn go_left_right(c: &mut Criterion) {
-    bench(c, "document_go_left_right", |doc| {
-        doc.run(go(Right));
-        doc.run(go(Left));
+    bench(c, "document_go_left_right", |doc, view| {
+        doc.run(view, go(Right)).unwrap();
+        doc.run(view, go(Left)).unwrap();
     });
 }
 
@@ -126,9 +126,9 @@ fn go_left_right(c: &mut Criterion) {
 fn cua_left_right(c: &mut Criterion) {
     let left = go(Left).when(is_cursor).otherwise(collapse(Start));
     let right = go(Right).when(is_cursor).otherwise(collapse(End));
-    bench(c, "document_cua_left_right", |doc| {
-        doc.run(right);
-        doc.run(left);
+    bench(c, "document_cua_left_right", |doc, view| {
+        doc.run(view, right).unwrap();
+        doc.run(view, left).unwrap();
     });
 }
 
@@ -136,18 +136,18 @@ fn cua_left_right(c: &mut Criterion) {
 /// Shift+right and Shift+left (`.extend()`): the selection grows by a
 /// char and shrinks back.
 fn go_shift_left_right(c: &mut Criterion) {
-    bench(c, "document_go_shift_left_right", |doc| {
-        doc.run(go(Right).extend());
-        doc.run(go(Left).extend());
+    bench(c, "document_go_shift_left_right", |doc, view| {
+        doc.run(view, go(Right).extend()).unwrap();
+        doc.run(view, go(Left).extend()).unwrap();
     });
 }
 
 
 /// End and Home: the line of every cursor and its edges.
 fn go_home_end(c: &mut Criterion) {
-    bench(c, "document_go_home_end", |doc| {
-        doc.run(go(LineEnd));
-        doc.run(go(LineStart));
+    bench(c, "document_go_home_end", |doc, view| {
+        doc.run(view, go(LineEnd)).unwrap();
+        doc.run(view, go(LineStart)).unwrap();
     });
 }
 

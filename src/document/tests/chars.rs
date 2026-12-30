@@ -59,7 +59,7 @@ fn cursors_that_meet_merge() {
 
 #[test]
 fn moving_between_edits_starts_a_new_undo_step() {
-    let mut doc = Document::from_str("ab");
+    let mut doc = TestDoc::from_str("ab");
     move_right(&mut doc, false);
     type_text(&mut doc, "x");
     move_right(&mut doc, false);

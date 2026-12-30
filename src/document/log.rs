@@ -69,6 +69,16 @@ impl ChangeLog {
         self.patches.back().expect("the newest patch is always kept")
     }
 
+    /// Is `version` one of this document's?
+    pub(crate) fn owns(&self, version: Version) -> bool {
+        version.doc == self.doc
+    }
+
+    /// The newest patch logged, if any.
+    pub(crate) fn last(&self) -> Option<&Patch> {
+        self.patches.back()
+    }
+
     /// Set the most bytes the log may keep; past it, the oldest patches
     /// are dropped now.
     pub(crate) fn set_limit(&mut self, bytes: usize) {

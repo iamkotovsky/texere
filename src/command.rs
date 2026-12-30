@@ -10,10 +10,12 @@
 //! ```
 //! use texere::command::{go, Right};
 //! use texere::document::Document;
+//! use texere::selection::Selection;
 //!
 //! let mut doc = Document::from_str("let x = 1;");
-//! doc.run(go(Right).until('='));       // to just before the '='
-//! assert_eq!(doc.selections().primary().head, 6);
+//! let mut caret = doc.track(Selection::cursor(0)).unwrap();
+//! doc.run(&mut caret, go(Right).until('=')).unwrap(); // to just before the '='
+//! assert_eq!(doc.current(&mut caret).unwrap().head, 6);
 //! ```
 
 mod edit;
@@ -56,11 +58,13 @@ pub trait Command: sealed::Sealed {
     /// ```
     /// use texere::command::prelude::*;
     /// use texere::document::Document;
+    /// use texere::selection::Selection;
     ///
     /// let mut doc = Document::from_str("");
-    /// doc.run(insert("()").then(go(Left)));
+    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// doc.run(&mut caret, insert("()").then(go(Left))).unwrap();
     /// assert_eq!(doc.text().to_string(), "()");
-    /// assert_eq!(doc.selections().primary().head, 1); // between them
+    /// assert_eq!(doc.current(&mut caret).unwrap().head, 1); // between them
     /// ```
     fn then<B: Command>(self, next: B) -> Then<Self, B>
     where
@@ -82,12 +86,14 @@ pub trait Command: sealed::Sealed {
     /// ```
     /// use texere::command::prelude::*;
     /// use texere::document::Document;
+    /// use texere::selection::Selection;
     ///
     /// let mut doc = Document::from_str("");
-    /// doc.run(insert("h"));                       // `i`, then the first key
-    /// doc.run(insert("i").step(Step::Join));
-    /// doc.run(insert("!").step(Step::Join));
-    /// doc.undo();                                 // `Esc`, `u`: all of it
+    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// doc.run(&mut caret, insert("h")).unwrap();      // `i`, then the first key
+    /// doc.run(&mut caret, insert("i").step(Step::Join)).unwrap();
+    /// doc.run(&mut caret, insert("!").step(Step::Join)).unwrap();
+    /// doc.undo(&mut caret).unwrap();                 // `Esc`, `u`: all of it
     /// assert_eq!(doc.text().to_string(), "");
     /// ```
     fn step(self, step: Step) -> WithStep<Self>
@@ -118,16 +124,16 @@ impl<C: Command + ?Sized> Command for &C {
 /// ```
 /// use texere::command::{collapse, go, is_cursor, Left, SelectionOp, Start};
 /// use texere::document::Document;
-/// use texere::selection::{Selection, SelectionSet};
+/// use texere::selection::Selection;
 ///
 /// // The CUA left arrow: a cursor moves, a selection collapses to its start.
 /// let left = go(Left).when(is_cursor).otherwise(collapse(Start));
 /// let mut doc = Document::from_str("hello");
-/// doc.set_selections(SelectionSet::single(Selection::new(1, 4)));
-/// doc.run(&left);
-/// assert_eq!(doc.selections().primary(), Selection::cursor(1));
-/// doc.run(&left);
-/// assert_eq!(doc.selections().primary(), Selection::cursor(0));
+/// let mut caret = doc.track(Selection::new(1, 4)).unwrap();
+/// doc.run(&mut caret, &left).unwrap();
+/// assert_eq!(doc.current(&mut caret).unwrap(), &Selection::cursor(1));
+/// doc.run(&mut caret, &left).unwrap();
+/// assert_eq!(doc.current(&mut caret).unwrap(), &Selection::cursor(0));
 /// ```
 pub trait SelectionOp: Command {
     /// The selection this op makes of `selection` in `text`.

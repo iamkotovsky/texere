@@ -3,7 +3,7 @@
 use super::*;
 
 /// Undo until nothing is left; the texts on the way, newest first.
-fn undo_all(doc: &mut Document) -> Vec<String> {
+fn undo_all(doc: &mut TestDoc) -> Vec<String> {
     let mut texts = Vec::new();
     while doc.undo().is_some() {
         texts.push(doc.text().to_string());

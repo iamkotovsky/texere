@@ -3,8 +3,8 @@
 use super::*;
 
 /// A document holding `text` with `selections`, the first primary.
-fn doc_with_selections(text: &str, selections: &[Selection]) -> Document {
-    let mut doc = Document::from_str(text);
+fn doc_with_selections(text: &str, selections: &[Selection]) -> TestDoc {
+    let mut doc = TestDoc::from_str(text);
     doc.set_selections(SelectionSet::new(selections[0], selections[1..].iter().copied()));
     doc
 }
@@ -74,7 +74,7 @@ proptest! {
         typing in any::<bool>(),
     ) {
         let selections = selections_on(&start, &seeds);
-        let mut doc = Document::from_str(&start);
+        let mut doc = TestDoc::from_str(&start);
         doc.set_selections(selections.clone());
         let (patch, replacement) = if typing {
             (doc.run(insert(typed.as_str())).cloned(), typed.as_str())

@@ -1,4 +1,5 @@
-//! The editor-facing API: text, selections and history tied together.
+//! The editor-facing API: text, history and the change log tied
+//! together, editing selections held by the caller.
 
 mod log;
 mod tracked;
@@ -6,28 +7,40 @@ mod tracked;
 pub use log::{LogError, Version, DEFAULT_LOG_LIMIT};
 pub use tracked::{Trackable, Tracked};
 
+#[cfg(test)]
+mod test_doc;
+#[cfg(test)]
+pub(crate) use test_doc::TestDoc;
+
 use crate::change::Patch;
 use crate::command::{Command, Run, Step};
 use crate::history::{compose_all, History};
 use log::ChangeLog;
-use crate::selection::{Selection, SelectionSet};
-use crate::text::{Bias, PieceTree};
+use crate::text::PieceTree;
 
-/// A document being edited: its text, its selections and its history,
+/// A document being edited: its text, its history and its change log,
 /// always describing the same version.
 ///
-/// - The selections always fit the text: inside it, on char boundaries.
 /// - The last step done in the history ends in exactly this text.
+/// - The change log holds every patch applied, numbered by
+///   [`Version`].
 ///
-/// The layers below can't promise this, each seeing only its own part,
-/// so the text changes in two places only: a command
+/// The selections belong to the caller (ADR 22): a view, a plugin, a
+/// "find next" cursor each [`track`](Self::track) their own, a single
+/// [`Selection`](crate::selection::Selection) or a
+/// [`SelectionSet`](crate::selection::SelectionSet), and give it to the
+/// commands that edit it. A tracked value catches up with every change
+/// made elsewhere before it is used or read.
+///
+/// The text changes in two places only: a command
 /// ([`run`](Self::run), which maps the selections and makes the undo
 /// step, its inverse read before the text changes) and undo and redo,
 /// which apply a recorded step.
 ///
-/// Commands never fail: they build their edits from the selections,
-/// which the document keeps valid. A failure inside would be a bug in
-/// texere, so it panics (see "Errors" in docs/architecture.md).
+/// Commands never fail on the text: they build their edits from
+/// tracked selections, which always fit it. A failure inside would be a
+/// bug in texere, so it panics (see "Errors" in docs/architecture.md).
+/// What can fail is the tracked value: see [`LogError`].
 ///
 /// # Undo steps
 ///
@@ -36,23 +49,35 @@ use crate::text::{Bias, PieceTree};
 /// makes no sense (after an undo, when the cursors moved in between, at
 /// the save point). What *should* be one step is the editor's choice:
 /// vim joins an insert session, other editors join typing within a word.
+///
+/// ```
+/// use texere::command::prelude::*;
+/// use texere::document::Document;
+/// use texere::selection::Selection;
+///
+/// let mut doc = Document::from_str("hello");
+/// let mut caret = doc.track(Selection::cursor(5)).unwrap();
+/// doc.run(&mut caret, insert("!")).unwrap();
+/// assert_eq!(doc.text().to_string(), "hello!");
+/// assert_eq!(doc.current(&mut caret).unwrap().head, 6);
+/// doc.undo(&mut caret).unwrap();
+/// assert_eq!(doc.current(&mut caret).unwrap().head, 5);
+/// ```
 #[derive(Debug, Default)]
 pub struct Document {
     text: PieceTree,
-    selections: SelectionSet,
     history: History,
     /// Every patch applied, numbered (ADR 18).
     log: ChangeLog,
 }
 
 impl Document {
-    /// An empty document with a cursor at 0.
+    /// An empty document.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// A document holding `text`, with a cursor at its start and no
-    /// history.
+    /// A document holding `text`, with no history.
     #[allow(clippy::should_implement_trait)] // FromStr can fail; this can't
     pub fn from_str(text: &str) -> Self {
         Self {
@@ -64,11 +89,6 @@ impl Document {
     /// The text.
     pub fn text(&self) -> &PieceTree {
         &self.text
-    }
-
-    /// The selections, in document order.
-    pub fn selections(&self) -> &SelectionSet {
-        &self.selections
     }
 
     /// The undo history.
@@ -105,6 +125,13 @@ impl Document {
         Ok(compose_all(patches))
     }
 
+    /// The newest patch applied, by a command, an undo or a redo: right
+    /// after one of them returns `true`, its patch. `None` if the text
+    /// never changed.
+    pub fn last_patch(&self) -> Option<&Patch> {
+        self.log.last()
+    }
+
     /// Set the most bytes the change log may keep (4 MiB by default);
     /// past it, the oldest patches are dropped. The newest is always
     /// kept.
@@ -118,69 +145,53 @@ impl Document {
         self.history.set_limit(bytes);
     }
 
-    /// Put the selections at `selections`, e.g. after a click or a drag.
-    ///
-    /// Positions from outside may be imprecise (a click mapped into the
-    /// middle of a char, past the end of the text), so they are snapped
-    /// to the nearest valid position rather than rejected: past the end →
-    /// the end, inside a char → its start. Goal columns are kept, so
-    /// saved selections come back whole. Selections that collide after
-    /// snapping merge.
-    pub fn set_selections(&mut self, selections: SelectionSet) {
-        self.selections = selections.transform(|s| self.clip(s));
-    }
-
-    /// Add a cursor at `pos` (snapped like `set_selections`), e.g. after
-    /// an alt+click. It becomes the primary selection; if it lands in or
-    /// at the edge of an existing selection, they merge.
-    pub fn add_cursor(&mut self, pos: usize) {
-        let cursor = Selection::cursor(self.text.clip(pos, Bias::Left));
-        self.selections = SelectionSet::new(cursor, self.selections.iter().copied());
-    }
-
-    /// `selection` with both ends on valid positions, its goal column
-    /// kept.
-    fn clip(&self, selection: Selection) -> Selection {
-        Selection {
-            anchor: self.text.clip(selection.anchor, Bias::Left),
-            head: self.text.clip(selection.head, Bias::Left),
-            ..selection
-        }
-    }
-
-    /// Run `command` on every selection: `doc.run(go(Right).over(…))`.
-    /// A stored command runs by reference, `doc.run(&command)`. See
+    /// Run `command` on every selection of `target`:
+    /// `doc.run(&mut view, go(Right).over(…))`. A stored command runs by
+    /// reference, `doc.run(&mut view, &command)`. See
     /// [`command`](crate::command).
     ///
-    /// A command that changes the text is one undo step, however many
-    /// edits it makes, and returns its patch, for whatever follows the
-    /// text (a language server, syntax highlighting, the view): borrowed
-    /// from the change log, so clone it to keep it. One that doesn't (a
-    /// motion) returns `None` and leaves history and the log alone.
+    /// `target` first catches up with the changes made since it was last
+    /// used; if it can't, nothing runs and the error says why. Then the
+    /// command edits it. Returns whether the text changed: such a command
+    /// is one undo step, however many edits it makes, and its patch is
+    /// [`last_patch`](Self::last_patch), for whatever follows the text
+    /// (a language server, syntax highlighting). One that doesn't (a
+    /// motion) leaves history and the log alone.
     ///
     /// The step is new unless the command asks to join the last one
     /// ([`Command::step`]).
-    pub fn run(&mut self, command: impl Command) -> Option<&Patch> {
-        let mut cx = Run {
-            text: &mut self.text,
-            selections: &mut self.selections,
-            step: None,
-            before: None,
-            join: Step::New,
+    pub fn run<T: Trackable>(&mut self, target: &mut Tracked<T>, command: impl Command) -> Result<bool, LogError> {
+        self.catch_up(target)?;
+        let Self { text, history, log } = self;
+        let ran = target.value.with_set(|selections| {
+            let mut cx = Run {
+                text,
+                selections,
+                step: None,
+                before: None,
+                join: Step::New,
+            };
+            command.run(&mut cx);
+            let (join, step) = (cx.join, cx.step);
+            // Where the selections are now, after the ops that followed the edits.
+            step.map(|mut step| {
+                step.set_selections_after(selections.clone());
+                (join, step)
+            })
+        });
+        let Some((join, step)) = ran else {
+            return Ok(false);
         };
-        command.run(&mut cx);
-        let join = cx.join;
-        let mut step = cx.step?;
-        // Where the selections are now, after the ops that followed the edits.
-        step.set_selections_after(self.selections.clone());
         let patch = step.patch().clone(); // the log's copy: history keeps the step
         match join {
-            Step::New => self.history.record(step),
+            Step::New => history.record(step),
             Step::Join => {
-                self.history.record_merged(step); // or a new step, if it can't join
+                history.record_merged(step); // or a new step, if it can't join
             }
         }
-        Some(self.log.push(patch))
+        log.push(patch);
+        target.version = self.version();
+        Ok(true)
     }
 
     /// Mark the text as saved, for the application to call after writing
@@ -196,25 +207,44 @@ impl Document {
         !self.history.is_saved()
     }
 
-    /// Take back the last step: the text and the selections return to
-    /// how they were before it. Returns the patch applied (the step's
-    /// inverse, borrowed from the change log), or `None` if there is
-    /// nothing to undo.
-    pub fn undo(&mut self) -> Option<&Patch> {
-        let step = self.history.undo()?;
+    /// Take back the last step: the text returns to how it was before
+    /// it, and `target` takes the step's selections from then (a single
+    /// selection, their primary). Undo is the document's, not a view's:
+    /// the step may have been made through another target. Returns
+    /// whether there was a step to undo; its patch (the step's inverse)
+    /// is [`last_patch`](Self::last_patch).
+    ///
+    /// `target` is replaced, not caught up, so it can't be too old; it
+    /// must be this document's ([`LogError::OtherDocument`]).
+    pub fn undo<T: Trackable>(&mut self, target: &mut Tracked<T>) -> Result<bool, LogError> {
+        if !self.log.owns(target.version) {
+            return Err(LogError::OtherDocument);
+        }
+        let Some(step) = self.history.undo() else {
+            return Ok(false);
+        };
         self.text.apply(step.inverse()).expect("a step undoes into the text it left");
-        self.selections = step.selections_before().clone();
-        Some(self.log.push(step.inverse().clone()))
+        target.value.restore(step.selections_before());
+        self.log.push(step.inverse().clone());
+        target.version = self.version();
+        Ok(true)
     }
 
-    /// Do again the last step undone: the text and the selections return
-    /// to how they were after it. Returns the patch applied (borrowed from
-    /// the change log), or `None` if there is nothing to redo.
-    pub fn redo(&mut self) -> Option<&Patch> {
-        let step = self.history.redo()?;
+    /// Do again the last step undone: the text returns to how it was
+    /// after it, and `target` takes the step's selections from then. As
+    /// [`undo`](Self::undo) otherwise.
+    pub fn redo<T: Trackable>(&mut self, target: &mut Tracked<T>) -> Result<bool, LogError> {
+        if !self.log.owns(target.version) {
+            return Err(LogError::OtherDocument);
+        }
+        let Some(step) = self.history.redo() else {
+            return Ok(false);
+        };
         self.text.apply(step.patch()).expect("a step redoes from the text it started on");
-        self.selections = step.selections_after().clone();
-        Some(self.log.push(step.patch().clone()))
+        target.value.restore(step.selections_after());
+        self.log.push(step.patch().clone());
+        target.version = self.version();
+        Ok(true)
     }
 }
 

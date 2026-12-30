@@ -57,6 +57,14 @@ impl SelectionSet {
         Self::normalized(marked.collect())
     }
 
+    /// Add `selection` as the new primary, e.g. a cursor after an
+    /// alt+click; if it collides with others, they merge, and the merged
+    /// selection is the primary.
+    pub fn add(&mut self, selection: Selection) {
+        let others = std::mem::take(&mut self.selections);
+        *self = Self::new(selection, others);
+    }
+
     /// The primary selection.
     pub fn primary(&self) -> Selection {
         self.selections[self.primary]

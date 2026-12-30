@@ -10,7 +10,7 @@ fn set(selections: &[Selection]) -> SelectionSet {
 
 #[test]
 fn two_tracked_values_fall_behind_and_catch_up() {
-    let mut doc = Document::from_str("hello world");
+    let mut doc = TestDoc::from_str("hello world");
     let mut caret = doc.track(cursor(5)).unwrap();
     let mut view = doc.track(set(&[Selection::new(0, 5), cursor(11)])).unwrap();
     type_text(&mut doc, "> "); // the document's own cursor, at 0
@@ -24,7 +24,7 @@ fn two_tracked_values_fall_behind_and_catch_up() {
 
 #[test]
 fn a_value_is_checked_once_when_tracked() {
-    let doc = Document::from_str("é!");
+    let doc = TestDoc::from_str("é!");
     assert_eq!(doc.track(cursor(1)).err(), Some(PositionError::NotCharBoundary(1)));
     assert_eq!(doc.track(Selection::new(4, 0)).err(), Some(PositionError::OutOfBounds { offset: 4, len: 3 }));
     assert_eq!(doc.track(set(&[cursor(0), Selection::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
@@ -33,7 +33,7 @@ fn a_value_is_checked_once_when_tracked() {
 
 #[test]
 fn a_value_behind_the_log_is_too_old_and_left_as_it_was() {
-    let mut doc = Document::from_str("ab");
+    let mut doc = TestDoc::from_str("ab");
     doc.set_change_log_limit(0);
     let mut stale = doc.track(cursor(2)).unwrap();
     type_text(&mut doc, "x");
@@ -47,10 +47,67 @@ fn a_value_behind_the_log_is_too_old_and_left_as_it_was() {
 
 #[test]
 fn a_value_of_another_document_is_refused() {
-    let one = Document::from_str("same");
-    let other = Document::from_str("same");
+    let one = TestDoc::from_str("same");
+    let other = TestDoc::from_str("same");
     let mut caret = one.track(cursor(4)).unwrap();
     assert_eq!(other.current(&mut caret), Err(LogError::OtherDocument));
+}
+
+#[test]
+fn two_views_edit_one_document() {
+    let mut doc = Document::from_str("ab\ncd");
+    let mut left = doc.track(cursor(0)).unwrap();
+    let mut right = doc.track(SelectionSet::single(cursor(5))).unwrap();
+    assert_eq!(doc.run(&mut left, insert("> ")), Ok(true));
+    assert_eq!(doc.last_patch().unwrap().apply("ab\ncd").unwrap(), "> ab\ncd");
+    assert_eq!(doc.run(&mut right, insert("!")), Ok(true)); // caught up first: 5 → 7
+    assert_eq!(doc.text().to_string(), "> ab\ncd!");
+    assert_eq!(doc.current(&mut left), Ok(&cursor(2)));
+    assert_eq!(doc.current(&mut right).unwrap().primary(), cursor(8));
+    assert_eq!(doc.run(&mut left, go(Right)), Ok(false)); // a motion: no patch, the same version
+}
+
+#[test]
+fn undo_is_the_documents_and_moves_the_view_it_is_given() {
+    let mut doc = Document::from_str("ab");
+    let mut one = doc.track(cursor(0)).unwrap();
+    let mut other = doc.track(cursor(2)).unwrap();
+    doc.run(&mut one, insert("x")).unwrap();
+    doc.run(&mut other, insert("y")).unwrap(); // a separate step: it starts elsewhere
+    assert_eq!(doc.undo(&mut one), Ok(true)); // takes back other's step
+    assert_eq!(doc.text().to_string(), "xab");
+    assert_eq!(doc.current(&mut one), Ok(&cursor(3))); // where that step began
+    assert_eq!(doc.current(&mut other), Ok(&cursor(3)));
+    assert_eq!(doc.undo(&mut one), Ok(true));
+    assert_eq!(doc.undo(&mut one), Ok(false));
+    assert_eq!(doc.redo(&mut other), Ok(true));
+    assert_eq!(doc.current(&mut other), Ok(&cursor(1)));
+}
+
+#[test]
+fn run_on_a_value_it_cant_use_changes_nothing() {
+    let mut doc = Document::from_str("ab");
+    doc.set_change_log_limit(0);
+    let mut stale = doc.track(cursor(0)).unwrap();
+    let mut caret = doc.track(cursor(2)).unwrap();
+    doc.run(&mut caret, insert("x")).unwrap();
+    doc.run(&mut caret, insert("y")).unwrap();
+    let version = doc.version();
+    assert_eq!(doc.run(&mut stale, insert("z")), Err(LogError::TooOld));
+    let mut foreign = Document::from_str("ab").track(cursor(0)).unwrap();
+    assert_eq!(doc.run(&mut foreign, insert("z")), Err(LogError::OtherDocument));
+    assert_eq!(doc.undo(&mut foreign), Err(LogError::OtherDocument));
+    assert_eq!((doc.text().to_string(), doc.version()), ("abxy".into(), version));
+    assert_eq!(doc.undo(&mut stale), Ok(true)); // replaced, not caught up: never too old
+    assert_eq!(doc.current(&mut stale), Ok(&cursor(3)));
+}
+
+#[test]
+fn snap_makes_positions_from_outside_valid_and_keeps_goals() {
+    let doc = Document::from_str("é!");
+    let goal = Selection { goal: Some(7), ..Selection::new(1, 9) };
+    assert_eq!(doc.snap(goal), Selection { goal: Some(7), ..Selection::new(0, 3) });
+    assert_eq!(doc.snap(set(&[cursor(9), cursor(1), cursor(3)])), set(&[cursor(3), cursor(0)]));
 }
 
 proptest! {
@@ -63,7 +120,7 @@ proptest! {
         spots in prop::collection::vec(any::<Index>(), 1..5),
         actions in prop::collection::vec(action(), 0..24),
     ) {
-        let mut doc = Document::from_str(&start);
+        let mut doc = TestDoc::from_str(&start);
         let cursors: Vec<Selection> = spots.iter().map(|i| cursor(doc.text().clip(i.index(start.len() + 1), Bias::Left))).collect();
         let mut eager = doc.track(set(&cursors)).unwrap();
         let mut late = eager.clone();
