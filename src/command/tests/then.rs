@@ -42,7 +42,7 @@ fn redo_goes_to_where_the_command_ended() {
 #[test]
 fn several_edits_are_one_step() {
     let mut doc = doc_with("ab", &[1]);
-    let patch = doc.run(insert("(").then(go(Right)).then(insert(")"))).unwrap();
+    let patch = doc.run(insert("(").then(go(Right)).then(insert(")"))).cloned().unwrap();
     assert_eq!(doc.text().to_string(), "a(b)");
     assert_eq!(patch.apply("ab").unwrap(), "a(b)");
     doc.undo();

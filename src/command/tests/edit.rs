@@ -12,7 +12,7 @@ fn doc_with_selections(text: &str, selections: &[Selection]) -> Document {
 #[test]
 fn insert_types_at_cursors_and_replaces_selections() {
     let mut doc = doc_with_selections("ab cd ef", &[Selection::cursor(1), Selection::new(3, 5)]);
-    let patch = doc.run(insert("X")).unwrap();
+    let patch = doc.run(insert("X")).cloned().unwrap();
     assert_eq!(doc.text().to_string(), "aXb X ef");
     assert_eq!(doc.selections().iter().copied().collect::<Vec<_>>(), [Selection::cursor(2), Selection::cursor(5)]);
     assert_eq!(patch.apply("ab cd ef").unwrap(), "aXb X ef");
@@ -77,9 +77,9 @@ proptest! {
         let mut doc = Document::from_str(&start);
         doc.set_selections(selections.clone());
         let (patch, replacement) = if typing {
-            (doc.run(insert(typed.as_str())), typed.as_str())
+            (doc.run(insert(typed.as_str())).cloned(), typed.as_str())
         } else {
-            (doc.run(delete()), "")
+            (doc.run(delete()).cloned(), "")
         };
         let mut want = start.clone();
         let mut changed = false;

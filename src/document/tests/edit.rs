@@ -34,14 +34,14 @@ fn undo_and_redo_restore_text_and_selections() {
     type_text(&mut doc, "there");
     type_text(&mut doc, "!");
 
-    let undone = doc.undo().unwrap();
+    let undone = doc.undo().cloned().unwrap();
     assert_eq!((doc.text().to_string(), selections(&doc)), ("hello there".into(), vec![cursor(11)]));
     assert_eq!(undone.apply("hello there!").unwrap(), "hello there");
     doc.undo();
     assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![Selection::new(6, 11)]));
     assert_eq!(doc.undo(), None);
 
-    let redone = doc.redo().unwrap();
+    let redone = doc.redo().cloned().unwrap();
     assert_eq!(doc.text().to_string(), "hello there");
     assert_eq!(redone.apply("hello world").unwrap(), "hello there");
     doc.redo();

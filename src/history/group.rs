@@ -31,7 +31,7 @@ impl OpenGroup {
 
 /// `patches` composed in order, `p0 ∘ p1 ∘ …`, as a balanced fold:
 /// neighbours in pairs, then the pairs, `log₂ n` levels.
-pub(super) fn compose_all(mut patches: Vec<Patch>) -> Patch {
+pub(crate) fn compose_all(mut patches: Vec<Patch>) -> Patch {
     while patches.len() > 1 {
         let mut next = Vec::with_capacity(patches.len().div_ceil(2));
         let mut pairs = patches.into_iter();

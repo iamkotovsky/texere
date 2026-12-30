@@ -9,6 +9,7 @@ mod chars;
 mod edit;
 mod home_end;
 mod lines;
+mod log;
 mod props;
 mod selections;
 mod steps;
@@ -33,17 +34,17 @@ fn selections(doc: &Document) -> Vec<Selection> {
 
 /// Type (or paste) `text` at every selection: a new undo step.
 fn type_text(doc: &mut Document, text: &str) -> Option<Patch> {
-    doc.run(insert(text))
+    doc.run(insert(text)).cloned()
 }
 
 /// Backspace: a cursor takes the char before it, then everything selected goes.
 fn delete_backward(doc: &mut Document) -> Option<Patch> {
-    doc.run(go(Left).extend().when(is_cursor).then(delete()))
+    doc.run(go(Left).extend().when(is_cursor).then(delete())).cloned()
 }
 
 /// The Delete key: as Backspace, the char after a cursor.
 fn delete_forward(doc: &mut Document) -> Option<Patch> {
-    doc.run(go(Right).extend().when(is_cursor).then(delete()))
+    doc.run(go(Right).extend().when(is_cursor).then(delete())).cloned()
 }
 
 /// ← (shift+← with `extend`): a selection collapses to its start.

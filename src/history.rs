@@ -5,6 +5,7 @@ mod group;
 mod transaction;
 
 pub use transaction::Transaction;
+pub(crate) use group::compose_all;
 
 use group::OpenGroup;
 use crate::selection::{Selection, SelectionSet};
