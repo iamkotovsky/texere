@@ -5,7 +5,7 @@ selections and history tied together. It has no editing commands of
 its own: everything that moves selections or changes the text is a
 command, run with `Document::run` (see [commands](commands.md)).
 
-Decisions: [4](../adr/0004-result-for-stale-input-panic-for-bugs.md) errors, [10](../adr/0010-selections-will-belong-to-views.md) views, [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md)–[20](../adr/0020-times-on-every-op.md) the command API.
+Decisions: [4](../adr/0004-result-for-stale-input-panic-for-bugs.md) errors, [22](../adr/0022-caller-owned-selections.md) caller-owned selections, [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md)–[20](../adr/0020-times-on-every-op.md) the command API.
 
 ## One version of everything
 
@@ -52,9 +52,8 @@ The tests build an editor's keys from commands, as a keymap would
 
 ## Views
 
-For now `Document` is the single-view case: one `SelectionSet`. When
-splits come, selections move to per-view sets over a shared text and
-history; a change in one view maps every other view's selections
-through the same patch, and undo restores the acting view's selections
-and maps the others through the inverse
-([ADR 10](../adr/0010-selections-will-belong-to-views.md)).
+For now `Document` is the single-view case: one `SelectionSet`. The
+selections are moving out of it to the caller, plain or tracked
+through a versioned change log, so any number of views can share a
+document ([ADR 22](../adr/0022-caller-owned-selections.md),
+[sketch](sketch-caller-owned-selections.md)).

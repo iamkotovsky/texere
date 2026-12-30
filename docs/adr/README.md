@@ -51,7 +51,7 @@ What follows, good and bad.
 | [7](0007-inverse-computed-before-applying.md) | The inverse is computed before applying | Accepted |
 | [8](0008-mapped-selections-keep-their-text.md) | Mapped selections keep their text (rule B) | Accepted |
 | [9](0009-keep-arc-nodes-before-snapshots.md) | Keep `Arc` nodes before snapshots exist | Accepted |
-| [10](0010-selections-will-belong-to-views.md) | Selections will belong to views | Accepted |
+| [10](0010-selections-will-belong-to-views.md) | Selections will belong to views | Superseded by 22 |
 | [11](0011-the-document-groups-undo-steps.md) | The document groups undo steps | Superseded by 16 |
 | [12](0012-history-limit-in-bytes.md) | The history limit counts bytes | Accepted |
 | [13](0013-mechanism-in-texere-policy-in-the-editor.md) | Mechanism in texere, policy in the editor | Accepted |
@@ -59,7 +59,8 @@ What follows, good and bad.
 | [15](0015-command-vocabulary.md) | The command vocabulary | Accepted |
 | [16](0016-the-caller-decides-undo-steps.md) | The caller decides undo steps | Accepted |
 | [17](0017-runtime-commands-dynamic-outside-static-inside.md) | Runtime commands: dynamic outside, static inside | Accepted |
-| [18](0018-a-change-log-instead-of-callbacks.md) | A change log instead of callbacks | Proposed |
+| [18](0018-a-change-log-instead-of-callbacks.md) | A change log instead of callbacks | Accepted |
 | [19](0019-conditions-and-repetition.md) | Names for conditions and repetition | Accepted |
 | [20](0020-times-on-every-op.md) | `times` on every op | Accepted |
 | [21](0021-or-end-keeps-the-goal-at-the-edge.md) | `or_end`: the text's edge as part of a vertical move | Accepted |
+| [22](0022-caller-owned-selections.md) | Selections are owned by the caller | Accepted |

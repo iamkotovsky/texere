@@ -1,0 +1,63 @@
+# 22. Selections are owned by the caller
+
+Status: Accepted. Date: 2026-12-30.
+Supersedes [10](0010-selections-will-belong-to-views.md).
+
+## Context
+ADR 10 kept one `SelectionSet` in `Document` and planned per-view sets
+inside it for splits. But more than views hold selections: plugins, a
+"find next" cursor, an LSP rename with no cursor at all. A document
+that owns them needs a registry of them, ids and their lifetimes; and
+an editor wants single cursors as well as sets.
+
+## Decision
+The document holds text, history and the change log
+([ADR 18](0018-a-change-log-instead-of-callbacks.md)); selections
+belong to the caller. `run`, `undo` and `redo` take them as a target:
+
+- **plain** `Selection` or `SelectionSet`: current by the caller's
+  promise, checked on every run (in the text, on char boundaries);
+- **`Tracked<Selection>` or `Tracked<SelectionSet>`**: stamped with
+  the document's id and the version they fit, checked once by
+  `doc.track(value)`. Before a command they catch up through the log,
+  patch by patch; they are read only through the document
+  (`doc.current(&mut t)`), so drawing never shows stale positions.
+
+What can't be used is an error, `RunError`: `TooOld` (behind the
+log), `OtherDocument` (another document's value), `NotInText` (a plain
+value that doesn't fit). On an error the value is left as it was and
+nothing runs; the caller discards, replaces or snaps it (`doc.snap`).
+
+Merging and one-pass speed come from using a set; the engine runs one
+selection or a set, chosen once per op. Undo and redo are the
+document's: they put the step's selections into whatever target they
+are given (a single `Selection` gets the step's primary).
+
+## Alternatives
+- A registry in the document (`doc.add_group(…)` → an id): nothing is
+  ever stale, but it brings ids, a lifecycle, and the document still
+  owns presentation state.
+- Holder types (`Cursor`, `Group`) carrying the stamp: they only
+  carried a version; `Tracked<T>` is one wrapper with a behaviour
+  (catch up before use) for every kind of value.
+- Mapping by the caller through the returned patch only: a forgotten
+  holder silently goes stale (ADR 18).
+- Snapping a value that is too old or invalid: it invents positions
+  without telling anyone.
+- Panicking on another document's value: a caller's bug, but a panic
+  loses unsaved work (ADR 4); an error says the same and keeps the
+  editor running.
+- Cursors linked one by one: K independent runs cost K patches and
+  K² mappings, and cursors at one place don't merge; a set does both.
+
+## Consequences
+- Several views, plugins and background buffers need nothing new
+  from the document.
+- `run` returns a `Result`; with tracked values that don't lag past
+  the log, and plain values that are current, it never fails.
+- A valid but stale plain value can't be detected: plain values are
+  for one view, tests and tools.
+- Two views typing in turns make separate undo steps (a join must
+  start where the last step ended); undoing in one view a step made
+  in another moves that view's selections to the step's.
+- See the [sketch](../design/sketch-caller-owned-selections.md).

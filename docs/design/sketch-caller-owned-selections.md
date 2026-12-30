@@ -1,8 +1,9 @@
 # Sketch: caller-owned selections and the change log
 
-**Status: a sketch, not built.** Decided in discussion on 2026-12-29/30;
-to be recorded as ADR 18 (accepted, amended) and ADR 22 (superseding
-ADR 10), then built in small steps. When built, this folds into
+**Status: a sketch, not built.** Decided in discussion on 2026-12-29/30,
+recorded in [ADR 18](../adr/0018-a-change-log-instead-of-callbacks.md)
+and [ADR 22](../adr/0022-caller-owned-selections.md); built in small
+steps. When built, this folds into
 [document](document.md), [selection](selection.md) and
 [commands](commands.md), and the sketch goes.
 
@@ -234,8 +235,7 @@ match doc.run(&mut view.selections, command) {
 
 ## Building it, in small steps
 
-1. The ADRs: 18 accepted and amended (bound, errors, catch-up per
-   patch); 22, caller-owned selections, superseding 10.
+1. The ADRs: 18 accepted, 22 superseding 10 (done).
 2. The property test (compose and mapping agree).
 3. `Version`, `DocId` and the change log in `Document`, filled by
    `run`, `undo`, `redo`; `changes_since`; tests. Nothing else changes.

@@ -2,7 +2,7 @@
 
 The `selection` layer (`src/selection.rs` and `src/selection/`).
 
-Decisions: [8](../adr/0008-mapped-selections-keep-their-text.md) mapped selections keep their text, [10](../adr/0010-selections-will-belong-to-views.md) selections will belong to views.
+Decisions: [8](../adr/0008-mapped-selections-keep-their-text.md) mapped selections keep their text, [22](../adr/0022-caller-owned-selections.md) selections are owned by the caller.
 
 ## `Selection`
 

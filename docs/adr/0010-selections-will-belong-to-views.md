@@ -1,6 +1,7 @@
 # 10. Selections will belong to views
 
-Status: Accepted. Date: 2026-12-25.
+Status: Superseded by [22](0022-caller-owned-selections.md).
+Date: 2026-12-25.
 
 ## Context
 A document can be shown in several panes, each with its own cursors,
