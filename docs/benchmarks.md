@@ -484,6 +484,43 @@ others, then undo, against `doc.insert` eight times and undo
 (`document_join_word`, `document_type_word`): +2.3%, +6.2%, +2.2%,
 +2.8% for 1, 10, 100, 1000 cursors. Within budget.
 
+### The change log (2026-12-30)
+
+Every `run`, `undo` and `redo` now also logs its patch (ADR 18).
+Against the commit before, pinned, two rounds each:
+
+| | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| insert + undo, patch cloned for the caller too | +28% | | +2% | |
+| insert + undo, patch borrowed from the log | +12% (351 → 392 ns) | +2% | +1% | 0 |
+| Backspace + undo, borrowed | +8% (444 → 480 ns) | 0 | 0 | 0 |
+| a joined word, borrowed | +8% (3.66 → 3.95 µs) | +3% | +1% | −1% |
+
+What remains is keeping 4 MiB of patches: each push allocates fresh
+memory and frees a cold, old patch, where returning the patch freed it
+while it was still warm.
+
+### Checking a plain selection value (2026-12-30)
+
+What `run` would pay to check caller-owned selections it can't trust
+(ADR 22: every selection in the text and on a char boundary), against
+`go(Right)` + `go(Left)` (two runs) on the same document. A temporary
+benchmark, removed after measuring; two rounds agreed within 3%.
+
+| document | | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|---|
+| fresh (1 piece) | check | 4.4 ns | 40 ns | 0.41 µs | 4.6 µs |
+| | → right, ← left | 102 ns | 475 ns | 4.2 µs | 42.6 µs |
+| | check per run | **+9%** | **+17%** | **+20%** | **+21%** |
+| fragmented (20 001 pieces) | check | 8.7 ns | 0.20 µs | 2.0 µs | 19.9 µs |
+| | → right, ← left | 108 ns | 925 ns | 10.4 µs | 133 µs |
+| | check per run | **+16%** | **+43%** | **+39%** | **+30%** |
+
+One `is_char_boundary` per cursor is a descent of the tree, about as
+dear as the cheapest motion's own seek; on a fragmented tree each one
+misses the cache. Over the 10% budget everywhere but one cursor on a
+fresh text, so plain values are not checked on every run.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
