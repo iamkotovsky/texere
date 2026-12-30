@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 674fdc3682288d1d4d83785ddf439271d8c2795d5924fc7d0979ffa425f2ccf3 # shrinks to (doc, a, b) = ("¡   aA\0Aa¡¡¡ ¡¡", Patch { ops: [Retain(8), Delete(11), Retain(2)], text: "", len_before: 21, len_after: 10 }, Patch { ops: [Retain(8), Insert(2), Retain(2)], text: "¡", len_before: 10, len_after: 12 })

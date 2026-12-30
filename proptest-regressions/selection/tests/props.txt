@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 43942e3c734cd3991dab816e15067a5e6b4cccde436f427f957d2ebda4f13618 # shrinks to (doc, input) = ("¡0 ¡¡¡00", [Selection { anchor: 3, head: 3, goal: None }]), raw_a = [(Index(0), Index(0), "0a "), (Index(0), Index(0), "¡a¡"), (Index(8198552921648689608), Index(12297829382473034411), "Aaa¡")], raw_b = [(Index(0), Index(10851025925711500951), "")]
+cc 31ff6ad917e006b66d058f47c158b7870b4517a8ece0088a449c1428e2fa2c2b # shrinks to (doc, input) = ("¡¡¡¡0", [Selection { anchor: 0, head: 0, goal: None }]), raw_a = [(Index(6148914691236517206), Index(12297829382473034411), "¡A")], raw_b = [(Index(0), Index(6148914691236517206), ""), (Index(3074457345618258603), Index(0), ""), (Index(6148914691236517206), Index(3074457345618258603), ""), (Index(6148914691236517206), Index(0), "")]
