@@ -41,7 +41,7 @@ impl Document {
     fn version(&self) -> Version;
     fn set_change_log_limit(&mut self, bytes: usize);     // default 4 MiB
     fn changes_since(&self, v: Version) -> Result<impl Iterator<Item = &Patch>, RunError>;
-    fn changes_since_composed(&self, v: Version) -> Result<Patch, RunError>;  // one batched patch
+    fn changes_since_composed(&self, v: Version) -> Result<Patch, RunError>;  // one batched patch, for the text
 
     // tracked values
     fn track<T: Trackable>(&self, value: T) -> Result<Tracked<T>, PositionError>;  // checked once
@@ -106,8 +106,11 @@ pub trait Trackable: sealed::Sealed + Sized {                     // Selection, 
   `doc.current(&mut t)` catches it up first, so drawing never shows
   stale positions.
 - **Catching up maps through each patch** since its version, not
-  through one composed patch: a value is usually behind by one or two,
-  and composing copies inserted text for nothing.
+  through one composed patch. Where a deletion touches a position the
+  two can disagree (see To check), and patch by patch is the reference:
+  what mapping on every edit would have done. It is also cheaper: a
+  value is usually behind by one or two, and composing copies inserted
+  text for nothing.
 - `DocId(u64)`: unique per document (a global counter). A document
   copied or forked later (snapshots) gets a new id.
 
@@ -216,10 +219,13 @@ match doc.run(&mut view.selections, command) {
 
 ## To check before building
 
-- **A property test:** mapping through `a.compose(&b)` lands where
-  mapping through `a` then `b` does (`map_pos` and `Selection::map`,
-  both `Assoc`s). Catching up step by step and `changes_since_composed`
-  must agree.
+- **A property test (done):** mapping through `a.compose(&b)` lands
+  where mapping through `a` then `b` does, for positions no deletion
+  touches (`map_pos` with both `Assoc`s, `Selection::map`). Inside
+  deleted text or at its edges the path matters, and no mapping rule
+  can fix it: composing merges a later insert into an earlier delete.
+  So positions catch up patch by patch, and `changes_since_composed`
+  is for consumers of the text.
 - **A measurement:** what checking a plain value costs per run, at 1
   and 1000 selections. If it is too much for one cursor, plain values
   become a convenience for tests and tools only.
@@ -236,7 +242,7 @@ match doc.run(&mut view.selections, command) {
 ## Building it, in small steps
 
 1. The ADRs: 18 accepted, 22 superseding 10 (done).
-2. The property test (compose and mapping agree).
+2. The property test (done: they agree away from deletions).
 3. `Version`, `DocId` and the change log in `Document`, filled by
    `run`, `undo`, `redo`; `changes_since`; tests. Nothing else changes.
 4. Measure checking plain values.

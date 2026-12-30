@@ -28,8 +28,8 @@ the last version they saw and pull.
   Version numbers are never reused.
 - **`changes_since(v)`** gives the patches since `v`, one by one;
   `changes_since_composed(v)` gives them as one patch (one batched LSP
-  `didChange`). A `v` older than the log is `Err(TooOld)`: the
-  consumer resyncs.
+  `didChange`), for consumers of the text only. A `v` older than the
+  log is `Err(TooOld)`: the consumer resyncs.
 - **`run` returns the patch** it applied, as `undo` and `redo` do: a
   convenience for the immediate caller, never the only way to learn
   of a change. What else it returns is open.
@@ -53,6 +53,10 @@ the last version they saw and pull.
 - A consumer catches up in one step, or knows it must resync.
 - The log duplicates up to its limit of patches history also keeps.
 - It's not the history: history merges, drops and trims steps.
-- Catching up through the log and through one composed patch must
-  agree: a property test ties mapping to `compose`.
+- Mapping positions through one composed patch agrees with mapping
+  them patch by patch only where no deletion touches them: composing
+  merges a later insert into an earlier delete, and canonical form
+  puts the insert first (ADR 3). So anything holding positions catches
+  up patch by patch, and the composed patch is for the text, which is
+  the same either way. Property tests pin both.
 - See the [sketch](../design/sketch-caller-owned-selections.md#versions-and-the-change-log).
