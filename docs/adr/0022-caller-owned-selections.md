@@ -13,25 +13,22 @@ an editor wants single cursors as well as sets.
 ## Decision
 The document holds text, history and the change log
 ([ADR 18](0018-a-change-log-instead-of-callbacks.md)); selections
-belong to the caller. `run`, `undo` and `redo` take them as a target:
-
-- **plain** `Selection` or `SelectionSet`: current by the caller's
-  promise, checked on every run (in the text, on char boundaries);
-- **`Tracked<Selection>` or `Tracked<SelectionSet>`**: stamped with
-  the document's id and the version they fit, checked once by
-  `doc.track(value)`. Before a command they catch up through the log,
-  patch by patch; they are read only through the document
-  (`doc.current(&mut t)`), so drawing never shows stale positions.
+belong to the caller. `run`, `undo` and `redo` take them **tracked**:
+a `Tracked<Selection>` or `Tracked<SelectionSet>`, stamped with the
+`Version` it fits (which names its document), and checked once, by
+`doc.track(value)`. Before a command a tracked value catches up
+through the log, patch by patch; it is read only through the document
+(`doc.current(&mut t)`), so drawing never shows stale positions.
 
 What can't be used is an error, `RunError`: `TooOld` (behind the
-log), `OtherDocument` (another document's value), `NotInText` (a plain
-value that doesn't fit). On an error the value is left as it was and
-nothing runs; the caller discards, replaces or snaps it (`doc.snap`).
+log) or `OtherDocument` (another document's value). On an error the
+value is left as it was and nothing runs; the caller discards,
+replaces or snaps it (`doc.snap`).
 
 Merging and one-pass speed come from using a set; the engine runs one
 selection or a set, chosen once per op. Undo and redo are the
-document's: they put the step's selections into whatever target they
-are given (a single `Selection` gets the step's primary).
+document's: they put the step's selections into whatever tracked
+value they are given (a single `Selection` gets the step's primary).
 
 ## Alternatives
 - A registry in the document (`doc.add_group(…)` → an id): nothing is
@@ -49,14 +46,20 @@ are given (a single `Selection` gets the step's primary).
   editor running.
 - Cursors linked one by one: K independent runs cost K patches and
   K² mappings, and cursors at one place don't merge; a set does both.
+- Plain `Selection` and `SelectionSet` values as well, current by the
+  caller's promise: they would have to be checked on every run, and
+  one char-boundary check per selection costs +9% to +43% of the
+  cheapest motion (benchmarks, "Checking a plain selection value");
+  unchecked, a stale one would panic inside the engine, and a valid
+  but stale one could never be detected. A tracked value that is
+  current costs one version compare.
 
 ## Consequences
 - Several views, plugins and background buffers need nothing new
   from the document.
-- `run` returns a `Result`; with tracked values that don't lag past
-  the log, and plain values that are current, it never fails.
-- A valid but stale plain value can't be detected: plain values are
-  for one view, tests and tools.
+- `run` returns a `Result`; for values that don't lag past the log it
+  never fails.
+- Even one caret in one view is tracked; tests track theirs too.
 - Two views typing in turns make separate undo steps (a join must
   start where the last step ended); undoing in one view a step made
   in another moves that view's selections to the step's.
