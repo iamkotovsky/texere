@@ -177,7 +177,7 @@ impl PieceTree {
 
     /// Check that `offset` is in bounds and on a char boundary: one walk
     /// down the tree, in `is_char_boundary`.
-    pub(super) fn check_position(&self, offset: usize) -> Result<(), PositionError> {
+    pub(crate) fn check_position(&self, offset: usize) -> Result<(), PositionError> {
         if offset > self.len() {
             return Err(PositionError::OutOfBounds {
                 offset,

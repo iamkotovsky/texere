@@ -69,8 +69,10 @@ fn a_version_of_another_document_is_refused() {
     assert_eq!(other.changes_since(one.version()).err(), Some(LogError::OtherDocument));
 }
 
+/// One step of a random editing session, for the properties here and
+/// in `tracked`.
 #[derive(Debug, Clone)]
-enum Action {
+pub(super) enum Action {
     Type(String),
     Backspace,
     Left,
@@ -78,7 +80,7 @@ enum Action {
     Redo,
 }
 
-fn action() -> impl Strategy<Value = Action> {
+pub(super) fn action() -> impl Strategy<Value = Action> {
     prop_oneof![
         3 => "[a-c\n]{1,3}".prop_map(Action::Type),
         2 => Just(Action::Backspace),
@@ -88,6 +90,24 @@ fn action() -> impl Strategy<Value = Action> {
     ]
 }
 
+pub(super) fn perform(doc: &mut Document, action: &Action) {
+    match action {
+        Action::Type(s) => {
+            type_text(doc, s);
+        }
+        Action::Backspace => {
+            delete_backward(doc);
+        }
+        Action::Left => move_left(doc, false),
+        Action::Undo => {
+            doc.undo();
+        }
+        Action::Redo => {
+            doc.redo();
+        }
+    }
+}
+
 proptest! {
     /// From every version seen along the way, replaying the log (patch
     /// by patch, or composed) gives the text as it is now.
@@ -95,14 +115,8 @@ proptest! {
     fn every_version_replays_to_the_current_text(start in lines_text(12), actions in prop::collection::vec(action(), 0..24)) {
         let mut doc = Document::from_str(&start);
         let mut seen = vec![(doc.version(), doc.text().to_string())];
-        for a in actions {
-            match a {
-                Action::Type(s) => { type_text(&mut doc, &s); }
-                Action::Backspace => { delete_backward(&mut doc); }
-                Action::Left => move_left(&mut doc, false),
-                Action::Undo => { doc.undo(); }
-                Action::Redo => { doc.redo(); }
-            }
+        for a in &actions {
+            perform(&mut doc, a);
             seen.push((doc.version(), doc.text().to_string()));
         }
         let now = doc.text().to_string();

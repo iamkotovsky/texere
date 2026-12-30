@@ -1,8 +1,10 @@
 //! The editor-facing API: text, selections and history tied together.
 
 mod log;
+mod tracked;
 
 pub use log::{LogError, Version, DEFAULT_LOG_LIMIT};
+pub use tracked::{Trackable, Tracked};
 
 use crate::change::Patch;
 use crate::command::{Command, Run, Step};

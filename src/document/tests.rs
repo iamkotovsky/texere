@@ -13,6 +13,7 @@ mod log;
 mod props;
 mod selections;
 mod steps;
+mod tracked;
 
 fn cursor(pos: usize) -> Selection {
     Selection::cursor(pos)
