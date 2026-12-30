@@ -1,7 +1,7 @@
 //! Property tests: patches against strings.
 
 use super::*;
-use crate::testing::{char_boundaries, make_edits, raw_edits, text};
+use crate::testing::{char_boundaries, make_edits, raw_edits, text, touches_a_delete};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 
@@ -183,6 +183,24 @@ proptest! {
         prop_assert_eq!(ab.len_after(), b.len_after());
         check_canonical(&ab)?;
         prop_assert_eq!(ab.apply(&doc), Ok(expected));
+    }
+
+    #[test]
+    fn mapping_through_a_composition_is_mapping_through_each((doc, a, b) in doc_and_two_patches()) {
+        // For positions no deletion touches. Inside deleted text, or at
+        // either end, the path matters: composing merges a later insert into an
+        // earlier delete, and canonical form puts that insert first.
+        let ab = a.compose(&b).unwrap();
+        for p in char_boundaries(&doc) {
+            for assoc in [Assoc::Before, Assoc::After] {
+                let Some(q) = a.map_pos(p, assoc) else { continue };
+                if touches_a_delete(&a, p) || touches_a_delete(&b, q) {
+                    continue;
+                }
+                let step_by_step = b.map_pos(q, assoc);
+                prop_assert_eq!(ab.map_pos(p, assoc), step_by_step, "position {} {:?}", p, assoc);
+            }
+        }
     }
 
     #[test]

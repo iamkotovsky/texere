@@ -4,7 +4,7 @@ use proptest::sample::Index;
 use super::*;
 use crate::change::Edit;
 use crate::text::PieceTree;
-use crate::testing::{char_boundaries, make_edits, raw_edits, text};
+use crate::testing::{char_boundaries, make_edits, raw_edits, text, touches_a_delete};
 
 mod goal;
 mod props;

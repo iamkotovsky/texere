@@ -4,7 +4,7 @@
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-use crate::change::Edit;
+use crate::change::{Edit, Operation, Patch};
 
 /// Random text of up to `max` chars: any Unicode, including `\n`, `\r`
 /// and multibyte chars.
@@ -43,4 +43,25 @@ pub(crate) fn make_edits(doc: &str, raw: Vec<RawEdit>) -> Vec<Edit<'static>> {
         .zip(raw)
         .map(|(p, (_, _, text))| Edit::new(p[0]..p[1], text))
         .collect()
+}
+
+/// Does a deletion of `patch` touch `pos`: is it inside deleted text, or
+/// at either end? Mapping such a position depends on the path: through two
+/// patches it can land on the other side of an insert than through their
+/// composition.
+pub(crate) fn touches_a_delete(patch: &Patch, pos: usize) -> bool {
+    let mut at = 0;
+    for op in patch.ops() {
+        match op {
+            Operation::Retain(n) => at += n,
+            Operation::Delete(n) => {
+                if at <= pos && pos <= at + n {
+                    return true;
+                }
+                at += n;
+            }
+            Operation::Insert(_) => {}
+        }
+    }
+    false
 }

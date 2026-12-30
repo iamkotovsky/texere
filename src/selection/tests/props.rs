@@ -63,6 +63,29 @@ proptest! {
         prop_assert_eq!(set.map(&patch), Some(SelectionSet::new(primary, others)));
     }
 
+    /// Mapped through two patches one after the other, or once through
+    /// their composition: one place, where no deletion touches its ends
+    /// (see `touches_a_delete`).
+    #[test]
+    fn mapping_through_a_composition_is_mapping_through_each(
+        (doc, input) in doc_and_selections(), raw_a in raw_edits(), raw_b in raw_edits(),
+    ) {
+        let a = Patch::from_edits(doc.as_str(), make_edits(&doc, raw_a)).unwrap();
+        let doc1 = a.apply(&doc).unwrap();
+        let b = Patch::from_edits(doc1.as_str(), make_edits(&doc1, raw_b)).unwrap();
+        let ab = a.compose(&b).unwrap();
+        for s in input {
+            let Some(mid) = s.map(&a) else { continue };
+            if [s.anchor, s.head].iter().any(|&p| touches_a_delete(&a, p))
+                || [mid.anchor, mid.head].iter().any(|&p| touches_a_delete(&b, p))
+            {
+                continue;
+            }
+            let step_by_step = mid.map(&b);
+            prop_assert_eq!(s.map(&ab), step_by_step, "{:?}", s);
+        }
+    }
+
     /// The whole loop on a tree: typing replaces every selection, and
     /// leaves only cursors, each right after a copy of what was typed.
     #[test]
