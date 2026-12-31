@@ -39,14 +39,14 @@ fn joined_backspaces_are_one_step() {
     }
     assert_eq!(doc.text().to_string(), "he");
     doc.undo();
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello".into(), vec![cursor(5)]));
+    assert_eq!((doc.text().to_string(), regions(&doc)), ("hello".into(), vec![cursor(5)]));
 }
 
 #[test]
 fn moving_the_cursor_starts_a_new_step() {
     let mut doc = doc_with("ab", &[cursor(2)]);
     type_text(&mut doc, "x");
-    doc.set_selections(Selection::single(cursor(0))); // a click
+    doc.set_selection(Selection::single(cursor(0))); // a click
     doc.run(insert("y").step(Step::Join));
     doc.undo();
     assert_eq!(doc.text().to_string(), "abx");

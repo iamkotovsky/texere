@@ -29,7 +29,7 @@ proptest! {
         let both = t1.merge(&t2).unwrap();
         prop_assert_eq!(both.patch().apply(&doc).unwrap(), doc2.clone());
         prop_assert_eq!(both.inverse().apply(&doc2).unwrap(), doc);
-        prop_assert_eq!((both.selections_before(), both.selections_after()), (&cursor(0), &cursor(2)));
+        prop_assert_eq!((both.selection_before(), both.selection_after()), (&cursor(0), &cursor(2)));
     }
     /// Random changes, undos and redos agree with a model that keeps
     /// every version of the text: undo goes to the version before, redo
@@ -47,8 +47,8 @@ proptest! {
     ) {
         let mut editor = Editor::new(&start);
         editor.history.set_limit(limit);
-        editor.selections = cursor(start.len());
-        // Every version: the text and the selections left with it.
+        editor.selection = cursor(start.len());
+        // Every version: the text and the selection left with it.
         let mut versions = vec![(start.clone(), cursor(start.len()))];
         let mut at = 0;
         for action in actions {
@@ -79,7 +79,7 @@ proptest! {
                 }
             }
             prop_assert_eq!(&editor.text, &versions[at].0);
-            prop_assert_eq!(&editor.selections, &versions[at].1);
+            prop_assert_eq!(&editor.selection, &versions[at].1);
             prop_assert_eq!(editor.history.can_undo(), at > 0);
             prop_assert_eq!(editor.history.can_redo(), at + 1 < versions.len());
         }
@@ -124,7 +124,7 @@ proptest! {
                         at += 1;
                     }
                 }
-                GroupingAction::Move(pos) => editor.selections = cursor(pos.index(editor.text.len() + 1)),
+                GroupingAction::Move(pos) => editor.selection = cursor(pos.index(editor.text.len() + 1)),
                 GroupingAction::Undo => {
                     prop_assert_eq!(editor.undo(), at > 0);
                     at = at.saturating_sub(1);

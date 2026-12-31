@@ -27,7 +27,7 @@ impl<F: Fn(char) -> bool> Pattern for F {
 }
 
 /// One instruction that moves a scanner, in the motion's direction.
-/// Returns `false` if it failed; the motion then leaves the selection
+/// Returns `false` if it failed; the motion then leaves the region
 /// where it was.
 pub trait Rule: Sealed {
     /// Only for [`Implicit`]: no rules written. A step for a direction

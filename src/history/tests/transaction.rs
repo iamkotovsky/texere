@@ -11,7 +11,7 @@ fn undo_puts_back_deleted_text() {
     let after = t.patch().apply(doc).unwrap();
     assert_eq!(after, "hello ");
     assert_eq!(t.inverse().apply(&after).unwrap(), doc);
-    assert_eq!((t.selections_before(), t.selections_after()), (&before, &cursor(6)));
+    assert_eq!((t.selection_before(), t.selection_after()), (&before, &cursor(6)));
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn typed_letters_merge_into_one_step() {
     assert_eq!(doc, "axyzb");
     assert_eq!(word.patch(), &patch("ab", &[(1..1, "xyz")]));
     assert_eq!(word.inverse().apply(&doc).unwrap(), "ab");
-    assert_eq!((word.selections_before(), word.selections_after()), (&cursor(1), &cursor(4)));
+    assert_eq!((word.selection_before(), word.selection_after()), (&cursor(1), &cursor(4)));
 }
 
 #[test]

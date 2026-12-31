@@ -32,13 +32,13 @@ fn rules_after_a_jump_scan_into_the_text() {
 #[test]
 fn targets_take_every_action_and_forget_the_goal() {
     let cursor = Region::cursor(5).with_goal(3);
-    assert_eq!(selection_after(LINES, cursor, go(LineEnd)), Region::cursor(14));
-    assert_eq!(selection_after(LINES, cursor, go(LineEnd).extend()), Region::new(5, 14)); // Shift+End
-    assert_eq!(selection_after(LINES, cursor, go(LineStart).select()), Region::new(5, 0));
+    assert_eq!(region_after(LINES, cursor, go(LineEnd)), Region::cursor(14));
+    assert_eq!(region_after(LINES, cursor, go(LineEnd).extend()), Region::new(5, 14)); // Shift+End
+    assert_eq!(region_after(LINES, cursor, go(LineStart).select()), Region::new(5, 0));
     // on(Start) jumps from the start's own line.
     let across = Region::new(5, 17); // from line 0 to line 1
-    assert_eq!(selection_after(LINES, across, go(LineStart).on(Start)), Region::new(0, 17));
-    assert_eq!(selection_after(LINES, across, go(LineEnd).on(End)), Region::new(5, 21));
+    assert_eq!(region_after(LINES, across, go(LineStart).on(Start)), Region::new(0, 17));
+    assert_eq!(region_after(LINES, across, go(LineEnd).on(End)), Region::new(5, 21));
 }
 
 /// A target picked at runtime for the property test, with or without a

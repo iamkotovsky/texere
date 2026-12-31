@@ -40,7 +40,7 @@ impl EagerHistory {
         if self.current == self.steps.len()
             && self.saved != Some(self.current)
             && let Some(last) = self.steps.last_mut()
-            && last.selections_after() == t.selections_before()
+            && last.selection_after() == t.selection_before()
             && let Ok(merged) = last.merge(&t)
         {
             *last = merged;
@@ -73,7 +73,7 @@ proptest! {
         actions in prop::collection::vec(grouping_action(), 0..40),
     ) {
         let mut text = start.clone();
-        let mut selections = cursor(0);
+        let mut selection = cursor(0);
         let mut lazy = History::new();
         let mut eager = EagerHistory { saved: Some(0), ..EagerHistory::default() };
         for action in actions {
@@ -81,9 +81,9 @@ proptest! {
                 GroupingAction::Change(raw, merge) => {
                     let p = Patch::from_edits(text.as_str(), make_edits(&text, raw)).unwrap();
                     let after = cursor(p.len_after());
-                    let t = Transaction::new(text.as_str(), p, selections.clone(), after.clone()).unwrap();
+                    let t = Transaction::new(text.as_str(), p, selection.clone(), after.clone()).unwrap();
                     text = t.patch().apply(&text).unwrap();
-                    selections = after;
+                    selection = after;
                     let (a, b) = if merge {
                         (lazy.record_merged(t.clone()), eager.record_merged(t))
                     } else {
@@ -93,7 +93,7 @@ proptest! {
                     };
                     prop_assert_eq!(a, b, "merged");
                 }
-                GroupingAction::Move(at) => selections = cursor(at.index(text.len() + 1)),
+                GroupingAction::Move(at) => selection = cursor(at.index(text.len() + 1)),
                 GroupingAction::Save => {
                     lazy.mark_saved();
                     eager.saved = Some(eager.current);
@@ -103,7 +103,7 @@ proptest! {
                     prop_assert_eq!(&a, &eager.undo().cloned());
                     if let Some(t) = a {
                         text = t.inverse().apply(&text).unwrap();
-                        selections = t.selections_before().clone();
+                        selection = t.selection_before().clone();
                     }
                 }
                 GroupingAction::Redo => {
@@ -111,7 +111,7 @@ proptest! {
                     prop_assert_eq!(&a, &eager.redo().cloned());
                     if let Some(t) = a {
                         text = t.patch().apply(&text).unwrap();
-                        selections = t.selections_after().clone();
+                        selection = t.selection_after().clone();
                     }
                 }
             }
@@ -152,10 +152,10 @@ fn an_open_group_counts_exactly_what_it_keeps() {
     let first = Transaction::new("", patch("", &[(0..0, "a")]), cursor(0), cursor(1)).unwrap();
     let second = Transaction::new("a", patch("a", &[(1..1, "b")]), cursor(1), cursor(2)).unwrap();
     let step = first.size();
-    // A joined part keeps its patch, its inverse and the selections after.
+    // A joined part keeps its patch, its inverse and the selection after.
     let part = second.patch().size()
         + second.inverse().size()
-        + second.selections_after().len() * size_of::<Region>();
+        + second.selection_after().len() * size_of::<Region>();
     history.record(first);
     assert!(history.record_merged(second));
     assert_eq!(history.size(), step + part);

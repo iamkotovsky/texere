@@ -42,10 +42,10 @@ pub trait Trackable: sealed::Sealed + Sized {
     #[doc(hidden)]
     fn with_set<R>(&mut self, f: impl FnOnce(&mut Selection) -> R) -> R;
 
-    /// Take the selections of an undo step: a set takes them all, a
-    /// single selection the primary.
+    /// Take the selection of an undo step: a selection takes it
+    /// whole, a single region its primary.
     #[doc(hidden)]
-    fn restore(&mut self, selections: &Selection);
+    fn restore(&mut self, selection: &Selection);
 }
 
 mod sealed {
@@ -84,8 +84,8 @@ impl Trackable for Region {
         result
     }
 
-    fn restore(&mut self, selections: &Selection) {
-        *self = selections.primary();
+    fn restore(&mut self, selection: &Selection) {
+        *self = selection.primary();
     }
 }
 
@@ -106,8 +106,8 @@ impl Trackable for Selection {
         f(self)
     }
 
-    fn restore(&mut self, selections: &Selection) {
-        self.clone_from(selections);
+    fn restore(&mut self, selection: &Selection) {
+        self.clone_from(selection);
     }
 }
 
@@ -118,7 +118,7 @@ impl Document {
     /// position from outside, such as a click, is snapped first.
     /// `value` with every position snapped to a valid one: past the end
     /// → the end, inside a char → its start. Goal columns are kept, so
-    /// saved selections come back whole; selections of a set that
+    /// saved selections come back whole; regions of a selection that
     /// collide after snapping merge. For positions from outside (a click,
     /// a saved session), before [`track`](Self::track).
     pub fn snap<T: Trackable>(&self, value: T) -> T {

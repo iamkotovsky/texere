@@ -17,15 +17,15 @@ fn undo_and_redo_walk_through_the_steps() {
     editor.type_at(2, "cd");
 
     assert!(editor.undo());
-    assert_eq!((editor.text.as_str(), &editor.selections), ("ab", &cursor(2)));
+    assert_eq!((editor.text.as_str(), &editor.selection), ("ab", &cursor(2)));
     assert!(editor.undo());
-    assert_eq!((editor.text.as_str(), &editor.selections), ("", &cursor(0)));
+    assert_eq!((editor.text.as_str(), &editor.selection), ("", &cursor(0)));
     assert!(!editor.undo()); // the start of history
     assert!(editor.history.can_redo());
 
     assert!(editor.redo());
     assert!(editor.redo());
-    assert_eq!((editor.text.as_str(), &editor.selections), ("abcd", &cursor(4)));
+    assert_eq!((editor.text.as_str(), &editor.selection), ("abcd", &cursor(4)));
     assert!(!editor.redo()); // nothing left to redo
 }
 
@@ -54,21 +54,21 @@ fn typed_letters_become_one_step() {
     assert!(editor.type_merged("c"));
     assert_eq!(editor.text, "abc");
     assert!(editor.undo());
-    assert_eq!((editor.text.as_str(), &editor.selections), ("", &cursor(0)));
+    assert_eq!((editor.text.as_str(), &editor.selection), ("", &cursor(0)));
     assert!(!editor.undo()); // it was one step
     assert!(editor.redo());
-    assert_eq!((editor.text.as_str(), &editor.selections), ("abc", &cursor(3)));
+    assert_eq!((editor.text.as_str(), &editor.selection), ("abc", &cursor(3)));
 }
 
 #[test]
 fn a_cursor_moved_elsewhere_starts_a_new_step() {
     let mut editor = Editor::new("");
     editor.type_merged("ab");
-    editor.selections = cursor(0); // a click at the start
+    editor.selection = cursor(0); // a click at the start
     assert!(!editor.type_merged("x"));
     assert_eq!(editor.text, "xab");
     editor.undo();
-    assert_eq!((editor.text.as_str(), &editor.selections), ("ab", &cursor(0)));
+    assert_eq!((editor.text.as_str(), &editor.selection), ("ab", &cursor(0)));
 }
 
 #[test]

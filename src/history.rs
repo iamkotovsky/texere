@@ -1,5 +1,5 @@
 //! Undo/redo history: transactions holding a change, its inverse, and
-//! the selections before and after it.
+//! the selection before and after it.
 
 mod group;
 mod transaction;
@@ -21,9 +21,9 @@ use std::fmt;
 /// ```
 ///
 /// - `undo` steps back over B and returns it: the caller applies its
-///   inverse and restores its selections before.
+///   inverse and restores its selection before.
 /// - `redo` steps forward over C and returns it: the caller applies its
-///   patch and restores its selections after.
+///   patch and restores its selection after.
 /// - `record` drops C and D (a new change after undo starts a new line
 ///   of history) and appends the new step.
 ///
@@ -70,9 +70,9 @@ impl fmt::Debug for History {
     }
 }
 
-/// The bytes `selections` keep, as counted in history's size.
-fn selections_size(selections: &Selection) -> usize {
-    selections.len() * size_of::<Region>()
+/// The bytes `selection` keeps, as counted in history's size.
+fn selection_size(selection: &Selection) -> usize {
+    selection.len() * size_of::<Region>()
 }
 
 /// The default size limit: 64 MiB of steps.
@@ -145,7 +145,7 @@ impl History {
     }
 
     /// The step to undo, or `None` at the start of history. The caller
-    /// applies its `inverse` and restores its `selections_before`.
+    /// applies its `inverse` and restores its `selection_before`.
     pub fn undo(&mut self) -> Option<&Transaction> {
         self.settle();
         self.current = self.current.checked_sub(1)?;
@@ -154,7 +154,7 @@ impl History {
 
     /// The step to redo, or `None` if nothing was undone (or a change was
     /// recorded since). The caller applies its `patch` and restores its
-    /// `selections_after`.
+    /// `selection_after`.
     pub fn redo(&mut self) -> Option<&Transaction> {
         let step = self.steps.get(self.current)?;
         self.current += 1;

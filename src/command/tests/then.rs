@@ -25,7 +25,7 @@ fn undo_goes_back_to_where_the_command_started() {
     doc.undo();
     assert_eq!(doc.text().to_string(), "abc");
     // The cursor, not the char the command selected on the way.
-    assert_eq!(doc.selections().iter().copied().collect::<Vec<_>>(), [Region::cursor(2)]);
+    assert_eq!(doc.selection().iter().copied().collect::<Vec<_>>(), [Region::cursor(2)]);
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn several_edits_are_one_step() {
 #[test]
 fn two_motions_are_two_passes() {
     // 0..2 and 1..3 overlap and merge into 0..3 before the collapse,
-    // which leaves one cursor. Applied to each selection on its own, the
+    // which leaves one cursor. Applied to each region on its own, the
     // collapse would leave two, at 0 and 1.
     let mut doc = doc_with("abcd", &[0, 1]);
     doc.run(go(Right).by(2).extend().then(collapse(Start)));

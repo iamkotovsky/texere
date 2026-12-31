@@ -20,13 +20,13 @@ mod then;
 fn doc_with(text: &str, cursors: &[usize]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
     let mut cursors = cursors.iter().map(|&c| Region::cursor(c));
-    doc.set_selections(Selection::new(cursors.next().unwrap(), cursors));
+    doc.set_selection(Selection::new(cursors.next().unwrap(), cursors));
     doc
 }
 
-/// The heads of the document's selections, in order.
+/// The heads of the view's regions, in order.
 fn heads(doc: &TestDoc) -> Vec<usize> {
-    doc.selections().iter().map(|s| s.head).collect()
+    doc.selection().iter().map(|s| s.head).collect()
 }
 
 /// Run `command` on `text` with a cursor at `at`; where it ended.
@@ -105,15 +105,15 @@ fn any_rule() -> impl Strategy<Value = AnyRule> {
     ]
 }
 
-/// Run `command` on `text` with one selection; the selection after it.
-fn selection_after(text: &str, selection: Region, command: impl Command) -> Region {
+/// Run `command` on `text` with one region; the region after it.
+fn region_after(text: &str, region: Region, command: impl Command) -> Region {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selections(Selection::single(selection));
+    doc.set_selection(Selection::single(region));
     doc.run(command);
-    doc.selections().primary()
+    doc.selection().primary()
 }
 
-/// The document's selections, in order.
-fn selections_of(doc: &TestDoc) -> Vec<Region> {
-    doc.selections().iter().copied().collect()
+/// The view's regions, in order.
+fn regions_of(doc: &TestDoc) -> Vec<Region> {
+    doc.selection().iter().copied().collect()
 }

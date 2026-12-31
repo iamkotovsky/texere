@@ -1,9 +1,9 @@
-//! Actions: what a motion makes of the selection where it stopped.
+//! Actions: what a motion makes of the region where it stopped.
 
 use crate::command::sealed::Sealed;
 use crate::selection::Region;
 
-/// What a motion does with the selection once it knows where it ended:
+/// What a motion does with the region once it knows where it ended:
 /// [`Move`] (the default), [`Extend`], [`Select`], [`On`]. Set with
 /// [`Go::extend`](super::Go::extend), [`Go::select`](super::Go::select),
 /// [`Go::on`](super::Go::on); a motion has one.
@@ -27,17 +27,17 @@ use crate::selection::Region;
 /// let _ = go(Down).over(' '); // no such method for Up and Down
 /// ```
 pub trait Action: Sealed {
-    /// Where the motion starts in `selection`.
+    /// Where the motion starts in `region`.
     #[doc(hidden)]
-    fn start(&self, selection: Region) -> usize;
-    /// The new selection, from the old one, where the motion started
+    fn start(&self, region: Region) -> usize;
+    /// The new region, from the old one, where the motion started
     /// (`from`) and where it ended (`to`). Every action forgets the goal
     /// column: moving sideways ends vertical movement.
     #[doc(hidden)]
     fn place(&self, old: Region, from: usize, to: usize) -> Region;
 }
 
-/// The default action: from the head, the selection becomes a cursor
+/// The default action: from the head, the region becomes a cursor
 /// where the motion ended. A selection doesn't collapse to one of its
 /// ends first: an editor that wants that composes it (the CUA left
 /// arrow: `go(Left).when(is_cursor).otherwise(collapse(Start))`).
@@ -54,18 +54,18 @@ pub struct Extend;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Select;
 
-/// `.on(side)`: move one end of the selection, the other stays.
+/// `.on(side)`: move one end of the region, the other stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct On(pub Side);
 
-/// The end of a selection that [`On`] moves.
+/// The end of a region that [`On`] moves.
 ///
 /// `Start` and `End` are the left and right ends, whichever of anchor
-/// and head they are, and keep that role: in a backward selection
+/// and head they are, and keep that role: in a backward region
 /// `Start` moves the head. They never cross: an end pushed past the
-/// other collapses the selection there. `Head` moves the head, the same
+/// other collapses the region there. `Head` moves the head, the same
 /// as [`Extend`] (which is the name to use); `Anchor` may pass the head,
-/// which turns the selection around.
+/// which turns the region around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Start,
@@ -75,14 +75,14 @@ pub enum Side {
 }
 
 impl Side {
-    /// The offset of this end of `selection`.
+    /// The offset of this end of `region`.
     #[inline]
-    pub(crate) fn of(self, selection: Region) -> usize {
+    pub(crate) fn of(self, region: Region) -> usize {
         match self {
-            Side::Start => selection.start(),
-            Side::End => selection.end(),
-            Side::Head => selection.head,
-            Side::Anchor => selection.anchor,
+            Side::Start => region.start(),
+            Side::End => region.end(),
+            Side::Head => region.head,
+            Side::Anchor => region.anchor,
         }
     }
 }
@@ -94,8 +94,8 @@ impl Sealed for On {}
 
 impl Action for Move {
     #[inline]
-    fn start(&self, selection: Region) -> usize {
-        selection.head
+    fn start(&self, region: Region) -> usize {
+        region.head
     }
     #[inline]
     fn place(&self, _old: Region, _from: usize, to: usize) -> Region {
@@ -105,8 +105,8 @@ impl Action for Move {
 
 impl Action for Extend {
     #[inline]
-    fn start(&self, selection: Region) -> usize {
-        selection.head
+    fn start(&self, region: Region) -> usize {
+        region.head
     }
     #[inline]
     fn place(&self, old: Region, _from: usize, to: usize) -> Region {
@@ -116,8 +116,8 @@ impl Action for Extend {
 
 impl Action for Select {
     #[inline]
-    fn start(&self, selection: Region) -> usize {
-        selection.head
+    fn start(&self, region: Region) -> usize {
+        region.head
     }
     #[inline]
     fn place(&self, _old: Region, from: usize, to: usize) -> Region {
@@ -127,8 +127,8 @@ impl Action for Select {
 
 impl Action for On {
     #[inline]
-    fn start(&self, selection: Region) -> usize {
-        self.0.of(selection)
+    fn start(&self, region: Region) -> usize {
+        self.0.of(region)
     }
     #[inline]
     fn place(&self, old: Region, _from: usize, to: usize) -> Region {

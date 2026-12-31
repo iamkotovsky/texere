@@ -1,10 +1,10 @@
 //! Motions: `go(direction)` plus rules that move a [`Scanner`], and the
-//! action that turns where it stopped into a new selection.
+//! action that turns where it stopped into a new region.
 //!
-//! For each selection a motion seeks a scanner at the head, applies its
+//! For each region a motion seeks a scanner at the head, applies its
 //! rules in order (each moves the scanner on from where the last one
-//! stopped, or fails), and places the selection where it ended. If a
-//! rule fails, the selection stays as it was: all or nothing, and free,
+//! stopped, or fails), and places the region where it ended. If a
+//! rule fails, the region stays as it was: all or nothing, and free,
 //! because only the scanner moved.
 
 mod action;
@@ -141,10 +141,10 @@ impl<D: ScanHeading, R, A: Action> Go<D, R, A> {
 }
 
 impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
-    /// Where this motion takes one selection in `text`.
+    /// Where this motion takes one region in `text`.
     ///
     /// The goal column belongs to the head: a motion starting there
-    /// reads it, and the new selection keeps the one the motion returns
+    /// reads it, and the new region keeps the one the motion returns
     /// if the head is where the motion ended (vertical motions return
     /// one, the others `None`, so they forget it).
     ///
@@ -153,13 +153,13 @@ impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
     /// cursor pays calls between them (1.56× the hand-written arrow keys
     /// without, see "Command budget" in docs/benchmarks.md).
     #[inline(always)]
-    fn apply(&self, text: &PieceTree, selection: Region) -> Region {
-        let from = self.action.start(selection);
-        let goal = selection.goal.filter(|_| from == selection.head);
+    fn apply(&self, text: &PieceTree, region: Region) -> Region {
+        let from = self.action.start(region);
+        let goal = region.goal.filter(|_| from == region.head);
         let Some((to, goal)) = D::travel(text, &self.rules, from, goal) else {
-            return selection;
+            return region;
         };
-        let mut new = self.action.place(selection, from, to);
+        let mut new = self.action.place(region, from, to);
         if new.head == to {
             new.goal = goal;
         }
@@ -178,7 +178,7 @@ impl<D: Heading, R> Go<D, R, Move> {
         self.act(Select)
     }
 
-    /// Move one end of the selection: [`Start`](Side::Start),
+    /// Move one end of the region: [`Start`](Side::Start),
     /// [`End`](Side::End) or [`Anchor`](Side::Anchor).
     pub fn on(self, side: Side) -> Go<D, R, On> {
         self.act(On(side))

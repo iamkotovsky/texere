@@ -1,4 +1,4 @@
-//! `Selection`: the selections of a document, sorted, merged where
+//! `Selection`: the regions of a selection, sorted, merged where
 //! they meet, one of them primary.
 
 use std::slice;
@@ -6,48 +6,49 @@ use std::slice;
 use super::Region;
 use crate::change::{Assoc, Patch};
 
-/// All selections of a document: one per cursor, at least one.
+/// What is selected in a document: one or more regions, one per cursor
+/// or selected range. One region is a single caret.
 ///
 /// Invariants, kept by every method:
 ///
 /// - never empty: an editor always has a cursor somewhere;
-/// - sorted by position, and no two selections conflict, so typing at
+/// - sorted by position, and no two regions conflict, so typing at
 ///   all of them is a valid edit list for `Patch::from_edits`;
-/// - one of them is the primary selection: the one the view follows,
+/// - one of them is the primary region: the one the view follows,
 ///   the one that stays when the other cursors are dropped.
 ///
 /// # Merging
 ///
-/// Selections that collide are merged (see `normalized`):
+/// Regions that collide are merged (see `normalized`):
 ///
 /// ```text
 /// cursors at the same place:      ab|cd + ab|cd     → ab|cd
-/// overlapping selections:         he[llo w]orld + hell[o wor]ld
+/// overlapping regions:            he[llo w]orld + hell[o wor]ld
 ///                                                   → he[llo wor]ld
 /// a cursor inside or at an edge:  he[llo]| world    → he[llo] world
 /// ```
 ///
-/// Two selections that only touch stay apart (`he[llo][ wo]rld`): the
+/// Two regions that only touch stay apart (`he[llo][ wo]rld`): the
 /// user may have chosen two neighbouring things on purpose, and typing
 /// replaces each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
-    selections: Vec<Region>,
-    /// Index of the primary selection in `selections`.
+    regions: Vec<Region>,
+    /// Index of the primary region in `regions`.
     primary: usize,
 }
 
 impl Selection {
-    /// A set of one selection, which is the primary.
-    pub fn single(selection: Region) -> Self {
+    /// A selection of one region, which is the primary.
+    pub fn single(region: Region) -> Self {
         Self {
-            selections: vec![selection],
+            regions: vec![region],
             primary: 0,
         }
     }
 
     /// The set of `primary` and `others`, sorted and with collisions
-    /// merged. If `primary` merges with others, the merged selection is
+    /// merged. If `primary` merges with others, the merged region is
     /// the primary.
     ///
     /// Taking the primary on its own, not as an index into a list, makes
@@ -57,68 +58,68 @@ impl Selection {
         Self::normalized(marked.collect())
     }
 
-    /// Add `selection` as the new primary, e.g. a cursor after an
+    /// Add `region` as the new primary, e.g. a cursor after an
     /// alt+click; if it collides with others, they merge, and the merged
-    /// selection is the primary.
-    pub fn add(&mut self, selection: Region) {
-        let others = std::mem::take(&mut self.selections);
-        *self = Self::new(selection, others);
+    /// region is the primary.
+    pub fn add(&mut self, region: Region) {
+        let others = std::mem::take(&mut self.regions);
+        *self = Self::new(region, others);
     }
 
-    /// The primary selection.
+    /// The primary region.
     pub fn primary(&self) -> Region {
-        self.selections[self.primary]
+        self.regions[self.primary]
     }
 
-    /// The position of the primary selection in `iter()`.
+    /// The position of the primary region in `iter()`.
     pub fn primary_index(&self) -> usize {
         self.primary
     }
 
-    /// The selections in document order.
+    /// The regions in document order.
     pub fn iter(&self) -> slice::Iter<'_, Region> {
-        self.selections.iter()
+        self.regions.iter()
     }
 
-    /// The selections in document order, as a slice.
+    /// The regions in document order, as a slice.
     pub fn as_slice(&self) -> &[Region] {
-        &self.selections
+        &self.regions
     }
 
-    /// The number of selections; at least 1.
+    /// The number of regions; at least 1.
     // No `is_empty`, as clippy asks: a set is never empty.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
-        self.selections.len()
+        self.regions.len()
     }
 
-    /// Every selection changed by `f`, then merged where they now
-    /// collide; the primary stays primary (or the selection it merged
+    /// Every region changed by `f`, then merged where they now
+    /// collide; the primary stays primary (or the region it merged
     /// into). For changes that don't come from a patch: snapping to valid
     /// positions, moving cursors.
     #[inline]
     pub fn transform(&self, mut f: impl FnMut(Region) -> Region) -> Self {
-        let marked = self.selections.iter().enumerate().map(|(i, s)| (f(*s), i == self.primary));
+        let marked = self.regions.iter().enumerate().map(|(i, s)| (f(*s), i == self.primary));
         Self::normalized(marked.collect())
     }
 
-    /// The set in the document after `patch`: every selection mapped as
+    /// The selection in the document after `patch`: every region mapped as
     /// `Region::map` does (text inserted at an edge stays outside, a
     /// cursor moves past text typed at it), then merged where they now
     /// collide, e.g. two cursors whose text in between was deleted.
-    /// `None` if a selection reaches past the document `patch` was made
+    /// `None` if a region reaches past the document `patch` was made
     /// for.
     ///
     /// One walk over the patch for all starts and one for all ends
-    /// (`Patch::map_positions`): O(selections + operations), not
-    /// O(selections × operations) as mapping each selection would be.
+    /// (`Patch::map_positions`): O(regions + operations), not
+    /// O(regions × operations) as mapping each region would be.
     /// The set is sorted without overlaps, so its starts are ascending,
     /// and so are its ends. A cursor is a single position and goes with
     /// the starts, which map `After`.
     pub fn map(&self, patch: &Patch) -> Option<Self> {
-        let mut starts: Vec<usize> = self.selections.iter().map(Region::start).collect();
+        let mut starts: Vec<usize> = self.regions.iter().map(Region::start).collect();
         let mut ends: Vec<usize> = self
-            .selections
+            .regions
             .iter()
             .filter(|s| !s.is_cursor())
             .map(Region::end)
@@ -127,11 +128,11 @@ impl Selection {
         patch.map_positions(&mut ends, Assoc::Before)?;
 
         let mut ends = ends.into_iter();
-        let marked = self.selections.iter().zip(starts).enumerate().map(|(i, (old, start))| {
+        let marked = self.regions.iter().zip(starts).enumerate().map(|(i, (old, start))| {
             let new = if old.is_cursor() {
                 Region::cursor(start)
             } else {
-                let end = ends.next().expect("one end per non-cursor selection");
+                let end = ends.next().expect("one end per non-cursor region");
                 if old.is_backward() {
                     Region::new(end, start)
                 } else {
@@ -143,10 +144,10 @@ impl Selection {
         Some(Self::normalized(marked.collect()))
     }
 
-    /// The set of `marked` selections (`true` marks the primary; exactly
+    /// The set of `marked` regions (`true` marks the primary; exactly
     /// one is marked): sorted, then merged left to right.
     ///
-    /// A selection merges into the one before it (the result of earlier
+    /// A region merges into the one before it (the result of earlier
     /// merges, so merges can chain) when they overlap, or when they touch
     /// and either is a cursor:
     ///
@@ -156,10 +157,10 @@ impl Selection {
     ///                                                 or two cursors together
     /// ```
     ///
-    /// Two non-empty selections that only touch stay apart.
+    /// Two non-empty regions that only touch stay apart.
     fn normalized(mut marked: Vec<(Region, bool)>) -> Self {
         debug_assert_eq!(marked.iter().filter(|(_, p)| *p).count(), 1);
-        // Stable, by start then end: a cursor comes before a selection
+        // Stable, by start then end: a cursor comes before a region
         // starting at the same place.
         marked.sort_by_key(|(s, _)| (s.start(), s.end()));
 
@@ -173,9 +174,9 @@ impl Selection {
                 _ => merged.push((b, b_primary)),
             }
         }
-        let primary = merged.iter().position(|(_, p)| *p).expect("one selection is primary");
+        let primary = merged.iter().position(|(_, p)| *p).expect("one region is primary");
         Self {
-            selections: merged.into_iter().map(|(s, _)| s).collect(),
+            regions: merged.into_iter().map(|(s, _)| s).collect(),
             primary,
         }
     }
@@ -185,7 +186,7 @@ impl Selection {
     /// history's open group. Allocates nothing, and counts for no bytes
     /// in history's size.
     pub(crate) fn placeholder() -> Self {
-        Self { selections: Vec::new(), primary: 0 }
+        Self { regions: Vec::new(), primary: 0 }
     }
 }
 
@@ -200,7 +201,7 @@ impl<'a> IntoIterator for &'a Selection {
 }
 
 impl Default for Selection {
-    /// A cursor at 0: the selections of a new document.
+    /// A cursor at 0: the regions of a new document.
     fn default() -> Self {
         Self::single(Region::cursor(0))
     }
@@ -211,9 +212,9 @@ fn collide(a: Region, b: Region) -> bool {
     b.start() < a.end() || (b.start() == a.end() && (a.is_cursor() || b.is_cursor()))
 }
 
-/// `a` and `b` (colliding, `a` starting no later) as one selection. A
-/// cursor disappears into the other selection, which keeps its anchor
-/// and head; two selections become their union, pointing the way `a`
+/// `a` and `b` (colliding, `a` starting no later) as one region. A
+/// cursor disappears into the other region, which keeps its anchor
+/// and head; two regions become their union, pointing the way `a`
 /// points. Either way without a goal: the two may have aimed for
 /// different columns.
 fn merge(a: Region, b: Region) -> Region {

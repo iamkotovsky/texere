@@ -2,19 +2,19 @@
 
 use super::*;
 
-/// A document holding `text` with `selections`, the first primary.
-fn doc_with_selections(text: &str, selections: &[Region]) -> TestDoc {
+/// A document holding `text` with `regions`, the first primary.
+fn doc_with_regions(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selections(Selection::new(selections[0], selections[1..].iter().copied()));
+    doc.set_selection(Selection::new(regions[0], regions[1..].iter().copied()));
     doc
 }
 
 #[test]
 fn insert_types_at_cursors_and_replaces_selections() {
-    let mut doc = doc_with_selections("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
+    let mut doc = doc_with_regions("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
     let patch = doc.run(insert("X")).cloned().unwrap();
     assert_eq!(doc.text().to_string(), "aXb X ef");
-    assert_eq!(doc.selections().iter().copied().collect::<Vec<_>>(), [Region::cursor(2), Region::cursor(5)]);
+    assert_eq!(doc.selection().iter().copied().collect::<Vec<_>>(), [Region::cursor(2), Region::cursor(5)]);
     assert_eq!(patch.apply("ab cd ef").unwrap(), "aXb X ef");
     // A String works as well as a &str.
     doc.run(insert(String::from("!")));
@@ -23,7 +23,7 @@ fn insert_types_at_cursors_and_replaces_selections() {
 
 #[test]
 fn delete_deletes_selections_and_leaves_cursors() {
-    let mut doc = doc_with_selections("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
+    let mut doc = doc_with_regions("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
     doc.run(delete());
     assert_eq!(doc.text().to_string(), "ab  ef");
     assert_eq!(heads(&doc), [1, 3]);
@@ -53,19 +53,20 @@ fn a_motion_returns_no_patch() {
     assert_eq!(doc.run(go(Right)), None);
 }
 
-/// Random selections on `text`: pairs of char boundaries, merged.
-fn selections_on(text: &str, seeds: &[(Index, Index)]) -> Selection {
+/// A random selection on `text`: regions between pairs of char
+/// boundaries, merged.
+fn selection_on(text: &str, seeds: &[(Index, Index)]) -> Selection {
     let bounds = char_boundaries(text);
     let mut all = seeds.iter().map(|(a, h)| Region::new(bounds[a.index(bounds.len())], bounds[h.index(bounds.len())]));
     Selection::new(all.next().unwrap(), all)
 }
 
 proptest! {
-    /// `run(insert(t))` replaces every selection with `t`, `run(delete())`
-    /// every selection's text with nothing (cursors: nothing at all), as
-    /// done by hand on a `String`; the selections become cursors after
+    /// `run(insert(t))` replaces every region with `t`, `run(delete())`
+    /// every region's text with nothing (cursors: nothing at all), as
+    /// done by hand on a `String`; the regions become cursors after
     /// the new text, the patch takes the old text to the new one, and one
-    /// undo brings back both text and selections, redo the new ones.
+    /// undo brings back both text and selection, redo the new ones.
     #[test]
     fn edit_ops_agree_with_a_string_model(
         start in text(12),
@@ -73,9 +74,9 @@ proptest! {
         typed in text(3),
         typing in any::<bool>(),
     ) {
-        let selections = selections_on(&start, &seeds);
+        let selection = selection_on(&start, &seeds);
         let mut doc = TestDoc::from_str(&start);
-        doc.set_selections(selections.clone());
+        doc.set_selection(selection.clone());
         let (patch, replacement) = if typing {
             (doc.run(insert(typed.as_str())).cloned(), typed.as_str())
         } else {
@@ -83,7 +84,7 @@ proptest! {
         };
         let mut want = start.clone();
         let mut changed = false;
-        for s in selections.iter().rev() {
+        for s in selection.iter().rev() {
             if typing || !s.is_cursor() {
                 want.replace_range(s.range(), replacement);
                 changed |= !s.is_cursor() || !replacement.is_empty();
@@ -94,18 +95,18 @@ proptest! {
         if let Some(patch) = &patch {
             prop_assert_eq!(patch.apply(&start).unwrap(), want.clone());
         }
-        for s in doc.selections() {
+        for s in doc.selection() {
             prop_assert!(s.is_cursor() || !changed);
             prop_assert!(want[..s.head].ends_with(replacement));
         }
-        let after = doc.selections().clone();
+        let after = doc.selection().clone();
         if changed {
             doc.undo();
             prop_assert_eq!(doc.text().to_string(), start);
-            prop_assert_eq!(doc.selections(), &selections);
+            prop_assert_eq!(doc.selection(), &selection);
             doc.redo();
             prop_assert_eq!(doc.text().to_string(), want);
-            prop_assert_eq!(doc.selections(), &after);
+            prop_assert_eq!(doc.selection(), &after);
         } else {
             prop_assert!(!doc.history().can_undo());
         }

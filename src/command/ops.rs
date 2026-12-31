@@ -6,7 +6,7 @@ use super::{run_each, Command, Run, SelectionOp};
 use crate::selection::Region;
 use crate::text::PieceTree;
 
-/// A cursor at one end of the selection: `collapse(Start)` for the CUA
+/// A cursor at one end of the region: `collapse(Start)` for the CUA
 /// left arrow on a selection, `collapse(Head)` for vim's Esc in visual
 /// mode.
 pub fn collapse(side: Side) -> Collapse {
@@ -22,8 +22,8 @@ impl Sealed for Collapse {}
 
 impl SelectionOp for Collapse {
     #[inline]
-    fn apply(&self, _text: &PieceTree, selection: Region) -> Region {
-        Region::cursor(self.0.of(selection))
+    fn apply(&self, _text: &PieceTree, region: Region) -> Region {
+        Region::cursor(self.0.of(region))
     }
 }
 
@@ -34,7 +34,7 @@ impl Command for Collapse {
     }
 }
 
-/// The op that leaves every selection as it is: what
+/// The op that leaves every region as it is: what
 /// [`when`](SelectionOp::when) does where its guard doesn't hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stay;
@@ -43,8 +43,8 @@ impl Sealed for Stay {}
 
 impl SelectionOp for Stay {
     #[inline]
-    fn apply(&self, _text: &PieceTree, selection: Region) -> Region {
-        selection
+    fn apply(&self, _text: &PieceTree, region: Region) -> Region {
+        region
     }
 }
 

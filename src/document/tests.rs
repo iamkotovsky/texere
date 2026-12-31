@@ -20,21 +20,21 @@ fn cursor(pos: usize) -> Region {
     Region::cursor(pos)
 }
 
-/// A document holding `text` with these selections, the first primary.
-fn doc_with(text: &str, selections: &[Region]) -> TestDoc {
+/// A document holding `text` with these regions, the first primary.
+fn doc_with(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selections(Selection::new(selections[0], selections[1..].iter().copied()));
+    doc.set_selection(Selection::new(regions[0], regions[1..].iter().copied()));
     doc
 }
 
-fn selections(doc: &TestDoc) -> Vec<Region> {
-    doc.selections().iter().copied().collect()
+fn regions(doc: &TestDoc) -> Vec<Region> {
+    doc.selection().iter().copied().collect()
 }
 
 // The keys of a CUA editor, made of commands as a keymap would make
 // them: the document has no arrow keys or Backspace of its own.
 
-/// Type (or paste) `text` at every selection: a new undo step.
+/// Type (or paste) `text` at every region: a new undo step.
 fn type_text(doc: &mut TestDoc, text: &str) -> Option<Patch> {
     doc.run(insert(text)).cloned()
 }

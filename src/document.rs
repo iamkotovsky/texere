@@ -33,7 +33,7 @@ use crate::text::PieceTree;
 /// made elsewhere before it is used or read.
 ///
 /// The text changes in two places only: a command
-/// ([`run`](Self::run), which maps the selections and makes the undo
+/// ([`run`](Self::run), which maps the selection and makes the undo
 /// step, its inverse read before the text changes) and undo and redo,
 /// which apply a recorded step.
 ///
@@ -145,7 +145,7 @@ impl Document {
         self.history.set_limit(bytes);
     }
 
-    /// Run `command` on every selection of `target`:
+    /// Run `command` on every region of `target`:
     /// `doc.run(&mut view, go(Right).over(…))`. A stored command runs by
     /// reference, `doc.run(&mut view, &command)`. See
     /// [`command`](crate::command).
@@ -163,19 +163,19 @@ impl Document {
     pub fn run<T: Trackable>(&mut self, target: &mut Tracked<T>, command: impl Command) -> Result<bool, LogError> {
         self.catch_up(target)?;
         let Self { text, history, log } = self;
-        let ran = target.value.with_set(|selections| {
+        let ran = target.value.with_set(|selection| {
             let mut cx = Run {
                 text,
-                selections,
+                selection,
                 step: None,
                 before: None,
                 join: Step::New,
             };
             command.run(&mut cx);
             let (join, step) = (cx.join, cx.step);
-            // Where the selections are now, after the ops that followed the edits.
+            // Where the selection is now, after the ops that followed the edits.
             step.map(|mut step| {
-                step.set_selections_after(selections.clone());
+                step.set_selection_after(selection.clone());
                 (join, step)
             })
         });
@@ -208,8 +208,8 @@ impl Document {
     }
 
     /// Take back the last step: the text returns to how it was before
-    /// it, and `target` takes the step's selections from then (a single
-    /// selection, their primary). Undo is the document's, not a view's:
+    /// it, and `target` takes the step's selection from then (a single
+    /// region, its primary). Undo is the document's, not a view's:
     /// the step may have been made through another target. Returns
     /// whether there was a step to undo; its patch (the step's inverse)
     /// is [`last_patch`](Self::last_patch).
@@ -224,14 +224,14 @@ impl Document {
             return Ok(false);
         };
         self.text.apply(step.inverse()).expect("a step undoes into the text it left");
-        target.value.restore(step.selections_before());
+        target.value.restore(step.selection_before());
         self.log.push(step.inverse().clone());
         target.version = self.version();
         Ok(true)
     }
 
     /// Do again the last step undone: the text returns to how it was
-    /// after it, and `target` takes the step's selections from then. As
+    /// after it, and `target` takes the step's selection from then. As
     /// [`undo`](Self::undo) otherwise.
     pub fn redo<T: Trackable>(&mut self, target: &mut Tracked<T>) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
@@ -241,7 +241,7 @@ impl Document {
             return Ok(false);
         };
         self.text.apply(step.patch()).expect("a step redoes from the text it started on");
-        target.value.restore(step.selections_after());
+        target.value.restore(step.selection_after());
         self.log.push(step.patch().clone());
         target.version = self.version();
         Ok(true)

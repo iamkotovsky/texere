@@ -6,7 +6,7 @@ use super::*;
 fn a_new_document_is_empty_with_a_cursor_at_0() {
     let doc = TestDoc::new();
     assert_eq!(doc.text().to_string(), "");
-    assert_eq!(selections(&doc), [cursor(0)]);
+    assert_eq!(regions(&doc), [cursor(0)]);
     assert!(!doc.history().can_undo());
 }
 
@@ -16,7 +16,7 @@ fn typing_at_two_cursors() {
     type_text(&mut doc, "!");
     type_text(&mut doc, "?");
     assert_eq!(doc.text().to_string(), "ab!? cd!?");
-    assert_eq!(selections(&doc), [cursor(4), cursor(9)]);
+    assert_eq!(regions(&doc), [cursor(4), cursor(9)]);
 }
 
 #[test]
@@ -24,28 +24,28 @@ fn typing_replaces_a_selection() {
     let mut doc = doc_with("hello world", &[Region::new(11, 6)]);
     let patch = type_text(&mut doc, "there").unwrap();
     assert_eq!(doc.text().to_string(), "hello there");
-    assert_eq!(selections(&doc), [cursor(11)]);
+    assert_eq!(regions(&doc), [cursor(11)]);
     assert_eq!(patch.apply("hello world").unwrap(), "hello there"); // for others to follow
 }
 
 #[test]
-fn undo_and_redo_restore_text_and_selections() {
+fn undo_and_redo_restore_text_and_selection() {
     let mut doc = doc_with("hello world", &[Region::new(6, 11)]);
     type_text(&mut doc, "there");
     type_text(&mut doc, "!");
 
     let undone = doc.undo().cloned().unwrap();
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello there".into(), vec![cursor(11)]));
+    assert_eq!((doc.text().to_string(), regions(&doc)), ("hello there".into(), vec![cursor(11)]));
     assert_eq!(undone.apply("hello there!").unwrap(), "hello there");
     doc.undo();
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![Region::new(6, 11)]));
+    assert_eq!((doc.text().to_string(), regions(&doc)), ("hello world".into(), vec![Region::new(6, 11)]));
     assert_eq!(doc.undo(), None);
 
     let redone = doc.redo().cloned().unwrap();
     assert_eq!(doc.text().to_string(), "hello there");
     assert_eq!(redone.apply("hello world").unwrap(), "hello there");
     doc.redo();
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello there!".into(), vec![cursor(12)]));
+    assert_eq!((doc.text().to_string(), regions(&doc)), ("hello there!".into(), vec![cursor(12)]));
     assert_eq!(doc.redo(), None);
 }
 
@@ -67,7 +67,7 @@ fn backspace_deletes_a_char_before_every_cursor_and_every_selection() {
     let mut doc = doc_with("abc def", &[cursor(2), Region::new(4, 6), cursor(7)]);
     delete_backward(&mut doc);
     assert_eq!(doc.text().to_string(), "ac ");
-    assert_eq!(selections(&doc), [cursor(1), cursor(3)]);
+    assert_eq!(regions(&doc), [cursor(1), cursor(3)]);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn delete_removes_a_char_after_every_cursor_and_every_selection() {
     let mut doc = doc_with("ab cdef", &[cursor(0), Region::new(3, 5), cursor(7)]);
     delete_forward(&mut doc);
     assert_eq!(doc.text().to_string(), "b ef");
-    assert_eq!(selections(&doc), [cursor(0), cursor(2), cursor(4)]);
+    assert_eq!(regions(&doc), [cursor(0), cursor(2), cursor(4)]);
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn a_char_is_deleted_whole() {
     // "aé🦀|": backspace removes the 4 bytes of 🦀, delete the 2 of é.
     let mut doc = doc_with("aé🦀", &[cursor(7)]);
     delete_backward(&mut doc);
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("aé".into(), vec![cursor(3)]));
+    assert_eq!((doc.text().to_string(), regions(&doc)), ("aé".into(), vec![cursor(3)]));
     let mut doc = doc_with("aé🦀", &[cursor(1)]);
     delete_forward(&mut doc);
     assert_eq!(doc.text().to_string(), "a🦀");
@@ -96,7 +96,7 @@ fn neighbouring_cursors_both_delete() {
     let mut doc = doc_with("abcd", &[cursor(2), cursor(3)]);
     delete_backward(&mut doc);
     assert_eq!(doc.text().to_string(), "ad");
-    assert_eq!(selections(&doc), [cursor(1)]); // they met and merged
+    assert_eq!(regions(&doc), [cursor(1)]); // they met and merged
 }
 
 #[test]
@@ -115,5 +115,5 @@ fn undo_brings_deleted_text_back() {
     delete_backward(&mut doc);
     assert_eq!(doc.text().to_string(), "hell worl");
     doc.undo();
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![cursor(5), cursor(11)]));
+    assert_eq!((doc.text().to_string(), regions(&doc)), ("hello world".into(), vec![cursor(5), cursor(11)]));
 }

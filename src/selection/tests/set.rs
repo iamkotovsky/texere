@@ -1,4 +1,4 @@
-//! `Selection`: sorted, merged where selections meet, one primary.
+//! `Selection`: sorted, merged where regions meet, one primary.
 
 use super::*;
 
@@ -11,7 +11,7 @@ fn a_single_selection() {
 }
 
 #[test]
-fn selections_are_sorted_and_the_primary_follows() {
+fn regions_are_sorted_and_the_primary_follows() {
     let set = set(&[cursor(9), cursor(1), sel(5, 3)]);
     assert_eq!(set.as_slice(), [cursor(1), sel(5, 3), cursor(9)]);
     assert_eq!((set.primary(), set.primary_index()), (cursor(9), 2));
@@ -23,7 +23,7 @@ fn cursors_at_the_same_place_merge() {
 }
 
 #[test]
-fn overlapping_selections_merge_into_their_union() {
+fn overlapping_regions_merge_into_their_union() {
     assert_eq!(set(&[sel(2, 7), sel(4, 9)]).as_slice(), [sel(2, 9)]);
     assert_eq!(set(&[sel(2, 9), sel(4, 5)]).as_slice(), [sel(2, 9)]); // contained
 }
@@ -36,7 +36,7 @@ fn a_cursor_inside_or_at_an_edge_disappears() {
 }
 
 #[test]
-fn touching_selections_stay_apart() {
+fn touching_regions_stay_apart() {
     assert_eq!(set(&[sel(2, 5), sel(5, 8)]).as_slice(), [sel(2, 5), sel(5, 8)]);
 }
 
@@ -54,13 +54,13 @@ fn a_merge_keeps_the_primary() {
 }
 
 #[test]
-fn a_merged_selection_points_like_the_first_one() {
+fn a_merged_region_points_like_the_first_one() {
     assert_eq!(set(&[sel(7, 2), sel(4, 9)]).as_slice(), [sel(9, 2)]);
     assert_eq!(set(&[sel(2, 7), sel(9, 4)]).as_slice(), [sel(2, 9)]);
 }
 
 #[test]
-fn transform_changes_every_selection_and_merges_again() {
+fn transform_changes_every_region_and_merges_again() {
     // Every cursor one to the right; 1 and 2 had been apart, 2 and 3 meet.
     let cursors = set(&[cursor(3), cursor(1), cursor(2)]);
     let moved = cursors.transform(|s| Region::cursor((s.head + 1).min(3)));

@@ -5,25 +5,25 @@ use super::*;
 #[test]
 fn when_runs_the_op_only_where_the_guard_holds() {
     let mut doc = TestDoc::from_str("abcdefgh");
-    doc.set_selections(Selection::new(Region::cursor(1), [Region::new(3, 5)]));
+    doc.set_selection(Selection::new(Region::cursor(1), [Region::new(3, 5)]));
     doc.run(go(Right).when(is_cursor));
-    assert_eq!(selections_of(&doc), [Region::cursor(2), Region::new(3, 5)]); // the selection stays
+    assert_eq!(regions_of(&doc), [Region::cursor(2), Region::new(3, 5)]); // the selected region stays
     doc.run(go(Right).when(is_cursor).otherwise(collapse(End)));
-    assert_eq!(selections_of(&doc), [Region::cursor(3), Region::cursor(5)]);
+    assert_eq!(regions_of(&doc), [Region::cursor(3), Region::cursor(5)]);
 }
 
 #[test]
 fn collapse_goes_to_one_end() {
     let back = Region::new(5, 2); // anchor 5, head 2
     for (side, at) in [(Start, 2), (End, 5), (Head, 2), (Anchor, 5)] {
-        assert_eq!(selection_after("hello world", back, collapse(side)), Region::cursor(at));
+        assert_eq!(region_after("hello world", back, collapse(side)), Region::cursor(at));
     }
 }
 
 #[test]
 fn on_head_is_extend() {
     let sel = Region::new(2, 5);
-    assert_eq!(selection_after("hello world", sel, go(Right).on(Head)), selection_after("hello world", sel, go(Right).extend()));
+    assert_eq!(region_after("hello world", sel, go(Right).on(Head)), region_after("hello world", sel, go(Right).extend()));
 }
 
 #[test]

@@ -1,5 +1,6 @@
-//! Multi-cursor selections: `Region { anchor, head, goal }` and a sorted,
-//! non-overlapping `Selection`, mapped through `Patch`.
+//! Selections: a `Selection` is one or more `Region`s (`{ anchor, head,
+//! goal }`), sorted and never overlapping, one of them primary; both are
+//! mapped through `Patch` (ADR 23).
 
 mod set;
 
@@ -14,8 +15,8 @@ use crate::change::{Assoc, Patch};
 ///
 /// The two ends have different roles:
 ///
-/// - `anchor`: where the selection started; it stays put while the
-///   selection is extended (shift + arrow keys).
+/// - `anchor`: where the region started; it stays put while the
+///   region is extended (shift + arrow keys).
 /// - `head`: the end that moves, where the caret is drawn.
 ///
 /// ```text
@@ -28,9 +29,9 @@ use crate::change::{Assoc, Patch};
 /// Both cover the same text, but extending them goes different ways:
 /// shift + left shrinks the forward one and grows the backward one.
 ///
-/// The fields are public: any two offsets make a selection. Whether
+/// The fields are public: any two offsets make a region. Whether
 /// they fit a document (in bounds, on char boundaries) is up to the
-/// document, which knows the text; a selection doesn't.
+/// document, which knows the text; a region doesn't.
 ///
 /// # The goal column
 ///
@@ -44,9 +45,9 @@ use crate::change::{Assoc, Patch};
 ///
 /// That column is `goal`, set by the first vertical move and kept by
 /// the next ones. It is an intention, not a place in the text, so
-/// nothing can map it: every edit forgets it (a mapped selection has
+/// nothing can map it: every edit forgets it (a mapped region has
 /// none), so does a merge (two cursors that ran into each other have no
-/// one goal), and so does any selection built anew (a click, a move left
+/// one goal), and so does any region built anew (a click, a move left
 /// or right). It is part of `==`: a cursor with a goal moves differently
 /// from one without.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,17 +60,17 @@ pub struct Region {
 }
 
 impl Region {
-    /// The selection from `anchor` to `head`, in that direction.
+    /// The region from `anchor` to `head`, in that direction.
     pub fn new(anchor: usize, head: usize) -> Self {
         Self { anchor, head, goal: None }
     }
 
-    /// A cursor at `pos`: an empty selection, anchor and head together.
+    /// A cursor at `pos`: an empty region, anchor and head together.
     pub fn cursor(pos: usize) -> Self {
         Self::new(pos, pos)
     }
 
-    /// This selection aiming for column `goal` when moving up and down.
+    /// This region aiming for column `goal` when moving up and down.
     pub fn with_goal(self, goal: usize) -> Self {
         Self { goal: Some(goal), ..self }
     }
@@ -90,7 +91,7 @@ impl Region {
     }
 
     /// The number of selected bytes; 0 for a cursor.
-    // No `is_empty` next to it, as clippy asks: an empty selection is a
+    // No `is_empty` next to it, as clippy asks: an empty region is a
     // cursor, and `is_cursor` says so in the editor's words.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
@@ -108,11 +109,11 @@ impl Region {
         self.head < self.anchor
     }
 
-    /// This selection in the document after `patch`, or `None` if it
+    /// This region in the document after `patch`, or `None` if it
     /// reaches past the document `patch` was made for.
     ///
-    /// Text inserted exactly at an edge stays *outside* the selection: a
-    /// selection keeps the text the user chose, and only changes when
+    /// Text inserted exactly at an edge stays *outside* the region: a
+    /// region keeps the text the user chose, and only changes when
     /// that text changes. So the start maps `After` the insert and the
     /// end `Before` it. A cursor maps `After`, so it moves past text
     /// typed at it.
@@ -132,7 +133,7 @@ impl Region {
     /// ends can never cross: an insert only moves positions at or after
     /// it, and deleted text collapses onto one point.
     ///
-    /// The direction is kept, unless the selection collapses to a cursor.
+    /// The direction is kept, unless the region collapses to a cursor.
     pub fn map(&self, patch: &Patch) -> Option<Self> {
         if self.is_cursor() {
             return patch.map_pos(self.head, Assoc::After).map(Self::cursor);

@@ -16,8 +16,8 @@ fn cursors_move_past_what_they_typed() {
 }
 
 #[test]
-fn selections_shift_with_edits_around_them() {
-    // "he[llo] [wor]ld", "X" inserted at 0 and between the selections.
+fn regions_shift_with_edits_around_them() {
+    // "he[llo] [wor]ld", "X" inserted at 0 and between the regions.
     let words = set(&[sel(2, 5), sel(9, 6)]);
     let moved = words.map(&patch(DOC, &[(0..0, "X"), (5..6, "__")])).unwrap();
     assert_eq!(moved.as_slice(), [sel(3, 6), sel(11, 8)]);

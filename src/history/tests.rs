@@ -20,27 +20,27 @@ fn cursor(pos: usize) -> Selection {
     Selection::single(Region::cursor(pos))
 }
 
-/// The smallest editor: text, selections, history, as the document
+/// The smallest editor: text, a selection, history, as the document
 /// layer will tie them together.
 struct Editor {
     text: String,
-    selections: Selection,
+    selection: Selection,
     history: History,
 }
 
 impl Editor {
     fn new(text: &str) -> Self {
-        Self { text: text.to_string(), selections: cursor(0), history: History::new() }
+        Self { text: text.to_string(), selection: cursor(0), history: History::new() }
     }
 
-    /// Apply `patch`, leave the selections at `after`, record the step:
+    /// Apply `patch`, leave the selection at `after`, record the step:
     /// merged into the last one if `merge` and it can be. Returns whether
     /// it was merged.
     fn change(&mut self, patch: Patch, after: Selection, merge: bool) -> bool {
-        let before = self.selections.clone();
+        let before = self.selection.clone();
         let t = Transaction::new(self.text.as_str(), patch, before, after.clone()).unwrap();
         self.text = t.patch().apply(&self.text).unwrap();
-        self.selections = after;
+        self.selection = after;
         if merge {
             self.history.record_merged(t)
         } else {
@@ -57,7 +57,7 @@ impl Editor {
 
     /// Type `text` at the cursor, merged into the last step if it can be.
     fn type_merged(&mut self, text: &'static str) -> bool {
-        let at = self.selections.primary().head;
+        let at = self.selection.primary().head;
         let p = patch(&self.text, &[(at..at, text)]);
         self.change(p, cursor(at + text.len()), true)
     }
@@ -65,14 +65,14 @@ impl Editor {
     fn undo(&mut self) -> bool {
         let Some(t) = self.history.undo() else { return false };
         self.text = t.inverse().apply(&self.text).unwrap();
-        self.selections = t.selections_before().clone();
+        self.selection = t.selection_before().clone();
         true
     }
 
     fn redo(&mut self) -> bool {
         let Some(t) = self.history.redo() else { return false };
         self.text = t.patch().apply(&self.text).unwrap();
-        self.selections = t.selections_after().clone();
+        self.selection = t.selection_after().clone();
         true
     }
 }

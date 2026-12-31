@@ -1,5 +1,5 @@
 //! A document with one view, for tests: the vocabulary of the days when
-//! the document held the selections, on top of tracked selections.
+//! the document held the selection, on top of a tracked selection.
 
 use std::ops::{Deref, DerefMut};
 
@@ -29,22 +29,22 @@ impl TestDoc {
         Self::from_str("")
     }
 
-    /// The view's selections, in document order.
-    pub(crate) fn selections(&self) -> &Selection {
+    /// The view's selection.
+    pub(crate) fn selection(&self) -> &Selection {
         debug_assert_eq!(self.view.version, self.doc.version(), "the view is edited only here");
         &self.view.value
     }
 
-    /// Replace the view's selections, snapped to valid positions.
-    pub(crate) fn set_selections(&mut self, selections: Selection) {
-        self.view = self.doc.track(self.doc.snap(selections)).expect("snapped");
+    /// Replace the view's selection, snapped to valid positions.
+    pub(crate) fn set_selection(&mut self, selection: Selection) {
+        self.view = self.doc.track(self.doc.snap(selection)).expect("snapped");
     }
 
     /// Add a cursor at `pos` (snapped), the new primary.
     pub(crate) fn add_cursor(&mut self, pos: usize) {
-        let mut selections = self.selections().clone();
-        selections.add(self.doc.snap(Region::cursor(pos)));
-        self.set_selections(selections);
+        let mut selection = self.selection().clone();
+        selection.add(self.doc.snap(Region::cursor(pos)));
+        self.set_selection(selection);
     }
 
     /// Run `command` on the view; its patch if the text changed.

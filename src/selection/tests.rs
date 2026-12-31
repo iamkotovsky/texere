@@ -8,7 +8,7 @@ use crate::testing::{char_boundaries, make_edits, raw_edits, text, touches_a_del
 
 mod goal;
 mod props;
-mod selection;
+mod region;
 mod set;
 mod set_map;
 mod typing;
@@ -25,18 +25,18 @@ fn cursor(pos: usize) -> Region {
     Region::cursor(pos)
 }
 
-/// `Selection::new` with the first selection as the primary.
-fn set(selections: &[Region]) -> Selection {
-    Selection::new(selections[0], selections[1..].iter().copied())
+/// `Selection::new` with the first region as the primary.
+fn set(regions: &[Region]) -> Selection {
+    Selection::new(regions[0], regions[1..].iter().copied())
 }
 
-/// `selection` mapped through the patch of `edits` on `doc`.
-fn mapped(doc: &str, selection: Region, edits: &[(std::ops::Range<usize>, &'static str)]) -> Option<Region> {
+/// `region` mapped through the patch of `edits` on `doc`.
+fn mapped(doc: &str, region: Region, edits: &[(std::ops::Range<usize>, &'static str)]) -> Option<Region> {
     let edits = edits.iter().map(|(range, text)| Edit::new(range.clone(), *text));
-    selection.map(&Patch::from_edits(doc, edits).unwrap())
+    region.map(&Patch::from_edits(doc, edits).unwrap())
 }
 
-/// Typing `text` at every selection, as edits: each selection's text
+/// Typing `text` at every region, as edits: each region's text
 /// replaced, `text` inserted at each cursor.
 fn typing<'a>(set: &Selection, text: &'a str) -> Vec<Edit<'a>> {
     set.iter().map(|s| Edit::new(s.range(), text)).collect()
@@ -50,13 +50,13 @@ fn type_text(tree: &mut PieceTree, set: &Selection, text: &str) -> Selection {
     set.map(&patch).unwrap()
 }
 
-/// A random document and selections on its char boundaries, the first
+/// A random document and regions on its char boundaries, the first
 /// one primary.
-fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Region>)> {
+fn doc_and_regions() -> impl Strategy<Value = (String, Vec<Region>)> {
     (text(20), prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..8)).prop_map(
         |(doc, picks)| {
             let boundaries = char_boundaries(&doc);
-            let selections = picks
+            let regions = picks
                 .iter()
                 .map(|(a, h, is_cursor)| {
                     let anchor = *a.get(&boundaries);
@@ -64,7 +64,7 @@ fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Region>)> {
                     Region::new(anchor, head)
                 })
                 .collect();
-            (doc, selections)
+            (doc, regions)
         },
     )
 }

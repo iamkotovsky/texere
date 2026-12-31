@@ -6,31 +6,31 @@ use super::*;
 fn arrows_move_a_cursor_by_one_char() {
     let mut doc = doc_with("aé🦀", &[cursor(3)]);
     move_left(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(1)]);
+    assert_eq!(regions(&doc), [cursor(1)]);
     move_right(&mut doc, false);
     move_right(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(7)]); // 🦀 is passed whole
+    assert_eq!(regions(&doc), [cursor(7)]); // 🦀 is passed whole
 }
 
 #[test]
 fn a_cursor_at_an_edge_stays() {
     let mut doc = doc_with("ab", &[cursor(0), cursor(2)]);
     move_left(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(0), cursor(1)]);
+    assert_eq!(regions(&doc), [cursor(0), cursor(1)]);
     let mut doc = doc_with("ab", &[cursor(2)]);
     move_right(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(2)]);
+    assert_eq!(regions(&doc), [cursor(2)]);
 }
 
 #[test]
 fn an_arrow_collapses_a_selection_to_its_side() {
-    for selection in [Region::new(1, 4), Region::new(4, 1)] {
-        let mut doc = doc_with("hello", &[selection]);
+    for region in [Region::new(1, 4), Region::new(4, 1)] {
+        let mut doc = doc_with("hello", &[region]);
         move_left(&mut doc, false);
-        assert_eq!(selections(&doc), [cursor(1)]);
-        let mut doc = doc_with("hello", &[selection]);
+        assert_eq!(regions(&doc), [cursor(1)]);
+        let mut doc = doc_with("hello", &[region]);
         move_right(&mut doc, false);
-        assert_eq!(selections(&doc), [cursor(4)]);
+        assert_eq!(regions(&doc), [cursor(4)]);
     }
 }
 
@@ -39,22 +39,22 @@ fn shift_arrows_move_the_head_and_keep_the_anchor() {
     let mut doc = doc_with("hello", &[cursor(2)]);
     move_right(&mut doc, true);
     move_right(&mut doc, true);
-    assert_eq!(selections(&doc), [Region::new(2, 4)]);
+    assert_eq!(regions(&doc), [Region::new(2, 4)]);
     move_left(&mut doc, true);
     move_left(&mut doc, true);
     move_left(&mut doc, true);
-    assert_eq!(selections(&doc), [Region::new(2, 1)]); // past the anchor: now backward
+    assert_eq!(regions(&doc), [Region::new(2, 1)]); // past the anchor: now backward
 }
 
 #[test]
 fn cursors_that_meet_merge() {
     let mut doc = doc_with("ab", &[cursor(0), cursor(1)]);
     move_left(&mut doc, false);
-    assert_eq!(selections(&doc), [cursor(0)]);
-    // Selections grown towards each other only touch: they stay apart.
+    assert_eq!(regions(&doc), [cursor(0)]);
+    // Regions grown towards each other only touch: they stay apart.
     let mut doc = doc_with("ab", &[cursor(1), cursor(2)]);
     move_left(&mut doc, true);
-    assert_eq!(selections(&doc), [Region::new(1, 0), Region::new(2, 1)]);
+    assert_eq!(regions(&doc), [Region::new(1, 0), Region::new(2, 1)]);
 }
 
 #[test]

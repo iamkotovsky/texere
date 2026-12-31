@@ -98,7 +98,7 @@ fn dyn_sets(c: &mut Criterion) {
 
 /// The same commands, statically and through `dyn`, on one tracked
 /// `Region`.
-fn one_selection(c: &mut Criterion) {
+fn one_region(c: &mut Criterion) {
     let text = text();
     let backspace = go(Left).extend().when(is_cursor).then(delete());
     let left = go(Left).when(is_cursor).otherwise(collapse(Start));
@@ -117,5 +117,5 @@ fn one_selection(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, static_sets, dyn_sets, one_selection);
+criterion_group!(benches, static_sets, dyn_sets, one_region);
 criterion_main!(benches);

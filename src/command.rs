@@ -1,4 +1,5 @@
-//! Commands: descriptions of what to do to every selection, run with
+//! Commands: descriptions of what to do to every region of a selection,
+//! run with
 //! [`Document::run`](crate::document::Document::run). See
 //! `docs/design/commands.md` for the whole design: motions that move
 //! cursors, modifiers around them, and edit ops that change the text.
@@ -51,7 +52,7 @@ pub trait Command: sealed::Sealed {
     #[doc(hidden)]
     fn run(&self, cx: &mut Run<'_>);
 
-    /// This command, then `next` on the text and selections it left: one
+    /// This command, then `next` on the text and the selection it left: one
     /// command, one undo step. vim `dw` is a motion then a delete, an
     /// auto-pair an insert then a motion.
     ///
@@ -78,7 +79,7 @@ pub trait Command: sealed::Sealed {
     /// joins every key of an insert session, until `Esc`.
     ///
     /// History refuses a join that makes no sense and records a new step
-    /// instead: after an undo, when the selections moved in between (the
+    /// instead: after an undo, when the selection moved in between (the
     /// last step didn't end where this one starts), or when the last step
     /// ends at the save point. A command that doesn't change the text
     /// records nothing either way. The outermost `.step` wins.
@@ -112,9 +113,9 @@ impl<C: Command + ?Sized> Command for &C {
     }
 }
 
-/// An op on one selection at a time: a motion, `collapse(…)`, and the
-/// modifiers around them. It works on each selection alone, so a whole
-/// op, however nested, is one pass over the selections, merged once at
+/// An op on one region at a time: a motion, `collapse(…)`, and the
+/// modifiers around them. It works on each region alone, so a whole
+/// op, however nested, is one pass over the regions, merged once at
 /// the end.
 ///
 /// The modifiers are provided methods, as `map` and `filter` are on
@@ -136,12 +137,12 @@ impl<C: Command + ?Sized> Command for &C {
 /// assert_eq!(doc.current(&mut caret).unwrap(), &Region::cursor(0));
 /// ```
 pub trait SelectionOp: Command {
-    /// The selection this op makes of `selection` in `text`.
+    /// The region this op makes of `region` in `text`.
     #[doc(hidden)]
-    fn apply(&self, text: &PieceTree, selection: Region) -> Region;
+    fn apply(&self, text: &PieceTree, region: Region) -> Region;
 
-    /// This op where `guard` holds, checked on each selection before it
-    /// runs; the other selections stay as they are, unless
+    /// This op where `guard` holds, checked on each region before it
+    /// runs; the other regions stay as they are, unless
     /// [`otherwise`](When::otherwise) gives them an op of their own.
     fn when<G: Guard>(self, guard: G) -> When<Self, G>
     where
@@ -150,7 +151,7 @@ pub trait SelectionOp: Command {
         When::new(self, guard)
     }
 
-    /// This op; and wherever it left a selection unchanged (the same
+    /// This op; and wherever it left a region unchanged (the same
     /// anchor and head: the goal column doesn't count), `fallback`.
     fn fallback<B: SelectionOp>(self, fallback: B) -> Fallback<Self, B>
     where
@@ -159,7 +160,7 @@ pub trait SelectionOp: Command {
         Fallback::new(self, fallback)
     }
 
-    /// This op `n` times on each selection, each time on the last
+    /// This op `n` times on each region, each time on the last
     /// result. For a motion, [`repeat`](Go::repeat) repeats inside it.
     fn times(self, n: usize) -> Times<Self>
     where
@@ -210,15 +211,15 @@ impl<A: Command, B: Command> Command for Then<A, B> {
     }
 }
 
-/// `Command::run` for a selection op: `apply` on every selection, then
+/// `Command::run` for a region op: `apply` on every region, then
 /// merge once. Inlined, so the op's whole nest compiles into the loop.
 #[inline]
 fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let text: &PieceTree = cx.text;
-    let new = cx.selections.transform(|s| op.apply(text, s));
-    let old = std::mem::replace(cx.selections, new);
-    // Keep the selections the command started with, for its undo step:
-    // moved, not copied; a command without edits just drops them later.
+    let new = cx.selection.transform(|s| op.apply(text, s));
+    let old = std::mem::replace(cx.selection, new);
+    // Keep the selection the command started with, for its undo step:
+    // moved, not copied; a command without edits just drops it later.
     if cx.before.is_none() && cx.step.is_none() {
         cx.before = Some(old);
     }
@@ -229,13 +230,13 @@ fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
 #[derive(Debug)]
 pub struct Run<'a> {
     pub(crate) text: &'a mut PieceTree,
-    pub(crate) selections: &'a mut Selection,
+    pub(crate) selection: &'a mut Selection,
     /// The command's change so far, one undo step: `None` until an edit
     /// op changes the text. The document records it when the command
     /// ends.
     pub(crate) step: Option<Transaction>,
-    /// The selections the command started with, once an op replaced them
-    /// (`None`: they are still `selections`): what undo goes back to.
+    /// The selection the command started with, once an op replaced it
+    /// (`None`: it is still `selection`): what undo goes back to.
     pub(crate) before: Option<Selection>,
     /// How the step is to be recorded ([`Command::step`]).
     pub(crate) join: Step,

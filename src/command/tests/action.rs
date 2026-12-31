@@ -1,4 +1,4 @@
-//! Actions: what a motion makes of the selection.
+//! Actions: what a motion makes of the region.
 
 use super::*;
 
@@ -6,21 +6,21 @@ use super::*;
 fn actions_place_the_selection() {
     let text = "hello world";
     let sel = Region::new(2, 5); // he[llo] world, head at 5
-    assert_eq!(selection_after(text, sel, go(Right)), Region::cursor(6));
-    assert_eq!(selection_after(text, sel, go(Left)), Region::cursor(4)); // no collapse first
-    assert_eq!(selection_after(text, sel, go(Right).extend()), Region::new(2, 6));
-    assert_eq!(selection_after(text, sel, go(Right).select()), Region::new(5, 6));
-    assert_eq!(selection_after(text, sel, go(Right).on(Start)), Region::new(3, 5));
-    assert_eq!(selection_after(text, sel, go(Left).on(End)), Region::new(2, 4));
-    assert_eq!(selection_after(text, sel, go(Right).on(Anchor)), Region::new(3, 5));
+    assert_eq!(region_after(text, sel, go(Right)), Region::cursor(6));
+    assert_eq!(region_after(text, sel, go(Left)), Region::cursor(4)); // no collapse first
+    assert_eq!(region_after(text, sel, go(Right).extend()), Region::new(2, 6));
+    assert_eq!(region_after(text, sel, go(Right).select()), Region::new(5, 6));
+    assert_eq!(region_after(text, sel, go(Right).on(Start)), Region::new(3, 5));
+    assert_eq!(region_after(text, sel, go(Left).on(End)), Region::new(2, 4));
+    assert_eq!(region_after(text, sel, go(Right).on(Anchor)), Region::new(3, 5));
 }
 
 #[test]
 fn the_action_can_come_anywhere_among_the_rules() {
     let text = "ab   cd";
     let sel = Region::cursor(2);
-    let early = selection_after(text, sel, go(Right).select().over(' '));
-    let late = selection_after(text, sel, go(Right).over(' ').select());
+    let early = region_after(text, sel, go(Right).select().over(' '));
+    let late = region_after(text, sel, go(Right).over(' ').select());
     assert_eq!(early, Region::new(2, 5));
     assert_eq!(early, late);
 }
@@ -30,41 +30,41 @@ fn start_and_end_never_cross() {
     let text = "hello world";
     // Forward (anchor 2, head 5) and backward (anchor 5, head 2).
     for sel in [Region::new(2, 5), Region::new(5, 2)] {
-        assert_eq!(selection_after(text, sel, go(Right).by(5).on(Start)), Region::cursor(5));
-        assert_eq!(selection_after(text, sel, go(Left).by(5).on(End)), Region::cursor(2));
+        assert_eq!(region_after(text, sel, go(Right).by(5).on(Start)), Region::cursor(5));
+        assert_eq!(region_after(text, sel, go(Left).by(5).on(End)), Region::cursor(2));
         // Exactly onto the other end: a cursor there too.
-        assert_eq!(selection_after(text, sel, go(Right).by(3).on(Start)), Region::cursor(5));
+        assert_eq!(region_after(text, sel, go(Right).by(3).on(Start)), Region::cursor(5));
     }
 }
 
 #[test]
-fn start_and_end_keep_their_role_in_a_backward_selection() {
+fn start_and_end_keep_their_role_in_a_backward_region() {
     let text = "hello world";
     let back = Region::new(5, 2); // the head is the start
-    assert_eq!(selection_after(text, back, go(Right).on(Start)), Region::new(5, 3));
-    assert_eq!(selection_after(text, back, go(Left).on(End)), Region::new(4, 2));
+    assert_eq!(region_after(text, back, go(Right).on(Start)), Region::new(5, 3));
+    assert_eq!(region_after(text, back, go(Left).on(End)), Region::new(4, 2));
     // Growing works from a cursor: the start grows left, the end right.
     let cursor = Region::cursor(5);
-    assert_eq!(selection_after(text, cursor, go(Left).by(2).on(Start)), Region::new(3, 5));
-    assert_eq!(selection_after(text, cursor, go(Right).by(2).on(End)), Region::new(5, 7));
+    assert_eq!(region_after(text, cursor, go(Left).by(2).on(Start)), Region::new(3, 5));
+    assert_eq!(region_after(text, cursor, go(Right).by(2).on(End)), Region::new(5, 7));
 }
 
 #[test]
 fn the_anchor_may_pass_the_head() {
     let sel = Region::new(2, 5);
-    assert_eq!(selection_after("hello world", sel, go(Right).by(5).on(Anchor)), Region::new(7, 5));
+    assert_eq!(region_after("hello world", sel, go(Right).by(5).on(Anchor)), Region::new(7, 5));
 }
 
 #[test]
 fn a_failed_motion_leaves_the_selection_under_every_action() {
     let text = "hello world";
     let sel = Region::new(2, 5);
-    assert_eq!(selection_after(text, sel, go(Right).until('x')), sel);
-    assert_eq!(selection_after(text, sel, go(Right).until('x').extend()), sel);
-    assert_eq!(selection_after(text, sel, go(Right).until('x').select()), sel);
-    assert_eq!(selection_after(text, sel, go(Right).until('x').on(Start)), sel);
-    assert_eq!(selection_after(text, sel, go(Left).until('x').on(End)), sel);
-    assert_eq!(selection_after(text, sel, go(Right).until('x').on(Anchor)), sel);
+    assert_eq!(region_after(text, sel, go(Right).until('x')), sel);
+    assert_eq!(region_after(text, sel, go(Right).until('x').extend()), sel);
+    assert_eq!(region_after(text, sel, go(Right).until('x').select()), sel);
+    assert_eq!(region_after(text, sel, go(Right).until('x').on(Start)), sel);
+    assert_eq!(region_after(text, sel, go(Left).until('x').on(End)), sel);
+    assert_eq!(region_after(text, sel, go(Right).until('x').on(Anchor)), sel);
 }
 
 /// The six actions, picked at runtime for the property test.
@@ -93,10 +93,10 @@ fn run_by(text: &str, sel: Region, action: AnyAction, right: bool, n: usize) -> 
     macro_rules! with_action {
         ($motion:expr) => {
             match action {
-                AnyAction::Move => selection_after(text, sel, $motion),
-                AnyAction::Extend => selection_after(text, sel, $motion.extend()),
-                AnyAction::Select => selection_after(text, sel, $motion.select()),
-                AnyAction::On(side) => selection_after(text, sel, $motion.on(side)),
+                AnyAction::Move => region_after(text, sel, $motion),
+                AnyAction::Extend => region_after(text, sel, $motion.extend()),
+                AnyAction::Select => region_after(text, sel, $motion.select()),
+                AnyAction::On(side) => region_after(text, sel, $motion.on(side)),
             }
         };
     }
@@ -106,7 +106,7 @@ fn run_by(text: &str, sel: Region, action: AnyAction, right: bool, n: usize) -> 
 proptest! {
     /// Each action against its definition: from the end it starts at,
     /// `by(n)` goes to `to` (or fails, and nothing changes), and the
-    /// selection is what the action says.
+    /// region is what the action says.
     #[test]
     fn actions_agree_with_their_definitions(
         chars in prop::collection::vec(prop_oneof![Just('a'), Just('é'), Just('🦀')], 0..20),

@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn a_new_selection_has_no_goal() {
+fn a_new_region_has_no_goal() {
     assert_eq!(Region::new(2, 5).goal, None);
     assert_eq!(Region::cursor(5).goal, None);
     let aiming = Region::cursor(5).with_goal(11);

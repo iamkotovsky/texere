@@ -4,8 +4,8 @@ use super::log::{action, perform};
 use super::*;
 use crate::text::PositionError;
 
-fn set(selections: &[Region]) -> Selection {
-    Selection::new(selections[0], selections[1..].iter().copied())
+fn set(regions: &[Region]) -> Selection {
+    Selection::new(regions[0], regions[1..].iter().copied())
 }
 
 #[test]

@@ -1,20 +1,20 @@
 //! The open group: changes joined to the last step, composed into it
 //! lazily, once, in a balanced fold.
 
-use super::{selections_size, History, Transaction};
+use super::{selection_size, History, Transaction};
 use crate::change::Patch;
 use crate::selection::Selection;
 
 /// Changes joined to the last step, waiting to be composed into it. Only
 /// what the composed step needs: each part's patch and inverse, and the
-/// selections after the latest (the ones in between are never seen
+/// selection after the latest (the ones in between are never seen
 /// again; with many cursors, keeping a set per keystroke would cost far
 /// more than the text).
 #[derive(Debug, Clone)]
 pub(super) struct OpenGroup {
     /// `(patch, inverse)` of each joined change, in order.
     parts: Vec<(Patch, Patch)>,
-    selections_after: Selection,
+    selection_after: Selection,
     /// The text's length after the latest part: what the next part must
     /// start from.
     len_after: usize,
@@ -73,7 +73,7 @@ impl History {
         let inverse = compose_all(inverses.into_iter().rev().chain([std::mem::take(&mut last.inverse)]).collect());
         last.patch = patch;
         last.inverse = inverse;
-        last.selections_after = open.selections_after;
+        last.selection_after = open.selection_after;
         self.size = self.size - old - open.size + last.size();
     }
 
@@ -88,8 +88,8 @@ impl History {
     ///
     /// - nothing was undone: merging would change a step the user can
     ///   still redo, and a change after undo starts a new line anyway;
-    /// - the change continues the last step: its selections before are
-    ///   the last step's selections after, so the cursor did not move
+    /// - the change continues the last step: its selection before is
+    ///   the last step's selection after, so the cursor did not move
     ///   elsewhere in between (a click, an arrow key);
     /// - the last step doesn't end in the saved text: merging would change
     ///   it, and undo could no longer go back to what was saved;
@@ -111,27 +111,27 @@ impl History {
             && let Some(last) = self.steps.last()
         {
             let (after, len) = match &self.open {
-                Some(open) => (&open.selections_after, open.len_after),
-                None => (last.selections_after(), last.patch().len_after()),
+                Some(open) => (&open.selection_after, open.len_after),
+                None => (last.selection_after(), last.patch().len_after()),
             };
-            if after == transaction.selections_before() && len == transaction.patch().len_before() {
-                let Transaction { patch, inverse, selections_after, .. } = transaction;
+            if after == transaction.selection_before() && len == transaction.patch().len_before() {
+                let Transaction { patch, inverse, selection_after, .. } = transaction;
                 let open = self.open.get_or_insert_with(|| OpenGroup {
                     parts: Vec::new(),
                     // Empty, so it counts for nothing: the first part's
-                    // selections replace it below.
-                    selections_after: Selection::placeholder(),
+                    // selection replaces it below.
+                    selection_after: Selection::placeholder(),
                     len_after: 0,
                     size: 0,
                 });
                 let old = open.size;
-                // The old selections are part of `open.size`: add first, then
+                // The old selection is part of `open.size`: add first, then
                 // take them out, so this can't underflow.
-                open.size = open.size + patch.size() + inverse.size() + selections_size(&selections_after)
-                    - selections_size(&open.selections_after);
+                open.size = open.size + patch.size() + inverse.size() + selection_size(&selection_after)
+                    - selection_size(&open.selection_after);
                 open.len_after = patch.len_after();
                 open.parts.push((patch, inverse));
-                open.selections_after = selections_after;
+                open.selection_after = selection_after;
                 self.size = self.size - old + open.size;
                 self.trim();
                 return true;
