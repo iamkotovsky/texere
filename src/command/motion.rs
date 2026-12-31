@@ -194,6 +194,10 @@ impl<D: Heading, R> Go<D, R, Move> {
 impl<D, R, A> Sealed for Go<D, R, A> {}
 
 impl<D: Travel<R>, R, A: Action> Command for Go<D, R, A> {
+    fn edits(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         run_each(self, cx);

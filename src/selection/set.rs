@@ -134,21 +134,29 @@ impl Selection {
     /// into). For changes that don't come from a patch: snapping to valid
     /// positions, moving cursors.
     #[inline]
-    pub fn transform(&self, mut f: impl FnMut(Region) -> Region) -> Self {
+    pub fn transform(&self, f: impl FnMut(Region) -> Region) -> Self {
+        let mut new = self.clone();
+        new.transform_in_place(f);
+        new
+    }
+
+    /// `transform` on this selection itself: nothing is copied, and
+    /// nothing allocated unless regions end up out of order or
+    /// colliding.
+    #[inline]
+    pub(crate) fn transform_in_place(&mut self, mut f: impl FnMut(Region) -> Region) {
         // Changed in place, in one plain loop: `f` is the op's whole nest,
         // and called in two places, or in a loop the compiler splits, it
         // would inline into one only, the other paying a call per region
         // (+10-45% for 10 cursors and up). Merged only if needed: most
         // changes keep the order and collide nowhere.
-        let mut new = self.clone();
-        for region in new.as_mut_slice() {
+        for region in self.as_mut_slice() {
             *region = f(*region);
         }
-        if new.is_normal() {
-            return new;
+        if !self.is_normal() {
+            let marked = self.iter().enumerate().map(|(i, s)| (*s, i == self.primary));
+            *self = Self::normalized(marked.collect());
         }
-        let marked = new.iter().enumerate().map(|(i, s)| (*s, i == new.primary));
-        Self::normalized(marked.collect())
     }
 
     /// The selection in the document after `patch`: every region mapped as

@@ -72,12 +72,20 @@ impl EditOp for Delete {
 }
 
 impl<S: AsRef<str>> Command for Insert<S> {
+    fn edits(&self) -> bool {
+        true
+    }
+
     fn run(&self, cx: &mut Run<'_>) {
         edit_each(self, cx);
     }
 }
 
 impl Command for Delete {
+    fn edits(&self) -> bool {
+        true
+    }
+
     fn run(&self, cx: &mut Run<'_>) {
         edit_each(self, cx);
     }

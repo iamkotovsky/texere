@@ -169,6 +169,7 @@ impl Document {
             selection,
             step: None,
             before: None,
+            keep_before: false, // a `Then` sets it (`Command::edits`)
             join: Step::New,
         };
         command.run(&mut cx);

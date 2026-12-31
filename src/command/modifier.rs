@@ -70,6 +70,10 @@ impl<A: SelectionOp, G: Guard, B: SelectionOp> SelectionOp for When<A, G, B> {
 }
 
 impl<A: SelectionOp, G: Guard, B: SelectionOp> Command for When<A, G, B> {
+    fn edits(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         run_each(self, cx);
@@ -111,6 +115,10 @@ impl<A: SelectionOp, B: SelectionOp> SelectionOp for Fallback<A, B> {
 }
 
 impl<A: SelectionOp, B: SelectionOp> Command for Fallback<A, B> {
+    fn edits(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         run_each(self, cx);
@@ -149,6 +157,10 @@ impl<A: SelectionOp> SelectionOp for Times<A> {
 }
 
 impl<A: SelectionOp> Command for Times<A> {
+    fn edits(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         run_each(self, cx);

@@ -28,6 +28,10 @@ impl SelectionOp for Collapse {
 }
 
 impl Command for Collapse {
+    fn edits(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         run_each(self, cx);
@@ -49,6 +53,10 @@ impl SelectionOp for Stay {
 }
 
 impl Command for Stay {
+    fn edits(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn run(&self, _cx: &mut Run<'_>) {}
 }

@@ -52,6 +52,16 @@ pub trait Command: sealed::Sealed {
     #[doc(hidden)]
     fn run(&self, cx: &mut Run<'_>);
 
+    /// Whether the command can change the text. [`then`](Self::then)
+    /// asks its second part: if that edits, the engine keeps a copy of
+    /// the selection before the first op, for the undo step; if not, ops
+    /// change the selection in place and nothing is copied. Asked inside
+    /// the concrete type, so it is a constant, not a call. Required, not
+    /// defaulted: a command that edits and says otherwise would undo to
+    /// the wrong selection.
+    #[doc(hidden)]
+    fn edits(&self) -> bool;
+
     /// This command, then `next` on the text and the selection it left: one
     /// command, one undo step. vim `dw` is a motion then a delete, an
     /// auto-pair an insert then a motion.
@@ -108,6 +118,10 @@ pub trait Command: sealed::Sealed {
 impl<C: Command + ?Sized> sealed::Sealed for &C {}
 
 impl<C: Command + ?Sized> Command for &C {
+    fn edits(&self) -> bool {
+        (**self).edits()
+    }
+
     fn run(&self, cx: &mut Run<'_>) {
         (**self).run(cx);
     }
@@ -189,6 +203,10 @@ pub struct WithStep<C>(pub C, pub Step);
 impl<C: Command> sealed::Sealed for WithStep<C> {}
 
 impl<C: Command> Command for WithStep<C> {
+    fn edits(&self) -> bool {
+        self.0.edits()
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
         self.0.run(cx);
@@ -204,8 +222,15 @@ pub struct Then<A, B>(pub A, pub B);
 impl<A: Command, B: Command> sealed::Sealed for Then<A, B> {}
 
 impl<A: Command, B: Command> Command for Then<A, B> {
+    fn edits(&self) -> bool {
+        self.0.edits() || self.1.edits()
+    }
+
     #[inline]
     fn run(&self, cx: &mut Run<'_>) {
+        // An edit after an op needs the selection from before that op,
+        // for the undo step. Known from the types: no call at run time.
+        cx.keep_before |= self.1.edits();
         self.0.run(cx);
         self.1.run(cx);
     }
@@ -224,13 +249,13 @@ impl<A: Command, B: Command> Command for Then<A, B> {
 #[inline(never)]
 fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let text: &PieceTree = cx.text;
-    let new = cx.selection.transform(|s| op.apply(text, s));
-    let old = std::mem::replace(cx.selection, new);
-    // Keep the selection the command started with, for its undo step:
-    // moved, not copied; a command without edits just drops it later.
-    if cx.before.is_none() && cx.step.is_none() {
-        cx.before = Some(old);
+    // The selection the command started with, for its undo step: only
+    // if an edit may follow, and only once, before the first op.
+    if cx.keep_before && cx.before.is_none() && cx.step.is_none() {
+        cx.before = Some(cx.selection.clone());
     }
+    // In place, and the op called here only (see `transform_in_place`).
+    cx.selection.transform_in_place(|s| op.apply(text, s));
 }
 
 /// The document's state while a command runs: what the ops read and
@@ -246,6 +271,9 @@ pub struct Run<'a> {
     /// The selection the command started with, once an op replaced it
     /// (`None`: it is still `selection`): what undo goes back to.
     pub(crate) before: Option<Selection>,
+    /// Whether to keep `before` at all: an edit follows an op
+    /// ([`Command::edits`], set by `Then`).
+    pub(crate) keep_before: bool,
     /// How the step is to be recorded ([`Command::step`]).
     pub(crate) join: Step,
 }

@@ -117,3 +117,32 @@ fn region_after(text: &str, region: Region, command: impl Command) -> Region {
 fn regions_of(doc: &TestDoc) -> Vec<Region> {
     doc.selection().iter().copied().collect()
 }
+
+#[test]
+fn a_command_edits_if_any_part_of_it_does() {
+    assert!(!go(Right).edits());
+    assert!(!go(Left).when(is_cursor).otherwise(collapse(Start)).times(2).edits());
+    assert!(!go(Right).then(go(Left)).step(Step::Join).edits());
+    assert!(insert("x").edits() && delete().edits());
+    assert!(go(Left).extend().when(is_cursor).then(delete()).edits()); // Backspace
+    assert!(insert("()").then(go(Left)).edits());
+    let boxed: Box<dyn Command> = Box::new(insert("x"));
+    let by_ref: &dyn Command = &*boxed; // through `impl Command for &C`
+    assert!(Command::edits(&by_ref));
+}
+
+#[test]
+fn a_motion_before_an_edit_still_undoes_to_where_the_command_began() {
+    let mut doc = TestDoc::from_str("abc");
+    doc.set_selection(Selection::cursor(2));
+    doc.run(go(Left).extend().when(is_cursor).then(delete())).unwrap(); // Backspace
+    assert_eq!(doc.text().to_string(), "ac");
+    doc.undo().unwrap();
+    assert_eq!(doc.selection(), &Selection::cursor(2));
+    // Nested: the outer `then`'s second part edits after a motion.
+    let extend_left = go(Left).extend();
+    doc.run(go(Right).then(extend_left.then(delete()))).unwrap();
+    assert_eq!(doc.text().to_string(), "ab");
+    doc.undo().unwrap();
+    assert_eq!(doc.selection(), &Selection::cursor(2));
+}
