@@ -173,24 +173,44 @@ impl Selection {
     /// and so are its ends. A cursor is a single position and goes with
     /// the starts, which map `After`.
     pub fn map(&self, patch: &Patch) -> Option<Self> {
-        if let Regions::One(old) = self.regions {
-            return map_one(old, patch).map(Self::single);
-        }
-        let mut starts: Vec<usize> = self.iter().map(Region::start).collect();
-        let mut ends: Vec<usize> = self
-            .iter()
-            .filter(|s| !s.is_cursor())
-            .map(Region::end)
-            .collect();
-        patch.map_positions(&mut starts, Assoc::After)?;
-        patch.map_positions(&mut ends, Assoc::Before)?;
+        let mut new = self.clone();
+        new.map_in_place(patch)?;
+        Some(new)
+    }
 
-        let mut ends = ends.into_iter();
-        let marked = self.iter().zip(starts).enumerate().map(|(i, (old, start))| {
-            let new = rebuilt(old, start, || ends.next().expect("one end per non-cursor region"));
-            (new, i == self.primary)
+    /// `map` on this selection itself, which is left as it was if it
+    /// reaches past the document: nothing is copied, and nothing
+    /// allocated unless regions collide after it.
+    ///
+    /// Regions are sorted and only touch, so the starts and ends in
+    /// order (start, end, start, end, …) ascend, and one walk over the
+    /// patch maps them all, each with its own `Assoc`. Where an end and
+    /// the next start meet, the end (`Before`) comes first, as the walk
+    /// needs.
+    pub(crate) fn map_in_place(&mut self, patch: &Patch) -> Option<()> {
+        // The last region ends furthest: if it fits, everything does.
+        if self.as_slice().last().is_some_and(|last| last.end() > patch.len_before()) {
+            return None;
+        }
+        if let Regions::One(region) = &mut self.regions {
+            *region = map_one(*region, patch);
+            return Some(());
+        }
+        let positions = self.as_mut_slice().iter_mut().flat_map(|region| {
+            let (cursor, backward) = (region.is_cursor(), region.is_backward());
+            region.goal = None; // mapped regions forget their column
+            let Region { anchor, head, .. } = region;
+            let (start, end) = if backward { (head, anchor) } else { (anchor, head) };
+            // A cursor's two ends are one position, which goes `After`.
+            let end_assoc = if cursor { Assoc::After } else { Assoc::Before };
+            [(start, Assoc::After), (end, end_assoc)]
         });
-        Some(Self::normalized(marked.collect()))
+        patch.map_sorted(positions);
+        if !self.is_normal() {
+            let marked = self.iter().enumerate().map(|(i, s)| (*s, i == self.primary));
+            *self = Self::normalized(marked.collect());
+        }
+        Some(())
     }
 
     /// The set of `marked` regions (`true` marks the primary; exactly
@@ -259,28 +279,22 @@ impl Default for Selection {
     }
 }
 
-/// `old` mapped through `patch` on its own, as `Selection::map` maps
-/// each region, with no vectors to allocate.
-fn map_one(old: Region, patch: &Patch) -> Option<Region> {
-    let mut start = [old.start()];
-    patch.map_positions(&mut start, Assoc::After)?;
-    let mut end = [old.end()];
-    if !old.is_cursor() {
-        patch.map_positions(&mut end, Assoc::Before)?;
-    }
-    Some(rebuilt(&old, start[0], || end[0]))
-}
 
-/// The region `old` becomes with its start mapped to `start`: a cursor
-/// there, or a range to its mapped end (read only for a range),
-/// pointing the way `old` points. Without a goal.
-fn rebuilt(old: &Region, start: usize, end: impl FnOnce() -> usize) -> Region {
+/// `old` mapped through `patch` on its own (it fits), as
+/// `Selection::map_in_place` maps each region: two one-position walks,
+/// cheaper for one region than the general walk over pairs.
+fn map_one(old: Region, patch: &Patch) -> Region {
+    let mut start = [old.start()];
+    patch.map_positions(&mut start, Assoc::After).expect("it fits");
     if old.is_cursor() {
-        Region::cursor(start)
-    } else if old.is_backward() {
-        Region::new(end(), start)
+        return Region::cursor(start[0]);
+    }
+    let mut end = [old.end()];
+    patch.map_positions(&mut end, Assoc::Before).expect("it fits");
+    if old.is_backward() {
+        Region::new(end[0], start[0])
     } else {
-        Region::new(start, end())
+        Region::new(start[0], end[0])
     }
 }
 

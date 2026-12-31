@@ -88,41 +88,46 @@ impl Patch {
             return None;
         }
         debug_assert!(positions.is_sorted(), "positions must be sorted");
+        self.map_sorted(positions.iter_mut().map(|pos| (pos, assoc)));
+        Some(())
+    }
 
+    /// The walk of `map_positions`, each position with its own `Assoc`:
+    /// a selection's starts and ends, in order, mapped in place. The
+    /// positions must be ascending and none past `len_before()` (not
+    /// checked here); at one position, `Before` ones come first.
+    pub(crate) fn map_sorted<'p>(&self, positions: impl Iterator<Item = (&'p mut usize, Assoc)>) {
         let mut old = 0; // start of the current op in the old document
         let mut new = 0; // start of the current op in the new document
         // The positions not mapped yet; the first one is the next to map.
-        let mut rest = positions.iter_mut().peekable();
+        let mut rest = positions.peekable();
         for op in self.ops() {
             match op {
                 Operation::Retain(n) => {
                     // Map every position inside this op, then move on.
-                    while let Some(pos) = rest.next_if(|pos| **pos < old + n) {
+                    while let Some((pos, _)) = rest.next_if(|(pos, _)| **pos < old + n) {
                         *pos = new + (*pos - old);
                     }
                     old += n;
                     new += n;
                 }
                 Operation::Delete(n) => {
-                    while let Some(pos) = rest.next_if(|pos| **pos < old + n) {
+                    while let Some((pos, _)) = rest.next_if(|(pos, _)| **pos < old + n) {
                         *pos = new;
                     }
                     old += n;
                 }
                 Operation::Insert(text) => {
-                    if assoc == Assoc::Before {
-                        while let Some(pos) = rest.next_if(|pos| **pos == old) {
-                            *pos = new;
-                        }
+                    while let Some((pos, _)) = rest.next_if(|(pos, assoc)| **pos == old && *assoc == Assoc::Before) {
+                        *pos = new;
                     }
                     new += text.len();
                 }
             }
         }
         // Whatever is left is the end of the document.
-        for pos in rest {
+        for (pos, _) in rest {
             *pos = new;
         }
-        Some(())
     }
 }

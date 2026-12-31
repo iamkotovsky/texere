@@ -75,7 +75,7 @@ impl Document {
         let now = self.version();
         if tracked.version != now {
             for patch in self.log.since(tracked.version)? {
-                tracked.selection = tracked.selection.map(patch).expect("a tracked selection fits the text it is stamped with");
+                tracked.selection.map_in_place(patch).expect("a tracked selection fits the text it is stamped with");
             }
             tracked.version = now;
         }

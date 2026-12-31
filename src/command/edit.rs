@@ -115,12 +115,17 @@ fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     if patch.is_identity() {
         return;
     }
-    let after = cx.selection.map(&patch).expect("the selections fit the text");
-    let old = std::mem::replace(cx.selection, after);
-    // Before: what the command started with (moved, not copied). After: a
-    // placeholder, set when the command ends (`Document::run`), since
+    // Before: what the command started with: kept by an earlier op, or
+    // copied now for the command's first change; a later change joins
+    // the step, which ignores its before (`Transaction::merge`). After:
+    // a placeholder, set when the command ends (`Document::run`), since
     // later ops may still move the selection.
-    let before = cx.before.take().unwrap_or(old);
+    let before = match cx.before.take() {
+        Some(before) => before,
+        None if cx.step.is_none() => cx.selection.clone(),
+        None => Selection::placeholder(),
+    };
+    cx.selection.map_in_place(&patch).expect("the selections fit the text");
     let change = Transaction::new(text, patch, before, Selection::placeholder())
         .expect("the patch was made for this text");
     cx.text.apply(change.patch()).expect("the patch was made for this text");
