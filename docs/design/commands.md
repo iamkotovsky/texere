@@ -22,19 +22,18 @@ Decisions: [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md) mechani
                 ┌──────────────────────────────────────────────────┐
   the editor    │ keymap: Key → Command      (vim / helix / CUA)   │
                 └───────────────────────┬──────────────────────────┘
-                                        │ doc.run(command)
+                                        │ doc.run(&mut view, command)
   ┌─────────────────────────────────────▼────────────────────────────┐
-  │ document    Document: text + selections + history; run, undo,    │
-  │             redo, save marker. The one place that changes state. │
+  │ document    Document: text + history + change log; tracked       │
+  │             selections; run, undo, redo. Changes state, alone.   │
   ├──────────────────────────────────────────────────────────────────┤
   │ command     the builders (go, insert, delete, …), modifiers      │
   │             (when, otherwise, fallback, times), then, step, and  │
-  │             the engine that runs a command over every selection  │
+  │             the engine that runs a command over every region     │
   ├────────────────────┬──────────────────────┬──────────────────────┤
   │ selection          │ history              │ text                 │
-  │ Selection,         │ Transaction, History │ PieceTree, Scanner   │
-  │ SelectionSet,      │ (lazy groups)        │                      │
-  │ map, merge         │                      │                      │
+  │ Selection, Region, │ Transaction, History │ PieceTree, Scanner   │
+  │ map, merge         │ (lazy groups)        │                      │
   ├────────────────────┴──────────────────────┴──────────────────────┤
   │ change      Patch, Edit: the currency between all layers         │
   └──────────────────────────────────────────────────────────────────┘
@@ -48,47 +47,51 @@ an `Iterator`), `prev` and `offset`. Seeking costs O(log n) once;
 after that each char is O(1): inside a chunk it's a pointer bump,
 crossing to another piece in the same leaf is O(1), and to another
 leaf a seek from the root. Nothing is allocated, and a scanner is
-small (80 bytes), so motions make one per selection.
+small (80 bytes), so motions make one per region.
 
 Not "Cursor": in this API a cursor is the caret (`Selection::cursor`,
-`add_cursor`).
+`Region::cursor`).
 
 **Patterns** say what a rule looks for: a `char` (`until('\n')`), or
 any `Fn(char) -> bool` (`over(char::is_whitespace)`).
 
 ## A command is a description, run in one pass
 
-Like iterators: building a chain does nothing yet. `doc.run(cmd)`
+Like iterators: building a chain does nothing yet. `doc.run(&mut view, cmd)`
 consumes it, the way `collect()` consumes an iterator.
 
 ```text
 iterator:  source       →  adapters (map, filter)  →  consumer (collect)
-command:   selections   →  ops (motions, edits)    →  doc.run
+command:   regions      →  ops (motions, edits)    →  doc.run
 ```
 
 A command is made of **ops**, of two kinds:
 
-| op | per selection, it… | the text |
+| op | per region, it… | the text |
 |---|---|---|
-| **selection op** | scans and returns a new selection | unchanged |
-| **edit op** | returns an optional `Edit` (a range plus new text) | one `Patch` for all selections |
+| **selection op** | scans and returns a new region | unchanged |
+| **edit op** | returns an optional `Edit` (a range plus new text) | one `Patch` for all regions |
 
 `then` joins commands. The engine runs the ops in order:
 
 ```text
+catch the view's selection up (one compare if current)
 for each op:
-    selection op: for each selection: seek a Scanner, scan → new selection
-                  then normalize (sort, merge)
-    edit op:      for each selection: → Option<Edit>
-                  → one Patch → apply to the text → map the selections
+    selection op: for each region, in place: seek a Scanner, scan
+                  then merge, only if regions now collide
+    edit op:      for each region: → Option<Edit>
+                  → one Patch → apply to the text → map the regions in place
 the patches of all edit ops → composed into ONE undo step
-return that step's patch, or None if the text didn't change
+return whether the text changed (the patch: last_patch)
 ```
 
 So one `doc.run` is one undo step at most, however many ops it has.
-The step goes from the selections the command started with to the
-ones it ended with: undo of a Backspace built from parts gives back
-the cursor, not the char it selected on the way.
+The step goes from the selection the command started with to the one
+it ended with: undo of a Backspace built from parts gives back the
+cursor, not the char it selected on the way. That first selection is
+copied only when an edit follows an op in the same command: `then`
+asks its second part (`Command::edits`, a constant in the concrete
+type), and otherwise ops change the selection with nothing copied.
 
 ## Terms and grammar
 
@@ -99,8 +102,8 @@ From small to large:
 | **Pattern** | what to look for, one char at a time | `char` → bool | `'x'`, `char::is_whitespace` |
 | **Rule** | one instruction that moves a scanner | position → position, or *fails* | `.by(n)`, `.over(p)`, `.until(p)`, `.through(p)` |
 | **Motion** | where to go: a **heading** plus rules in order | position → position, or fails | `go(Right).over(blank).over(word)`, `go(LineEnd)` |
-| **Action** | which end of the selection the motion moves, and what happens to the other end | (selection, motion) → selection | *move* (default), `.extend()`, `.select()`, `.on(Start)` |
-| **Op** | one thing done to every selection | per selection: a new selection, or an edit | a motion with its action, `collapse(Start)`, `insert("x")`, `delete()` |
+| **Action** | which end of the region the motion moves, and what happens to the other end | (region, motion) → region | *move* (default), `.extend()`, `.select()`, `.on(Start)` |
+| **Op** | one thing done to every region | per region: a new region, or an edit | a motion with its action, `collapse(Start)`, `insert("x")`, `delete()` |
 | **Modifier** | changes *when* or *how often* a selection op applies | op → op | `.when(guard)`, `.otherwise(op)`, `.fallback(op)`, `.times(n)` |
 | **Command** | ops in order, joined by `.then`; what `doc.run` executes; at most one undo step | document → document | `go(Left).select().then(delete())` |
 
@@ -110,9 +113,9 @@ Supporting words:
   text order (in right-to-left text, `Right` still means "towards the
   end of the text"); a **target**, `LineStart`, `LineEnd`,
   `TextStart`, `TextEnd`, a jump; or `Up`/`Down`, by lines.
-- **Side:** an end of a selection. `Start`/`End` go by text order;
+- **Side:** an end of a region. `Start`/`End` go by text order;
   `Head`/`Anchor` by role.
-- **Guard:** a test on one selection: `is_cursor`, `is_selection`, any
+- **Guard:** a test on one region: `is_cursor`, `is_selection`, any
   `Fn(&Selection) -> bool`.
 
 How they connect:
@@ -153,15 +156,15 @@ The semantics:
 4. **Ops in a chain run in order; each sees the result of the one
    before**, the text included: in `insert("()").then(go(Left))` the
    motion runs on the text after the insert, on the mapped cursor.
-5. **A motion is all or nothing, per selection.** If one of its rules
-   fails (`until('x')` with no `x` ahead), that selection stays where
+5. **A motion is all or nothing, per region.** If one of its rules
+   fails (`until('x')` with no `x` ahead), that region stays where
    it was.
-6. **Guards are checked *before* an op**, on each selection as it is at
+6. **Guards are checked *before* an op**, on each region as it is at
    that point. `.when(g)` runs the op where `g` holds and leaves the
-   other selections untouched (not `filter`: nothing is dropped);
+   other regions untouched (not `filter`: nothing is dropped);
    `.otherwise(op)` runs for the rest, so `g` is checked once.
 7. **`fallback` is checked *after* an op:** wherever the op left a
-   selection unchanged (the same anchor and head; the goal column
+   region unchanged (the same anchor and head; the goal column
    doesn't count), the fallback op runs on it as it was.
 8. **Repetition on three levels.** `.by(n)` is a *rule*: step `n`
    chars, or lines for `Up`/`Down`. `.repeat(n)` repeats a *motion's
@@ -250,13 +253,13 @@ selection (CUA ← on a selection, vim's `Esc` in visual mode).
 ## Edit ops
 
 ```rust
-insert("x")      // replace each selection with "x"; a cursor inserts it (typing)
-delete()         // delete each selection (cursors: nothing)
+insert("x")      // replace each region with "x"; a cursor inserts it (typing)
+delete()         // delete each region (cursors: nothing)
 ```
 
 `insert` takes any `S: AsRef<str>`: a `&'static str` in a keymap, a
 `String` built at runtime. An edit op makes at most one edit per
-selection, inside it, so the edits never overlap. An edit that reaches
+region, inside it, so the edits never overlap. An edit that reaches
 further (Backspace takes the char *before* a cursor) is a selection op
 first and the edit after it, which is how operators work in vim:
 
@@ -271,20 +274,21 @@ go(LineEnd).then(insert("\n"))                 // vim o (open a line below)
 | combinator | on | meaning | example |
 |---|---|---|---|
 | `a.then(b)` | any command | `a`, then `b` on the result; two passes, merged in between | `go(…).select().then(delete())` |
-| `a.when(g)` | selection op | `a` only where `g` holds; other selections untouched | Backspace below |
+| `a.when(g)` | selection op | `a` only where `g` holds; other regions untouched | Backspace below |
 | `a.when(g).otherwise(b)` | selection op | `a` where `g` holds, `b` elsewhere | CUA ← below |
 | `a.fallback(b)` | selection op | `a`; where it changed nothing, `b` | smart Home below |
 | `a.times(n)` | selection op | the op `n` times on each selection | `n` presses of ↓ |
 | `m.repeat(n)` | motion that steps | its rules `n` times, as one motion | vim `3w` |
 | `cmd.step(s)` | any command | `Step::New` (default) or `Step::Join` | typing |
 
-A modified op is still one pass over the selections, merged once at
-the end. `when` is not `filter`: the other selections are kept, just
+A modified op is still one pass over the regions, merged once at
+the end. `when` is not `filter`: the other regions are kept, just
 not changed by `a`.
 
 ## A gallery: the same building blocks, different editors
 
-The word and blank classes are the editor's:
+`view` is a tracked selection (`let mut view = doc.track(…)?`); the
+`Result`s are left out. The word and blank classes are the editor's:
 
 ```rust
 let blank = |c: char| c == ' ' || c == '\t';
@@ -301,55 +305,55 @@ let word_left = go(Left).over(blank).over(word);
 let left = go(Left).when(is_cursor).otherwise(collapse(Start));
 let right = go(Right).when(is_cursor).otherwise(collapse(End));
 
-doc.run(&left);                          // ←
-doc.run(go(Left).extend());              // Shift+←
-doc.run(&word_right);                    // Ctrl+→
-doc.run(word_right.extend());            // Shift+Ctrl+→
-doc.run(go(Down));                       // ↓, in the goal column
-doc.run(go(Up).or_end());                // ↑, on the first line to the start
-doc.run(go(LineEnd));                    // End
+doc.run(&mut view, &left);               // ←
+doc.run(&mut view, go(Left).extend());   // Shift+←
+doc.run(&mut view, &word_right);         // Ctrl+→
+doc.run(&mut view, word_right.extend()); // Shift+Ctrl+→
+doc.run(&mut view, go(Down));            // ↓, in the goal column
+doc.run(&mut view, go(Up).or_end());     // ↑, on the first line to the start
+doc.run(&mut view, go(LineEnd));         // End
 
 // smart Home: first non-blank; if already there, column 0
-doc.run(go(LineStart).over(blank).fallback(go(LineStart)));
+doc.run(&mut view, go(LineStart).over(blank).fallback(go(LineStart)));
 
 // Backspace: a cursor deletes the char before it, a selection itself
-doc.run(go(Left).select().when(is_cursor).then(delete()));
+doc.run(&mut view, go(Left).select().when(is_cursor).then(delete()));
 
 // Ctrl+Backspace: delete to the start of the word
-doc.run(word_left.select().when(is_cursor).then(delete()));
+doc.run(&mut view, word_left.select().when(is_cursor).then(delete()));
 
-doc.run(insert("a"));                    // typing
-doc.run(insert("b").step(Step::Join));   // within a word: one undo step
-doc.run(insert(clipboard));              // paste: a new step
+doc.run(&mut view, insert("a"));         // typing
+doc.run(&mut view, insert("b").step(Step::Join));   // within a word: one undo step
+doc.run(&mut view, insert(clipboard));   // paste: a new step
 ```
 
 ### vim (normal mode)
 
 ```rust
 let w = go(Right).over(word).over(char::is_whitespace);  // to the next word start
-doc.run(w.repeat(3));                                     // 3w: one motion
-doc.run(w.select().then(delete()));                       // dw
-doc.run(w.repeat(3).select().then(delete()));             // d3w: one delete
-doc.run(go(Right).select().then(delete()));               // x
-doc.run(go(Down).by(5));                                  // 5j
-doc.run(go(LineEnd).then(insert("\n")));                  // o
+doc.run(&mut view, w.repeat(3));                          // 3w: one motion
+doc.run(&mut view, w.select().then(delete()));            // dw
+doc.run(&mut view, w.repeat(3).select().then(delete()));  // d3w: one delete
+doc.run(&mut view, go(Right).select().then(delete()));    // x
+doc.run(&mut view, go(Down).by(5));                       // 5j
+doc.run(&mut view, go(LineEnd).then(insert("\n")));       // o
 // insert mode: one undo step for the whole session
-doc.run(insert("h"));                      // the first key after `i`
-doc.run(insert("i").step(Step::Join));     // every key after it, until Esc
+doc.run(&mut view, insert("h"));           // the first key after `i`
+doc.run(&mut view, insert("i").step(Step::Join));     // every key after it, until Esc
 ```
 
 ### helix / kakoune (select, then act)
 
 ```rust
-doc.run(go(Right).over(word).over(blank).select());             // w: selects the word
-doc.run(go(LineStart).then(go(Right).through('\n').extend()));  // x: select the line
-doc.run(delete());                                              // d: act on the selection
+doc.run(&mut view, go(Right).over(word).over(blank).select());  // w: selects the word
+doc.run(&mut view, go(LineStart).then(go(Right).through('\n').extend()));  // x: select the line
+doc.run(&mut view, delete());                                   // d: act on the selection
 ```
 
 ### Emacs
 
 ```rust
-doc.run(go(LineEnd).select().then(delete()));   // C-k (the kill ring is the editor's)
+doc.run(&mut view, go(LineEnd).select().then(delete()));   // C-k (the kill ring is the editor's)
 ```
 
 ## Undo steps: `Step::New` / `Step::Join`
@@ -358,7 +362,7 @@ Every command that changes the text is one undo step: a new one by
 default, or joined to the last with `.step(Step::Join)`. The caller
 decides what *should* be one step; history decides what *can* be, and
 records a new step instead when a join makes no sense: after an undo,
-when the selections moved in between (the last step didn't end where
+when the selection moved in between (the last step didn't end where
 this one starts), or when the last step ends at the save point
 ([ADR 16](../adr/0016-the-caller-decides-undo-steps.md)).
 
@@ -378,12 +382,23 @@ undo, a new step, a save).
   has a type like `Go<Right, Over<F>, Extend>`, as
   `iter.filter(f).map(g)` has `Map<Filter<Iter, F>, G>`; the compiler
   builds one loop for the whole chain, as fast as a hand-written one.
-- **Per selection:** one seek, O(log n), and no allocation: a motion
+- **Per region:** one seek, O(log n), and no allocation: a motion
   reads through a small scanner, and patterns don't collect text.
+- **Each op's loop is compiled once, as its own function**
+  (`run_each`, `edit_each`, never inlined), and the op is called in
+  one place inside it, so it inlines there. A static call and a
+  `dyn Command` call reach the same code: a command costs the same
+  alone, in a big program and through a keymap, within 3% or 2 ns.
+  Inlined into its callers instead, the loop was as fast as the
+  program around it let it be, 5–11% apart from one program to
+  another ([benchmarks](../benchmarks.md#the-loop-as-a-boundary-2026-12-31)).
+- **The selection changes in place,** with no allocation for one
+  region, and merges only where regions collide
+  ([selection](selection.md#changed-in-place)).
 - **One edit op is one `Patch`,** built from the sorted,
   non-overlapping edits in one pass.
 - **A command can be stored as `Box<dyn Command>`** and run by
-  reference (`doc.run(&*command)`): one virtual call per run, while
+  reference (`doc.run(&mut view, &*command)`): one virtual call per run, while
   its per-char loops stay compiled inside the concrete type
   ([ADR 17](../adr/0017-runtime-commands-dynamic-outside-static-inside.md)).
 

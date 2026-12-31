@@ -54,7 +54,7 @@ region at a time; but only a `Selection` is tracked and edited.
   parts.
 - `SelectionOp::apply` and guards take a `Region`; history stores
   `Selection`s.
-- See the [sketch](../design/sketch-caller-owned-selections.md).
+- See [selection](../design/selection.md) and [document](../design/document.md) (the sketch it began as is in git history).
 
 ## Addendum (2026-12-31): the loop as a boundary
 One kind of selection was not enough: a command run through

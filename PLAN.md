@@ -45,8 +45,8 @@ and *how* live in the docs:
   point, char-boundary navigation, `clip`, `apply(&Patch)`, lanes.
 - [x] **text, piece tree**: a B-tree with `Metrics`, the table's API plus
   `compact()`, `line_of`, `line_start`, `line_range`.
-- [x] **selection**: `Selection` with a goal column, `SelectionSet`,
-  merge rules, mapping, `edits`, `transform`.
+- [x] **selection**: `Region` with a goal column, `Selection` (one or
+  more regions), merge rules, mapping, `edits`, `transform`.
 - [x] **history**: `Transaction`, linear `History`, grouping, saved
   marker, size limit in bytes.
 - [x] **document**: editing, undo/redo with grouping (word boundaries,
@@ -109,8 +109,9 @@ write and still fast ([commands](docs/design/commands.md)).
   with (kept, not copied), redo to where it ended; a `prelude`.
 - [x] `Step::New`/`Join`: `.step(…)` on every command, joins refused by
   history as before (an undo, a cursor moved, the save point).
-- [ ] Backspace from parts is 16% over budget with one cursor (one
-  extra pass): try a `SelectionSet` with one selection inline.
+- [x] Backspace from parts was 16% over budget with one cursor (one
+  extra pass): one region inline, everything in place (ADR 23): 386 ns
+  for Backspace + undo, from 507.
 - [x] Remove the old commands from `Document` (`move_*`, `delete_*`,
   `insert`, `paste`, `break_group`) and `MAX_GROUP_EDITS` with the word
   rule; their tests now build the keys from commands.
@@ -131,11 +132,14 @@ write and still fast ([commands](docs/design/commands.md)).
 
 ## Later
 
-- [ ] Telling the editor what changed: a versioned change log
-  (`version`, `changes_since`), and what `run` returns besides the
-  patch (whether the command had an effect: vim macros stop when `fw`
-  finds nothing)
-  ([ADR 18](docs/adr/0018-a-change-log-instead-of-callbacks.md)).
+- [x] Telling the editor what changed: a versioned change log
+  (`version`, `changes_since`), and selections owned by the caller,
+  tracked through it, one kind of them
+  ([ADR 18](docs/adr/0018-a-change-log-instead-of-callbacks.md),
+  [22](docs/adr/0022-caller-owned-selections.md),
+  [23](docs/adr/0023-a-selection-is-a-set-of-regions.md)).
+- [ ] What `run` returns besides whether the text changed (whether the
+  command had an effect: vim macros stop when `fw` finds nothing).
 - [ ] More command vocabulary, sketched in the first design of
   `docs/design/commands.md` (see its git history):
   - patterns: strings (`"fn "`, via a `Scanner::starts_with`), sets of
@@ -152,9 +156,9 @@ write and still fast ([commands](docs/design/commands.md)).
   - the escape hatch: a closure form of each op (`motion(|s| …)`,
     `select_with`, `edit_with`, `over_with`), with `Scanner` line
     methods for them;
-  - a dry run, `preview(cmd) -> SelectionSet`, to show where a motion
+  - a dry run, `preview(cmd) -> Selection`, to show where a motion
     would go.
-- [ ] The engine: one scanner for all selections, seeking forward from
+- [ ] The engine: one scanner for all regions, seeking forward from
   the previous one instead of from the root.
 - [ ] `presets`: a CUA command set built on the public API, a word
   definition, `TypingGroups` (the word-boundary undo rule).

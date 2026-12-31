@@ -64,4 +64,4 @@ value they are given (a single `Selection` gets the step's primary).
 - Two views typing in turns make separate undo steps (a join must
   start where the last step ended); undoing in one view a step made
   in another moves that view's selections to the step's.
-- See the [sketch](../design/sketch-caller-owned-selections.md).
+- See [document](../design/document.md) (the sketch it began as is in git history).

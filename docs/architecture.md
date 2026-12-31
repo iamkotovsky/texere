@@ -9,10 +9,10 @@ through the layers, and how errors are handled.
 texere
 ├── change/      Edit, Patch: build, apply, map_pos, invert, compose
 ├── text/        PieceTree, buffers, positions
-├── selection/   Selection { anchor, head, goal }, SelectionSet
+├── selection/   Region { anchor, head, goal }, Selection: one or more regions
 ├── history/     Transaction, History (undo/redo, grouping)
 ├── command/     Command: motions, modifiers, edit ops, then, step; the engine
-└── document/    Document = text + selections + history (editor-facing API)
+└── document/    Document = text + history + change log; tracked selections
 ```
 
 The design of each layer is in [`design/`](design/): [text](design/text.md),
@@ -36,7 +36,7 @@ src/
 ├── change/
 │   ├── edit.rs           Edit, Patch::from_edits
 │   ├── apply.rs          apply, invert
-│   ├── map.rs            Assoc, map_pos, map_positions
+│   ├── map.rs            Assoc, map_pos, map_positions, map_sorted
 │   ├── compose.rs        compose
 │   ├── error.rs          ApplyError, EditError
 │   ├── source.rs         TextSource (read access for from_edits / invert)
@@ -59,11 +59,11 @@ src/
 │       ├── invariants.rs check_invariants (tests only)
 │       ├── tests.rs      shared test helpers
 │       └── tests/        one file per concept, and props.rs
-├── selection.rs          Selection: anchor, head, goal; mapping
+├── selection.rs          Region: anchor, head, goal; mapping
 ├── selection/
-│   ├── set.rs            SelectionSet: sorted, merged, one primary
+│   ├── set.rs            Selection: regions sorted, merged, one primary, in place
 │   ├── tests.rs          shared test helpers
-│   └── tests/            selection, set, goal, set_map, typing, props
+│   └── tests/            region, set, goal, set_map, typing, props
 ├── history.rs            History: record, undo/redo, limit, saved state
 ├── history/
 │   ├── transaction.rs    Transaction: a change, its inverse, selections
@@ -83,14 +83,19 @@ src/
 │   ├── edit.rs           insert, delete
 │   ├── tests.rs          shared test helpers, the rule model
 │   └── tests/            one file per concept
-├── document.rs           Document: run, undo/redo, selections
+├── document.rs           Document: run, undo/redo, versions
 └── document/
+    ├── log.rs            Version, ChangeLog, LogError
+    ├── tracked.rs        Tracked: track, current, snap, catching up
+    ├── test_doc.rs       TestDoc: a document with one tracked view (tests only)
     ├── tests.rs          shared helpers, the CUA keys made of commands
-    └── tests/            edit, steps, selections, chars, lines, home_end, props
+    └── tests/            edit, steps, selections, chars, lines, home_end,
+                          log, tracked, props
 benches/
 ├── common/mod.rs         Doc trait over tree, ropey, crop
 ├── text.rs               synthetic workloads
 ├── document.rs           commands through Document, history groups
+├── mixed.rs              the same commands in a program that also runs them through dyn
 └── traces.rs, traces/    real editing traces
 ```
 
@@ -100,15 +105,17 @@ The lower layers depend only on `change`, plus `history` on
 them together. The shared currency between layers is the `Patch`:
 
 ```
-doc.run(insert("!")) with 2 cursors
+doc.run(&mut view, insert("!")) with 2 cursors
         │
         ▼
-command:   one edit per selection → Patch::from_edits(&text, …)
+document: catch the view up (one compare if current)
+command:   one edit per region → Patch::from_edits(&text, …)
         ├──► history:   Transaction::new(&text, patch, …)   inverse read first
         ├──► text:      text.apply(&patch)
-        └──► selection: selections.map(&patch)
-document:  the step's selections after, then
-           history.record(step), or record_merged(step) for Step::Join
+        └──► selection: the view's regions mapped in place
+document:  the step's selection after, then
+           history.record(step), or record_merged(step) for Step::Join,
+           and the patch to the change log: other views catch up from it
 ```
 
 ## Errors: panic vs. Result

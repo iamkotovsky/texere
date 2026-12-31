@@ -59,4 +59,4 @@ the last version they saw and pull.
   puts the insert first (ADR 3). So anything holding positions catches
   up patch by patch, and the composed patch is for the text, which is
   the same either way. Property tests pin both.
-- See the [sketch](../design/sketch-caller-owned-selections.md#versions-and-the-change-log).
+- See [document](../design/document.md#versions-and-the-change-log) (the sketch it began as is in git history).
