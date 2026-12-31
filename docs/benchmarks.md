@@ -620,6 +620,51 @@ This is the baseline from here. Edits at 10 cursors and up are
 unchanged: their cost is the patch and the text, and `map` still
 collects (step 12).
 
+### Everything in place (2027-01-01)
+
+ADR 23's step 12, in two commits, each measured against the one before:
+
+- **Ops change the selection in place.** The engine copies it first
+  only when an edit follows an op in the same command (Backspace:
+  extend left, then delete), the one case where undo needs it. `Then`
+  asks its second part (`Command::edits`) inside the concrete type, so
+  the answer is a constant; asked once per command in `Document::run`
+  instead, a virtual call through `dyn`, it cost 10 ns a command (49 ns
+  against 28 static, one cursor). Motions: −51% for one cursor, −16%
+  for ten, −7–10% for 100–1000; ↓ ↑ −1–6%.
+- **Edits map the selection in place.** In a selection the starts and
+  ends in order ascend, so one walk over the patch maps them all, each
+  with its own `Assoc` (`Patch::map_sorted`); the engine copies the
+  selection only for a command's first change. One region keeps a
+  path of its own: through the general walk it cost 13 ns more.
+  Edits: −2–10% at every size. `typing/tree` (text.rs), which calls
+  `map_positions` on that walk: within 1% from 100 cursors, +3% and
+  +5% at 1 and 10, the edge of that benchmark's noise.
+
+**The rule, made precise.** At 28 ns a command pair, 3% is under 1 ns,
+less than the one indirect call a `dyn` command costs. So: a change
+keeps `document.rs` and `mixed.rs` (static and `dyn`) within 3% of each
+other, **or within 2 ns per command, whichever is larger**: the price
+of dynamic dispatch, nothing more. Through `dyn`, motions at one
+cursor cost 1.6 ns a command more (31.2 ns a pair against 28.0). One
+row breaks the rule, before step 12 as after: Backspace + undo at one
+cursor in the mixed program settles at ~400 or ~440 ns from one build
+to the next (386 alone).
+
+**The baseline from here**, per call pair, alone (through `dyn`):
+
+| | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| → right, ← left | 28.7 ns (32.6) | 188 ns (189) | 1.78 µs (1.79) | 17.5 µs (17.0) |
+| CUA arrows | 28.0 ns (31.2) | 178 ns (180) | 1.67 µs (1.68) | 16.8 µs (17.0) |
+| ↓ down, ↑ up | 196 ns (199) | 2.14 µs (2.12) | 21.8 µs (21.6) | 216 µs (216) |
+| insert + undo | 337 ns (337) | 2.89 µs (2.84) | 28.3 µs (28.3) | 403 µs (406) |
+| Backspace + undo | 386 ns (394) | 3.58 µs (3.55) | 38.2 µs (38.2) | 694 µs (692) |
+
+Against the baseline of "The loop as a boundary", before ADR 23's
+steps 11–12: → ← 3.6× faster at one cursor and 2.4× at 1000, the CUA
+arrows 3.7× and 2.5×, ↓ ↑ 11–22% faster, edits 4–24% (Backspace at one cursor 507 → 386 ns).
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see

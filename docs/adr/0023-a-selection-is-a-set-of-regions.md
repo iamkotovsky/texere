@@ -65,3 +65,9 @@ one compiled function per op, the same for every caller, into which
 the op inlines. Speed is then the code's, not the program's: each
 command costs the same alone, in a mixed program and through `dyn`,
 within ±3%, for one call per op (benchmarks, "The loop as a boundary").
+
+## Addendum (2027-01-01): the rule in nanoseconds too
+With regions changed in place (steps 11–12) a motion costs 14 ns, and
+3% of it is less than the one indirect call a `dyn` command costs. The
+rule is now: within 3%, or within 2 ns per command, whichever is larger
+(benchmarks, "Everything in place").

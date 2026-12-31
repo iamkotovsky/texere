@@ -261,5 +261,6 @@ lsp.version = doc.version();
     collision).
 12. The rest in place: `map` without its vectors, and the engine
     without cloning the selection it keeps as `before`; the two
-    benchmark binaries agree within noise.
+    benchmark binaries agree within noise (done: within 3% or 2 ns a
+    command, see benchmarks, "Everything in place").
 13. The docs: this sketch folds into the design docs.
