@@ -10,10 +10,10 @@
 //! ```
 //! use texere::command::{go, Right};
 //! use texere::document::Document;
-//! use texere::selection::Selection;
+//! use texere::selection::Region;
 //!
 //! let mut doc = Document::from_str("let x = 1;");
-//! let mut caret = doc.track(Selection::cursor(0)).unwrap();
+//! let mut caret = doc.track(Region::cursor(0)).unwrap();
 //! doc.run(&mut caret, go(Right).until('=')).unwrap(); // to just before the '='
 //! assert_eq!(doc.current(&mut caret).unwrap().head, 6);
 //! ```
@@ -34,7 +34,7 @@ pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
 use crate::history::Transaction;
-use crate::selection::{Selection, SelectionSet};
+use crate::selection::{Region, Selection};
 use crate::text::PieceTree;
 
 /// Something [`Document::run`](crate::document::Document::run) can run:
@@ -58,10 +58,10 @@ pub trait Command: sealed::Sealed {
     /// ```
     /// use texere::command::prelude::*;
     /// use texere::document::Document;
-    /// use texere::selection::Selection;
+    /// use texere::selection::Region;
     ///
     /// let mut doc = Document::from_str("");
-    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// let mut caret = doc.track(Region::cursor(0)).unwrap();
     /// doc.run(&mut caret, insert("()").then(go(Left))).unwrap();
     /// assert_eq!(doc.text().to_string(), "()");
     /// assert_eq!(doc.current(&mut caret).unwrap().head, 1); // between them
@@ -86,10 +86,10 @@ pub trait Command: sealed::Sealed {
     /// ```
     /// use texere::command::prelude::*;
     /// use texere::document::Document;
-    /// use texere::selection::Selection;
+    /// use texere::selection::Region;
     ///
     /// let mut doc = Document::from_str("");
-    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// let mut caret = doc.track(Region::cursor(0)).unwrap();
     /// doc.run(&mut caret, insert("h")).unwrap();      // `i`, then the first key
     /// doc.run(&mut caret, insert("i").step(Step::Join)).unwrap();
     /// doc.run(&mut caret, insert("!").step(Step::Join)).unwrap();
@@ -124,21 +124,21 @@ impl<C: Command + ?Sized> Command for &C {
 /// ```
 /// use texere::command::{collapse, go, is_cursor, Left, SelectionOp, Start};
 /// use texere::document::Document;
-/// use texere::selection::Selection;
+/// use texere::selection::Region;
 ///
 /// // The CUA left arrow: a cursor moves, a selection collapses to its start.
 /// let left = go(Left).when(is_cursor).otherwise(collapse(Start));
 /// let mut doc = Document::from_str("hello");
-/// let mut caret = doc.track(Selection::new(1, 4)).unwrap();
+/// let mut caret = doc.track(Region::new(1, 4)).unwrap();
 /// doc.run(&mut caret, &left).unwrap();
-/// assert_eq!(doc.current(&mut caret).unwrap(), &Selection::cursor(1));
+/// assert_eq!(doc.current(&mut caret).unwrap(), &Region::cursor(1));
 /// doc.run(&mut caret, &left).unwrap();
-/// assert_eq!(doc.current(&mut caret).unwrap(), &Selection::cursor(0));
+/// assert_eq!(doc.current(&mut caret).unwrap(), &Region::cursor(0));
 /// ```
 pub trait SelectionOp: Command {
     /// The selection this op makes of `selection` in `text`.
     #[doc(hidden)]
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection;
+    fn apply(&self, text: &PieceTree, selection: Region) -> Region;
 
     /// This op where `guard` holds, checked on each selection before it
     /// runs; the other selections stay as they are, unless
@@ -229,14 +229,14 @@ fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
 #[derive(Debug)]
 pub struct Run<'a> {
     pub(crate) text: &'a mut PieceTree,
-    pub(crate) selections: &'a mut SelectionSet,
+    pub(crate) selections: &'a mut Selection,
     /// The command's change so far, one undo step: `None` until an edit
     /// op changes the text. The document records it when the command
     /// ends.
     pub(crate) step: Option<Transaction>,
     /// The selections the command started with, once an op replaced them
     /// (`None`: they are still `selections`): what undo goes back to.
-    pub(crate) before: Option<SelectionSet>,
+    pub(crate) before: Option<Selection>,
     /// How the step is to be recorded ([`Command::step`]).
     pub(crate) join: Step,
 }

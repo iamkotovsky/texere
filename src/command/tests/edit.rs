@@ -3,18 +3,18 @@
 use super::*;
 
 /// A document holding `text` with `selections`, the first primary.
-fn doc_with_selections(text: &str, selections: &[Selection]) -> TestDoc {
+fn doc_with_selections(text: &str, selections: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selections(SelectionSet::new(selections[0], selections[1..].iter().copied()));
+    doc.set_selections(Selection::new(selections[0], selections[1..].iter().copied()));
     doc
 }
 
 #[test]
 fn insert_types_at_cursors_and_replaces_selections() {
-    let mut doc = doc_with_selections("ab cd ef", &[Selection::cursor(1), Selection::new(3, 5)]);
+    let mut doc = doc_with_selections("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
     let patch = doc.run(insert("X")).cloned().unwrap();
     assert_eq!(doc.text().to_string(), "aXb X ef");
-    assert_eq!(doc.selections().iter().copied().collect::<Vec<_>>(), [Selection::cursor(2), Selection::cursor(5)]);
+    assert_eq!(doc.selections().iter().copied().collect::<Vec<_>>(), [Region::cursor(2), Region::cursor(5)]);
     assert_eq!(patch.apply("ab cd ef").unwrap(), "aXb X ef");
     // A String works as well as a &str.
     doc.run(insert(String::from("!")));
@@ -23,7 +23,7 @@ fn insert_types_at_cursors_and_replaces_selections() {
 
 #[test]
 fn delete_deletes_selections_and_leaves_cursors() {
-    let mut doc = doc_with_selections("ab cd ef", &[Selection::cursor(1), Selection::new(3, 5)]);
+    let mut doc = doc_with_selections("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
     doc.run(delete());
     assert_eq!(doc.text().to_string(), "ab  ef");
     assert_eq!(heads(&doc), [1, 3]);
@@ -54,10 +54,10 @@ fn a_motion_returns_no_patch() {
 }
 
 /// Random selections on `text`: pairs of char boundaries, merged.
-fn selections_on(text: &str, seeds: &[(Index, Index)]) -> SelectionSet {
+fn selections_on(text: &str, seeds: &[(Index, Index)]) -> Selection {
     let bounds = char_boundaries(text);
-    let mut all = seeds.iter().map(|(a, h)| Selection::new(bounds[a.index(bounds.len())], bounds[h.index(bounds.len())]));
-    SelectionSet::new(all.next().unwrap(), all)
+    let mut all = seeds.iter().map(|(a, h)| Region::new(bounds[a.index(bounds.len())], bounds[h.index(bounds.len())]));
+    Selection::new(all.next().unwrap(), all)
 }
 
 proptest! {

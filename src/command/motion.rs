@@ -21,7 +21,7 @@ pub use rule::{AddRule, By, Chain, Implicit, Over, Pattern, Repeat, Rule, Throug
 
 use crate::command::sealed::Sealed;
 use crate::command::{run_each, Command, Run, SelectionOp};
-use crate::selection::Selection;
+use crate::selection::Region;
 use crate::text::PieceTree;
 
 /// How a heading travels with rules `R`: from `from`, with the goal
@@ -148,12 +148,12 @@ impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
     /// if the head is where the motion ended (vertical motions return
     /// one, the others `None`, so they forget it).
     ///
-    /// `#[inline]` with `run` and `SelectionSet::transform`: compiled in
+    /// `#[inline]` with `run` and `Selection::transform`: compiled in
     /// the caller's crate, these must land in one codegen unit, or each
     /// cursor pays calls between them (1.56× the hand-written arrow keys
     /// without, see "Command budget" in docs/benchmarks.md).
     #[inline(always)]
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
+    fn apply(&self, text: &PieceTree, selection: Region) -> Region {
         let from = self.action.start(selection);
         let goal = selection.goal.filter(|_| from == selection.head);
         let Some((to, goal)) = D::travel(text, &self.rules, from, goal) else {

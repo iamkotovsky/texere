@@ -4,21 +4,21 @@ use super::log::{action, perform};
 use super::*;
 use crate::text::PositionError;
 
-fn set(selections: &[Selection]) -> SelectionSet {
-    SelectionSet::new(selections[0], selections[1..].iter().copied())
+fn set(selections: &[Region]) -> Selection {
+    Selection::new(selections[0], selections[1..].iter().copied())
 }
 
 #[test]
 fn two_tracked_values_fall_behind_and_catch_up() {
     let mut doc = TestDoc::from_str("hello world");
     let mut caret = doc.track(cursor(5)).unwrap();
-    let mut view = doc.track(set(&[Selection::new(0, 5), cursor(11)])).unwrap();
+    let mut view = doc.track(set(&[Region::new(0, 5), cursor(11)])).unwrap();
     type_text(&mut doc, "> "); // the document's own cursor, at 0
     assert_eq!(doc.current(&mut caret), Ok(&cursor(7)));
     delete_backward(&mut doc); // view never looked in between
     delete_backward(&mut doc);
     assert_eq!(doc.text().to_string(), "hello world");
-    assert_eq!(doc.current(&mut view), Ok(&set(&[Selection::new(0, 5), cursor(11)])));
+    assert_eq!(doc.current(&mut view), Ok(&set(&[Region::new(0, 5), cursor(11)])));
     assert_eq!(doc.current(&mut caret), Ok(&cursor(5)));
 }
 
@@ -26,9 +26,9 @@ fn two_tracked_values_fall_behind_and_catch_up() {
 fn a_value_is_checked_once_when_tracked() {
     let doc = TestDoc::from_str("é!");
     assert_eq!(doc.track(cursor(1)).err(), Some(PositionError::NotCharBoundary(1)));
-    assert_eq!(doc.track(Selection::new(4, 0)).err(), Some(PositionError::OutOfBounds { offset: 4, len: 3 }));
-    assert_eq!(doc.track(set(&[cursor(0), Selection::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
-    assert!(doc.track(set(&[cursor(0), Selection::new(3, 2)])).is_ok());
+    assert_eq!(doc.track(Region::new(4, 0)).err(), Some(PositionError::OutOfBounds { offset: 4, len: 3 }));
+    assert_eq!(doc.track(set(&[cursor(0), Region::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
+    assert!(doc.track(set(&[cursor(0), Region::new(3, 2)])).is_ok());
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn a_value_of_another_document_is_refused() {
 fn two_views_edit_one_document() {
     let mut doc = Document::from_str("ab\ncd");
     let mut left = doc.track(cursor(0)).unwrap();
-    let mut right = doc.track(SelectionSet::single(cursor(5))).unwrap();
+    let mut right = doc.track(Selection::single(cursor(5))).unwrap();
     assert_eq!(doc.run(&mut left, insert("> ")), Ok(true));
     assert_eq!(doc.last_patch().unwrap().apply("ab\ncd").unwrap(), "> ab\ncd");
     assert_eq!(doc.run(&mut right, insert("!")), Ok(true)); // caught up first: 5 → 7
@@ -105,8 +105,8 @@ fn run_on_a_value_it_cant_use_changes_nothing() {
 #[test]
 fn snap_makes_positions_from_outside_valid_and_keeps_goals() {
     let doc = Document::from_str("é!");
-    let goal = Selection { goal: Some(7), ..Selection::new(1, 9) };
-    assert_eq!(doc.snap(goal), Selection { goal: Some(7), ..Selection::new(0, 3) });
+    let goal = Region { goal: Some(7), ..Region::new(1, 9) };
+    assert_eq!(doc.snap(goal), Region { goal: Some(7), ..Region::new(0, 3) });
     assert_eq!(doc.snap(set(&[cursor(9), cursor(1), cursor(3)])), set(&[cursor(3), cursor(0)]));
 }
 
@@ -121,7 +121,7 @@ proptest! {
         actions in prop::collection::vec(action(), 0..24),
     ) {
         let mut doc = TestDoc::from_str(&start);
-        let cursors: Vec<Selection> = spots.iter().map(|i| cursor(doc.text().clip(i.index(start.len() + 1), Bias::Left))).collect();
+        let cursors: Vec<Region> = spots.iter().map(|i| cursor(doc.text().clip(i.index(start.len() + 1), Bias::Left))).collect();
         let mut eager = doc.track(set(&cursors)).unwrap();
         let mut late = eager.clone();
         for a in &actions {

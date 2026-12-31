@@ -1,6 +1,6 @@
 //! The commands of `document.rs` in a program that also runs them in
 //! other ways: through `&dyn Command`, as a keymap would, and on a
-//! single tracked `Selection`. Compared with `document.rs`, where each
+//! single tracked `Region`. Compared with `document.rs`, where each
 //! command has one use, this shows whether a command's speed depends on
 //! the rest of the program: the compiler inlines a function with one
 //! caller more readily than one with several.
@@ -16,7 +16,7 @@ use texere::command::{
     collapse, delete, go, insert, is_cursor, Command, Down, End, Left, Right, SelectionOp, Start, Up,
 };
 use texere::document::{Document, Trackable, Tracked};
-use texere::selection::{Selection, SelectionSet};
+use texere::selection::{Region, Selection};
 
 const CURSORS: [usize; 4] = [1, 10, 100, 1000];
 
@@ -27,12 +27,12 @@ fn text() -> String {
 }
 
 /// As in `document.rs`: `cursors` cursors, one per line, in column 10.
-fn set(text: &str, cursors: usize) -> SelectionSet {
+fn set(text: &str, cursors: usize) -> Selection {
     let line_len = text.find('\n').unwrap() + 1;
     let lines = text.len() / line_len;
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
-    let first = Selection::cursor(positions.next().unwrap());
-    SelectionSet::new(first, positions.map(Selection::cursor))
+    let first = Region::cursor(positions.next().unwrap());
+    Selection::new(first, positions.map(Region::cursor))
 }
 
 /// A workload: its name, two commands, and whether the second step is
@@ -65,7 +65,7 @@ fn pair<T: Trackable>(doc: &mut Document, target: &mut Tracked<T>, a: impl Comma
 }
 
 /// One group of `name` over 1 to 1000 cursors on a tracked set.
-fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, &mut Tracked<SelectionSet>)) {
+fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, &mut Tracked<Selection>)) {
     let text = text();
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     for cursors in CURSORS {
@@ -97,14 +97,14 @@ fn dyn_sets(c: &mut Criterion) {
 }
 
 /// The same commands, statically and through `dyn`, on one tracked
-/// `Selection`.
+/// `Region`.
 fn one_selection(c: &mut Criterion) {
     let text = text();
     let backspace = go(Left).extend().when(is_cursor).then(delete());
     let left = go(Left).when(is_cursor).otherwise(collapse(Start));
     let right = go(Right).when(is_cursor).otherwise(collapse(End));
     let mut doc = Document::from_str(&text);
-    let mut caret = doc.track(Selection::cursor(10)).unwrap();
+    let mut caret = doc.track(Region::cursor(10)).unwrap();
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group("mixed_one");
     group.bench_function("go_left_right", |b| b.iter(|| pair(&mut doc, &mut caret, go(Right), go(Left), false)));
     group.bench_function("cua_left_right", |b| b.iter(|| pair(&mut doc, &mut caret, right, left, false)));

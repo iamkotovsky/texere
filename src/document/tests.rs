@@ -3,7 +3,7 @@ use proptest::sample::Index;
 
 use super::*;
 use crate::command::prelude::*;
-use crate::selection::{Selection, SelectionSet};
+use crate::selection::{Region, Selection};
 use crate::text::Bias;
 
 mod chars;
@@ -16,18 +16,18 @@ mod selections;
 mod steps;
 mod tracked;
 
-fn cursor(pos: usize) -> Selection {
-    Selection::cursor(pos)
+fn cursor(pos: usize) -> Region {
+    Region::cursor(pos)
 }
 
 /// A document holding `text` with these selections, the first primary.
-fn doc_with(text: &str, selections: &[Selection]) -> TestDoc {
+fn doc_with(text: &str, selections: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selections(SelectionSet::new(selections[0], selections[1..].iter().copied()));
+    doc.set_selections(Selection::new(selections[0], selections[1..].iter().copied()));
     doc
 }
 
-fn selections(doc: &TestDoc) -> Vec<Selection> {
+fn selections(doc: &TestDoc) -> Vec<Region> {
     doc.selections().iter().copied().collect()
 }
 

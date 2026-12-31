@@ -1,9 +1,9 @@
-//! `SelectionSet`: the selections of a document, sorted, merged where
+//! `Selection`: the selections of a document, sorted, merged where
 //! they meet, one of them primary.
 
 use std::slice;
 
-use super::Selection;
+use super::Region;
 use crate::change::{Assoc, Patch};
 
 /// All selections of a document: one per cursor, at least one.
@@ -31,15 +31,15 @@ use crate::change::{Assoc, Patch};
 /// user may have chosen two neighbouring things on purpose, and typing
 /// replaces each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SelectionSet {
-    selections: Vec<Selection>,
+pub struct Selection {
+    selections: Vec<Region>,
     /// Index of the primary selection in `selections`.
     primary: usize,
 }
 
-impl SelectionSet {
+impl Selection {
     /// A set of one selection, which is the primary.
-    pub fn single(selection: Selection) -> Self {
+    pub fn single(selection: Region) -> Self {
         Self {
             selections: vec![selection],
             primary: 0,
@@ -52,7 +52,7 @@ impl SelectionSet {
     ///
     /// Taking the primary on its own, not as an index into a list, makes
     /// an empty set or a primary pointing nowhere impossible.
-    pub fn new(primary: Selection, others: impl IntoIterator<Item = Selection>) -> Self {
+    pub fn new(primary: Region, others: impl IntoIterator<Item = Region>) -> Self {
         let marked = std::iter::once((primary, true)).chain(others.into_iter().map(|s| (s, false)));
         Self::normalized(marked.collect())
     }
@@ -60,13 +60,13 @@ impl SelectionSet {
     /// Add `selection` as the new primary, e.g. a cursor after an
     /// alt+click; if it collides with others, they merge, and the merged
     /// selection is the primary.
-    pub fn add(&mut self, selection: Selection) {
+    pub fn add(&mut self, selection: Region) {
         let others = std::mem::take(&mut self.selections);
         *self = Self::new(selection, others);
     }
 
     /// The primary selection.
-    pub fn primary(&self) -> Selection {
+    pub fn primary(&self) -> Region {
         self.selections[self.primary]
     }
 
@@ -76,12 +76,12 @@ impl SelectionSet {
     }
 
     /// The selections in document order.
-    pub fn iter(&self) -> slice::Iter<'_, Selection> {
+    pub fn iter(&self) -> slice::Iter<'_, Region> {
         self.selections.iter()
     }
 
     /// The selections in document order, as a slice.
-    pub fn as_slice(&self) -> &[Selection] {
+    pub fn as_slice(&self) -> &[Region] {
         &self.selections
     }
 
@@ -97,13 +97,13 @@ impl SelectionSet {
     /// into). For changes that don't come from a patch: snapping to valid
     /// positions, moving cursors.
     #[inline]
-    pub fn transform(&self, mut f: impl FnMut(Selection) -> Selection) -> Self {
+    pub fn transform(&self, mut f: impl FnMut(Region) -> Region) -> Self {
         let marked = self.selections.iter().enumerate().map(|(i, s)| (f(*s), i == self.primary));
         Self::normalized(marked.collect())
     }
 
     /// The set in the document after `patch`: every selection mapped as
-    /// `Selection::map` does (text inserted at an edge stays outside, a
+    /// `Region::map` does (text inserted at an edge stays outside, a
     /// cursor moves past text typed at it), then merged where they now
     /// collide, e.g. two cursors whose text in between was deleted.
     /// `None` if a selection reaches past the document `patch` was made
@@ -116,12 +116,12 @@ impl SelectionSet {
     /// and so are its ends. A cursor is a single position and goes with
     /// the starts, which map `After`.
     pub fn map(&self, patch: &Patch) -> Option<Self> {
-        let mut starts: Vec<usize> = self.selections.iter().map(Selection::start).collect();
+        let mut starts: Vec<usize> = self.selections.iter().map(Region::start).collect();
         let mut ends: Vec<usize> = self
             .selections
             .iter()
             .filter(|s| !s.is_cursor())
-            .map(Selection::end)
+            .map(Region::end)
             .collect();
         patch.map_positions(&mut starts, Assoc::After)?;
         patch.map_positions(&mut ends, Assoc::Before)?;
@@ -129,13 +129,13 @@ impl SelectionSet {
         let mut ends = ends.into_iter();
         let marked = self.selections.iter().zip(starts).enumerate().map(|(i, (old, start))| {
             let new = if old.is_cursor() {
-                Selection::cursor(start)
+                Region::cursor(start)
             } else {
                 let end = ends.next().expect("one end per non-cursor selection");
                 if old.is_backward() {
-                    Selection::new(end, start)
+                    Region::new(end, start)
                 } else {
-                    Selection::new(start, end)
+                    Region::new(start, end)
                 }
             };
             (new, i == self.primary)
@@ -157,13 +157,13 @@ impl SelectionSet {
     /// ```
     ///
     /// Two non-empty selections that only touch stay apart.
-    fn normalized(mut marked: Vec<(Selection, bool)>) -> Self {
+    fn normalized(mut marked: Vec<(Region, bool)>) -> Self {
         debug_assert_eq!(marked.iter().filter(|(_, p)| *p).count(), 1);
         // Stable, by start then end: a cursor comes before a selection
         // starting at the same place.
         marked.sort_by_key(|(s, _)| (s.start(), s.end()));
 
-        let mut merged: Vec<(Selection, bool)> = Vec::with_capacity(marked.len());
+        let mut merged: Vec<(Region, bool)> = Vec::with_capacity(marked.len());
         for (b, b_primary) in marked {
             match merged.last_mut() {
                 Some((a, a_primary)) if collide(*a, b) => {
@@ -190,24 +190,24 @@ impl SelectionSet {
 }
 
 /// `for s in &set`, in document order, like `iter`.
-impl<'a> IntoIterator for &'a SelectionSet {
-    type Item = &'a Selection;
-    type IntoIter = slice::Iter<'a, Selection>;
+impl<'a> IntoIterator for &'a Selection {
+    type Item = &'a Region;
+    type IntoIter = slice::Iter<'a, Region>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
-impl Default for SelectionSet {
+impl Default for Selection {
     /// A cursor at 0: the selections of a new document.
     fn default() -> Self {
-        Self::single(Selection::cursor(0))
+        Self::single(Region::cursor(0))
     }
 }
 
 /// Must `b` merge into `a`? `a` starts no later than `b`.
-fn collide(a: Selection, b: Selection) -> bool {
+fn collide(a: Region, b: Region) -> bool {
     b.start() < a.end() || (b.start() == a.end() && (a.is_cursor() || b.is_cursor()))
 }
 
@@ -216,7 +216,7 @@ fn collide(a: Selection, b: Selection) -> bool {
 /// and head; two selections become their union, pointing the way `a`
 /// points. Either way without a goal: the two may have aimed for
 /// different columns.
-fn merge(a: Selection, b: Selection) -> Selection {
+fn merge(a: Region, b: Region) -> Region {
     let merged = if a.is_cursor() {
         b // a is at b's start (or both are the same cursor)
     } else if b.is_cursor() {
@@ -224,10 +224,10 @@ fn merge(a: Selection, b: Selection) -> Selection {
     } else {
         let (start, end) = (a.start(), a.end().max(b.end()));
         if a.is_backward() {
-            Selection::new(end, start)
+            Region::new(end, start)
         } else {
-            Selection::new(start, end)
+            Region::new(start, end)
         }
     };
-    Selection { goal: None, ..merged }
+    Region { goal: None, ..merged }
 }

@@ -24,7 +24,7 @@ fn a_cursor_at_an_edge_stays() {
 
 #[test]
 fn an_arrow_collapses_a_selection_to_its_side() {
-    for selection in [Selection::new(1, 4), Selection::new(4, 1)] {
+    for selection in [Region::new(1, 4), Region::new(4, 1)] {
         let mut doc = doc_with("hello", &[selection]);
         move_left(&mut doc, false);
         assert_eq!(selections(&doc), [cursor(1)]);
@@ -39,11 +39,11 @@ fn shift_arrows_move_the_head_and_keep_the_anchor() {
     let mut doc = doc_with("hello", &[cursor(2)]);
     move_right(&mut doc, true);
     move_right(&mut doc, true);
-    assert_eq!(selections(&doc), [Selection::new(2, 4)]);
+    assert_eq!(selections(&doc), [Region::new(2, 4)]);
     move_left(&mut doc, true);
     move_left(&mut doc, true);
     move_left(&mut doc, true);
-    assert_eq!(selections(&doc), [Selection::new(2, 1)]); // past the anchor: now backward
+    assert_eq!(selections(&doc), [Region::new(2, 1)]); // past the anchor: now backward
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn cursors_that_meet_merge() {
     // Selections grown towards each other only touch: they stay apart.
     let mut doc = doc_with("ab", &[cursor(1), cursor(2)]);
     move_left(&mut doc, true);
-    assert_eq!(selections(&doc), [Selection::new(1, 0), Selection::new(2, 1)]);
+    assert_eq!(selections(&doc), [Region::new(1, 0), Region::new(2, 1)]);
 }
 
 #[test]

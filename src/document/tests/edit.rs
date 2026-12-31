@@ -21,7 +21,7 @@ fn typing_at_two_cursors() {
 
 #[test]
 fn typing_replaces_a_selection() {
-    let mut doc = doc_with("hello world", &[Selection::new(11, 6)]);
+    let mut doc = doc_with("hello world", &[Region::new(11, 6)]);
     let patch = type_text(&mut doc, "there").unwrap();
     assert_eq!(doc.text().to_string(), "hello there");
     assert_eq!(selections(&doc), [cursor(11)]);
@@ -30,7 +30,7 @@ fn typing_replaces_a_selection() {
 
 #[test]
 fn undo_and_redo_restore_text_and_selections() {
-    let mut doc = doc_with("hello world", &[Selection::new(6, 11)]);
+    let mut doc = doc_with("hello world", &[Region::new(6, 11)]);
     type_text(&mut doc, "there");
     type_text(&mut doc, "!");
 
@@ -38,7 +38,7 @@ fn undo_and_redo_restore_text_and_selections() {
     assert_eq!((doc.text().to_string(), selections(&doc)), ("hello there".into(), vec![cursor(11)]));
     assert_eq!(undone.apply("hello there!").unwrap(), "hello there");
     doc.undo();
-    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![Selection::new(6, 11)]));
+    assert_eq!((doc.text().to_string(), selections(&doc)), ("hello world".into(), vec![Region::new(6, 11)]));
     assert_eq!(doc.undo(), None);
 
     let redone = doc.redo().cloned().unwrap();
@@ -55,7 +55,7 @@ fn typing_nothing_at_cursors_is_not_a_step() {
     type_text(&mut doc, "");
     assert!(!doc.history().can_undo());
     // But typing nothing over a selection deletes it.
-    let mut doc = doc_with("ab", &[Selection::new(0, 1)]);
+    let mut doc = doc_with("ab", &[Region::new(0, 1)]);
     type_text(&mut doc, "");
     assert_eq!(doc.text().to_string(), "b");
     assert!(doc.history().can_undo());
@@ -64,7 +64,7 @@ fn typing_nothing_at_cursors_is_not_a_step() {
 #[test]
 fn backspace_deletes_a_char_before_every_cursor_and_every_selection() {
     // "ab|c [de]f|"
-    let mut doc = doc_with("abc def", &[cursor(2), Selection::new(4, 6), cursor(7)]);
+    let mut doc = doc_with("abc def", &[cursor(2), Region::new(4, 6), cursor(7)]);
     delete_backward(&mut doc);
     assert_eq!(doc.text().to_string(), "ac ");
     assert_eq!(selections(&doc), [cursor(1), cursor(3)]);
@@ -73,7 +73,7 @@ fn backspace_deletes_a_char_before_every_cursor_and_every_selection() {
 #[test]
 fn delete_removes_a_char_after_every_cursor_and_every_selection() {
     // "|ab [cd]ef|": the cursor at the end has nothing after it.
-    let mut doc = doc_with("ab cdef", &[cursor(0), Selection::new(3, 5), cursor(7)]);
+    let mut doc = doc_with("ab cdef", &[cursor(0), Region::new(3, 5), cursor(7)]);
     delete_forward(&mut doc);
     assert_eq!(doc.text().to_string(), "b ef");
     assert_eq!(selections(&doc), [cursor(0), cursor(2), cursor(4)]);

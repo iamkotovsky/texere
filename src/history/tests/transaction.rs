@@ -6,7 +6,7 @@ use super::*;
 fn undo_puts_back_deleted_text() {
     // "hello world", "world" selected and deleted.
     let doc = "hello world";
-    let before = SelectionSet::single(Selection::new(6, 11));
+    let before = Selection::single(Region::new(6, 11));
     let t = Transaction::new(doc, patch(doc, &[(6..11, "")]), before.clone(), cursor(6)).unwrap();
     let after = t.patch().apply(doc).unwrap();
     assert_eq!(after, "hello ");

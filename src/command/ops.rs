@@ -1,9 +1,9 @@
-//! Selection ops that don't scan: `collapse(…)`, and `Stay`.
+//! Region ops that don't scan: `collapse(…)`, and `Stay`.
 
 use super::motion::Side;
 use super::sealed::Sealed;
 use super::{run_each, Command, Run, SelectionOp};
-use crate::selection::Selection;
+use crate::selection::Region;
 use crate::text::PieceTree;
 
 /// A cursor at one end of the selection: `collapse(Start)` for the CUA
@@ -22,8 +22,8 @@ impl Sealed for Collapse {}
 
 impl SelectionOp for Collapse {
     #[inline]
-    fn apply(&self, _text: &PieceTree, selection: Selection) -> Selection {
-        Selection::cursor(self.0.of(selection))
+    fn apply(&self, _text: &PieceTree, selection: Region) -> Region {
+        Region::cursor(self.0.of(selection))
     }
 }
 
@@ -43,7 +43,7 @@ impl Sealed for Stay {}
 
 impl SelectionOp for Stay {
     #[inline]
-    fn apply(&self, _text: &PieceTree, selection: Selection) -> Selection {
+    fn apply(&self, _text: &PieceTree, selection: Region) -> Region {
         selection
     }
 }

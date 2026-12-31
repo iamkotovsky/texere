@@ -4,32 +4,32 @@
 use super::ops::Stay;
 use super::sealed::Sealed;
 use super::{run_each, Command, Run, SelectionOp};
-use crate::selection::Selection;
+use crate::selection::Region;
 use crate::text::PieceTree;
 
 /// A test on one selection, for [`when`](SelectionOp::when): any
-/// `Fn(&Selection) -> bool`, such as [`is_cursor`] and [`is_selection`].
+/// `Fn(&Region) -> bool`, such as [`is_cursor`] and [`is_selection`].
 pub trait Guard {
     /// Does it hold for `selection`?
-    fn holds(&self, selection: &Selection) -> bool;
+    fn holds(&self, selection: &Region) -> bool;
 }
 
-impl<F: Fn(&Selection) -> bool> Guard for F {
+impl<F: Fn(&Region) -> bool> Guard for F {
     #[inline]
-    fn holds(&self, selection: &Selection) -> bool {
+    fn holds(&self, selection: &Region) -> bool {
         self(selection)
     }
 }
 
 /// Is it a cursor (nothing selected)?
 #[inline]
-pub fn is_cursor(selection: &Selection) -> bool {
+pub fn is_cursor(selection: &Region) -> bool {
     selection.is_cursor()
 }
 
 /// Is something selected?
 #[inline]
-pub fn is_selection(selection: &Selection) -> bool {
+pub fn is_selection(selection: &Region) -> bool {
     !selection.is_cursor()
 }
 
@@ -60,7 +60,7 @@ impl<A, G, B> Sealed for When<A, G, B> {}
 
 impl<A: SelectionOp, G: Guard, B: SelectionOp> SelectionOp for When<A, G, B> {
     #[inline]
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
+    fn apply(&self, text: &PieceTree, selection: Region) -> Region {
         if self.guard.holds(&selection) {
             self.op.apply(text, selection)
         } else {
@@ -100,7 +100,7 @@ impl<A, B> Sealed for Fallback<A, B> {}
 
 impl<A: SelectionOp, B: SelectionOp> SelectionOp for Fallback<A, B> {
     #[inline]
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
+    fn apply(&self, text: &PieceTree, selection: Region) -> Region {
         let new = self.op.apply(text, selection);
         if new.anchor == selection.anchor && new.head == selection.head {
             self.fallback.apply(text, selection)
@@ -143,7 +143,7 @@ impl<A> Sealed for Times<A> {}
 
 impl<A: SelectionOp> SelectionOp for Times<A> {
     #[inline]
-    fn apply(&self, text: &PieceTree, selection: Selection) -> Selection {
+    fn apply(&self, text: &PieceTree, selection: Region) -> Region {
         (0..self.n).fold(selection, |s, _| self.op.apply(text, s))
     }
 }

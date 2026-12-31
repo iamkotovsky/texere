@@ -1,4 +1,4 @@
-//! Mapping a `SelectionSet` through a patch.
+//! Mapping a `Selection` through a patch.
 
 use super::*;
 

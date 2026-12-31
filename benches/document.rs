@@ -23,7 +23,7 @@ use texere::command::{
 use texere::change::{Edit, Patch};
 use texere::document::{Document, Tracked};
 use texere::history::{History, Transaction};
-use texere::selection::{Selection, SelectionSet};
+use texere::selection::{Region, Selection};
 
 const CURSORS: [usize; 4] = [1, 10, 100, 1000];
 
@@ -37,20 +37,20 @@ fn text() -> String {
 /// A document holding `text()` and a tracked set of `cursors` cursors,
 /// spread evenly over the lines, one per line, in column 10: moving up
 /// and down never makes two of them meet.
-fn document(cursors: usize) -> (Document, Tracked<SelectionSet>) {
+fn document(cursors: usize) -> (Document, Tracked<Selection>) {
     let text = text();
     let line_len = text.find('\n').unwrap() + 1;
     let lines = text.len() / line_len;
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
-    let first = Selection::cursor(positions.next().unwrap());
+    let first = Region::cursor(positions.next().unwrap());
     let doc = Document::from_str(&text);
-    let view = doc.track(SelectionSet::new(first, positions.map(Selection::cursor))).unwrap();
+    let view = doc.track(Selection::new(first, positions.map(Region::cursor))).unwrap();
     (doc, view)
 }
 
 /// One group per command, `cursors` as the parameter, reported per
 /// cursor (one element is one cursor doing the command once).
-fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Tracked<SelectionSet>)) {
+fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Tracked<Selection>)) {
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
     for cursors in CURSORS {
@@ -207,7 +207,7 @@ fn history_group_eager(c: &mut Criterion) {
 /// Typing "a" at the end of `text`, the `i`th key: the cursor at `i`.
 fn keystroke(text: &String, i: usize) -> Transaction {
     let patch = Patch::from_edits(text, [Edit::new(i..i, "a")]).unwrap();
-    let cursor = |at| SelectionSet::single(Selection::cursor(at));
+    let cursor = |at| Selection::single(Region::cursor(at));
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 

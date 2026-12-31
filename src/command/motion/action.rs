@@ -1,7 +1,7 @@
 //! Actions: what a motion makes of the selection where it stopped.
 
 use crate::command::sealed::Sealed;
-use crate::selection::Selection;
+use crate::selection::Region;
 
 /// What a motion does with the selection once it knows where it ended:
 /// [`Move`] (the default), [`Extend`], [`Select`], [`On`]. Set with
@@ -29,12 +29,12 @@ use crate::selection::Selection;
 pub trait Action: Sealed {
     /// Where the motion starts in `selection`.
     #[doc(hidden)]
-    fn start(&self, selection: Selection) -> usize;
+    fn start(&self, selection: Region) -> usize;
     /// The new selection, from the old one, where the motion started
     /// (`from`) and where it ended (`to`). Every action forgets the goal
     /// column: moving sideways ends vertical movement.
     #[doc(hidden)]
-    fn place(&self, old: Selection, from: usize, to: usize) -> Selection;
+    fn place(&self, old: Region, from: usize, to: usize) -> Region;
 }
 
 /// The default action: from the head, the selection becomes a cursor
@@ -77,7 +77,7 @@ pub enum Side {
 impl Side {
     /// The offset of this end of `selection`.
     #[inline]
-    pub(crate) fn of(self, selection: Selection) -> usize {
+    pub(crate) fn of(self, selection: Region) -> usize {
         match self {
             Side::Start => selection.start(),
             Side::End => selection.end(),
@@ -94,56 +94,56 @@ impl Sealed for On {}
 
 impl Action for Move {
     #[inline]
-    fn start(&self, selection: Selection) -> usize {
+    fn start(&self, selection: Region) -> usize {
         selection.head
     }
     #[inline]
-    fn place(&self, _old: Selection, _from: usize, to: usize) -> Selection {
-        Selection::cursor(to)
+    fn place(&self, _old: Region, _from: usize, to: usize) -> Region {
+        Region::cursor(to)
     }
 }
 
 impl Action for Extend {
     #[inline]
-    fn start(&self, selection: Selection) -> usize {
+    fn start(&self, selection: Region) -> usize {
         selection.head
     }
     #[inline]
-    fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {
-        Selection::new(old.anchor, to)
+    fn place(&self, old: Region, _from: usize, to: usize) -> Region {
+        Region::new(old.anchor, to)
     }
 }
 
 impl Action for Select {
     #[inline]
-    fn start(&self, selection: Selection) -> usize {
+    fn start(&self, selection: Region) -> usize {
         selection.head
     }
     #[inline]
-    fn place(&self, _old: Selection, from: usize, to: usize) -> Selection {
-        Selection::new(from, to)
+    fn place(&self, _old: Region, from: usize, to: usize) -> Region {
+        Region::new(from, to)
     }
 }
 
 impl Action for On {
     #[inline]
-    fn start(&self, selection: Selection) -> usize {
+    fn start(&self, selection: Region) -> usize {
         self.0.of(selection)
     }
     #[inline]
-    fn place(&self, old: Selection, _from: usize, to: usize) -> Selection {
+    fn place(&self, old: Region, _from: usize, to: usize) -> Region {
         // In a cursor both ends are the same: the anchor counts as the
         // start, the head as the end.
         let forward = old.anchor <= old.head;
         match self.0 {
-            Side::Head => Selection::new(old.anchor, to),
-            Side::Anchor => Selection::new(to, old.head),
-            Side::Start if to >= old.end() => Selection::cursor(old.end()),
-            Side::End if to <= old.start() => Selection::cursor(old.start()),
-            Side::Start if forward => Selection::new(to, old.head),
-            Side::Start => Selection::new(old.anchor, to),
-            Side::End if forward => Selection::new(old.anchor, to),
-            Side::End => Selection::new(to, old.head),
+            Side::Head => Region::new(old.anchor, to),
+            Side::Anchor => Region::new(to, old.head),
+            Side::Start if to >= old.end() => Region::cursor(old.end()),
+            Side::End if to <= old.start() => Region::cursor(old.start()),
+            Side::Start if forward => Region::new(to, old.head),
+            Side::Start => Region::new(old.anchor, to),
+            Side::End if forward => Region::new(old.anchor, to),
+            Side::End => Region::new(to, old.head),
         }
     }
 }

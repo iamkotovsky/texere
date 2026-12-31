@@ -5,23 +5,23 @@ use super::*;
 #[test]
 fn actions_place_the_selection() {
     let text = "hello world";
-    let sel = Selection::new(2, 5); // he[llo] world, head at 5
-    assert_eq!(selection_after(text, sel, go(Right)), Selection::cursor(6));
-    assert_eq!(selection_after(text, sel, go(Left)), Selection::cursor(4)); // no collapse first
-    assert_eq!(selection_after(text, sel, go(Right).extend()), Selection::new(2, 6));
-    assert_eq!(selection_after(text, sel, go(Right).select()), Selection::new(5, 6));
-    assert_eq!(selection_after(text, sel, go(Right).on(Start)), Selection::new(3, 5));
-    assert_eq!(selection_after(text, sel, go(Left).on(End)), Selection::new(2, 4));
-    assert_eq!(selection_after(text, sel, go(Right).on(Anchor)), Selection::new(3, 5));
+    let sel = Region::new(2, 5); // he[llo] world, head at 5
+    assert_eq!(selection_after(text, sel, go(Right)), Region::cursor(6));
+    assert_eq!(selection_after(text, sel, go(Left)), Region::cursor(4)); // no collapse first
+    assert_eq!(selection_after(text, sel, go(Right).extend()), Region::new(2, 6));
+    assert_eq!(selection_after(text, sel, go(Right).select()), Region::new(5, 6));
+    assert_eq!(selection_after(text, sel, go(Right).on(Start)), Region::new(3, 5));
+    assert_eq!(selection_after(text, sel, go(Left).on(End)), Region::new(2, 4));
+    assert_eq!(selection_after(text, sel, go(Right).on(Anchor)), Region::new(3, 5));
 }
 
 #[test]
 fn the_action_can_come_anywhere_among_the_rules() {
     let text = "ab   cd";
-    let sel = Selection::cursor(2);
+    let sel = Region::cursor(2);
     let early = selection_after(text, sel, go(Right).select().over(' '));
     let late = selection_after(text, sel, go(Right).over(' ').select());
-    assert_eq!(early, Selection::new(2, 5));
+    assert_eq!(early, Region::new(2, 5));
     assert_eq!(early, late);
 }
 
@@ -29,36 +29,36 @@ fn the_action_can_come_anywhere_among_the_rules() {
 fn start_and_end_never_cross() {
     let text = "hello world";
     // Forward (anchor 2, head 5) and backward (anchor 5, head 2).
-    for sel in [Selection::new(2, 5), Selection::new(5, 2)] {
-        assert_eq!(selection_after(text, sel, go(Right).by(5).on(Start)), Selection::cursor(5));
-        assert_eq!(selection_after(text, sel, go(Left).by(5).on(End)), Selection::cursor(2));
+    for sel in [Region::new(2, 5), Region::new(5, 2)] {
+        assert_eq!(selection_after(text, sel, go(Right).by(5).on(Start)), Region::cursor(5));
+        assert_eq!(selection_after(text, sel, go(Left).by(5).on(End)), Region::cursor(2));
         // Exactly onto the other end: a cursor there too.
-        assert_eq!(selection_after(text, sel, go(Right).by(3).on(Start)), Selection::cursor(5));
+        assert_eq!(selection_after(text, sel, go(Right).by(3).on(Start)), Region::cursor(5));
     }
 }
 
 #[test]
 fn start_and_end_keep_their_role_in_a_backward_selection() {
     let text = "hello world";
-    let back = Selection::new(5, 2); // the head is the start
-    assert_eq!(selection_after(text, back, go(Right).on(Start)), Selection::new(5, 3));
-    assert_eq!(selection_after(text, back, go(Left).on(End)), Selection::new(4, 2));
+    let back = Region::new(5, 2); // the head is the start
+    assert_eq!(selection_after(text, back, go(Right).on(Start)), Region::new(5, 3));
+    assert_eq!(selection_after(text, back, go(Left).on(End)), Region::new(4, 2));
     // Growing works from a cursor: the start grows left, the end right.
-    let cursor = Selection::cursor(5);
-    assert_eq!(selection_after(text, cursor, go(Left).by(2).on(Start)), Selection::new(3, 5));
-    assert_eq!(selection_after(text, cursor, go(Right).by(2).on(End)), Selection::new(5, 7));
+    let cursor = Region::cursor(5);
+    assert_eq!(selection_after(text, cursor, go(Left).by(2).on(Start)), Region::new(3, 5));
+    assert_eq!(selection_after(text, cursor, go(Right).by(2).on(End)), Region::new(5, 7));
 }
 
 #[test]
 fn the_anchor_may_pass_the_head() {
-    let sel = Selection::new(2, 5);
-    assert_eq!(selection_after("hello world", sel, go(Right).by(5).on(Anchor)), Selection::new(7, 5));
+    let sel = Region::new(2, 5);
+    assert_eq!(selection_after("hello world", sel, go(Right).by(5).on(Anchor)), Region::new(7, 5));
 }
 
 #[test]
 fn a_failed_motion_leaves_the_selection_under_every_action() {
     let text = "hello world";
-    let sel = Selection::new(2, 5);
+    let sel = Region::new(2, 5);
     assert_eq!(selection_after(text, sel, go(Right).until('x')), sel);
     assert_eq!(selection_after(text, sel, go(Right).until('x').extend()), sel);
     assert_eq!(selection_after(text, sel, go(Right).until('x').select()), sel);
@@ -89,7 +89,7 @@ fn any_action() -> impl Strategy<Value = AnyAction> {
 }
 
 /// `go(dir).by(n)` with `action`, run on `sel`.
-fn run_by(text: &str, sel: Selection, action: AnyAction, right: bool, n: usize) -> Selection {
+fn run_by(text: &str, sel: Region, action: AnyAction, right: bool, n: usize) -> Region {
     macro_rules! with_action {
         ($motion:expr) => {
             match action {
@@ -118,7 +118,7 @@ proptest! {
     ) {
         let text: String = chars.iter().collect();
         let boundaries = char_boundaries(&text);
-        let sel = Selection::new(boundaries[anchor.index(boundaries.len())], boundaries[head.index(boundaries.len())]);
+        let sel = Region::new(boundaries[anchor.index(boundaries.len())], boundaries[head.index(boundaries.len())]);
         let from = match action {
             AnyAction::On(Start) => sel.start(),
             AnyAction::On(End) => sel.end(),
@@ -136,10 +136,10 @@ proptest! {
         }
         let to = boundaries[to_index];
         match action {
-            AnyAction::Move => prop_assert_eq!(new, Selection::cursor(to)),
-            AnyAction::Extend | AnyAction::On(Head) => prop_assert_eq!(new, Selection::new(sel.anchor, to)),
-            AnyAction::Select => prop_assert_eq!(new, Selection::new(from, to)),
-            AnyAction::On(Anchor) => prop_assert_eq!(new, Selection::new(to, sel.head)),
+            AnyAction::Move => prop_assert_eq!(new, Region::cursor(to)),
+            AnyAction::Extend | AnyAction::On(Head) => prop_assert_eq!(new, Region::new(sel.anchor, to)),
+            AnyAction::Select => prop_assert_eq!(new, Region::new(from, to)),
+            AnyAction::On(Anchor) => prop_assert_eq!(new, Region::new(to, sel.head)),
             AnyAction::On(Start) => {
                 // The end stays; the start goes to `to`, but never past it.
                 prop_assert_eq!(new.end(), sel.end());

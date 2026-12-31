@@ -1,9 +1,9 @@
-//! Multi-cursor selections: `Selection { anchor, head, goal }` and a sorted,
-//! non-overlapping `SelectionSet`, mapped through `Patch`.
+//! Multi-cursor selections: `Region { anchor, head, goal }` and a sorted,
+//! non-overlapping `Selection`, mapped through `Patch`.
 
 mod set;
 
-pub use set::SelectionSet;
+pub use set::Selection;
 
 use std::ops::Range;
 
@@ -50,7 +50,7 @@ use crate::change::{Assoc, Patch};
 /// or right). It is part of `==`: a cursor with a goal moves differently
 /// from one without.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Selection {
+pub struct Region {
     pub anchor: usize,
     pub head: usize,
     /// The column vertical movement aims for; `None` when no vertical
@@ -58,7 +58,7 @@ pub struct Selection {
     pub goal: Option<usize>,
 }
 
-impl Selection {
+impl Region {
     /// The selection from `anchor` to `head`, in that direction.
     pub fn new(anchor: usize, head: usize) -> Self {
         Self { anchor, head, goal: None }

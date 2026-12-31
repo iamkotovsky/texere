@@ -6,22 +6,22 @@ use std::ops::{Deref, DerefMut};
 use super::{Document, Tracked};
 use crate::change::Patch;
 use crate::command::Command;
-use crate::selection::{Selection, SelectionSet};
+use crate::selection::{Region, Selection};
 
-/// A [`Document`] and one tracked [`SelectionSet`], edited only through
+/// A [`Document`] and one tracked [`Selection`], edited only through
 /// it, so the set is always current. Derefs to the document for
 /// everything else.
 #[derive(Debug)]
 pub(crate) struct TestDoc {
     doc: Document,
-    view: Tracked<SelectionSet>,
+    view: Tracked<Selection>,
 }
 
 impl TestDoc {
     /// `text` with a cursor at 0.
     pub(crate) fn from_str(text: &str) -> Self {
         let doc = Document::from_str(text);
-        let view = doc.track(SelectionSet::default()).expect("0 is in every text");
+        let view = doc.track(Selection::default()).expect("0 is in every text");
         Self { doc, view }
     }
 
@@ -30,20 +30,20 @@ impl TestDoc {
     }
 
     /// The view's selections, in document order.
-    pub(crate) fn selections(&self) -> &SelectionSet {
+    pub(crate) fn selections(&self) -> &Selection {
         debug_assert_eq!(self.view.version, self.doc.version(), "the view is edited only here");
         &self.view.value
     }
 
     /// Replace the view's selections, snapped to valid positions.
-    pub(crate) fn set_selections(&mut self, selections: SelectionSet) {
+    pub(crate) fn set_selections(&mut self, selections: Selection) {
         self.view = self.doc.track(self.doc.snap(selections)).expect("snapped");
     }
 
     /// Add a cursor at `pos` (snapped), the new primary.
     pub(crate) fn add_cursor(&mut self, pos: usize) {
         let mut selections = self.selections().clone();
-        selections.add(self.doc.snap(Selection::cursor(pos)));
+        selections.add(self.doc.snap(Region::cursor(pos)));
         self.set_selections(selections);
     }
 

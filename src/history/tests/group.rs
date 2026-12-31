@@ -155,7 +155,7 @@ fn an_open_group_counts_exactly_what_it_keeps() {
     // A joined part keeps its patch, its inverse and the selections after.
     let part = second.patch().size()
         + second.inverse().size()
-        + second.selections_after().len() * size_of::<Selection>();
+        + second.selections_after().len() * size_of::<Region>();
     history.record(first);
     assert!(history.record_merged(second));
     assert_eq!(history.size(), step + part);

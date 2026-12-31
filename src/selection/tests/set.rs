@@ -1,10 +1,10 @@
-//! `SelectionSet`: sorted, merged where selections meet, one primary.
+//! `Selection`: sorted, merged where selections meet, one primary.
 
 use super::*;
 
 #[test]
 fn a_single_selection() {
-    let single = SelectionSet::single(sel(2, 5));
+    let single = Selection::single(sel(2, 5));
     assert_eq!(single.as_slice(), [sel(2, 5)]);
     assert_eq!((single.primary(), single.primary_index(), single.len()), (sel(2, 5), 0, 1));
     assert_eq!(set(&[sel(2, 5)]), single);
@@ -63,7 +63,7 @@ fn a_merged_selection_points_like_the_first_one() {
 fn transform_changes_every_selection_and_merges_again() {
     // Every cursor one to the right; 1 and 2 had been apart, 2 and 3 meet.
     let cursors = set(&[cursor(3), cursor(1), cursor(2)]);
-    let moved = cursors.transform(|s| Selection::cursor((s.head + 1).min(3)));
+    let moved = cursors.transform(|s| Region::cursor((s.head + 1).min(3)));
     assert_eq!(moved.as_slice(), [cursor(2), cursor(3)]);
     assert_eq!(moved.primary(), cursor(3)); // cursor(3) stayed, merged with the one from 2
 }

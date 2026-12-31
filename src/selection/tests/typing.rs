@@ -1,4 +1,4 @@
-//! Typing at a `SelectionSet`.
+//! Typing at a `Selection`.
 
 use super::*;
 

@@ -33,13 +33,13 @@ fn repeat_works_for_lines() {
 
 #[test]
 fn times_repeats_the_op_and_repeat_the_motion() {
-    let at = Selection::cursor(0);
-    assert_eq!(selection_after("abcdef", at, go(Right).repeat(3).select()), Selection::new(0, 3));
-    assert_eq!(selection_after("abcdef", at, go(Right).select().times(3)), Selection::new(2, 3));
+    let at = Region::cursor(0);
+    assert_eq!(selection_after("abcdef", at, go(Right).repeat(3).select()), Region::new(0, 3));
+    assert_eq!(selection_after("abcdef", at, go(Right).select().times(3)), Region::new(2, 3));
     // `times` works on any op: the CUA left arrow twice on a selection
     // collapses it, then moves.
     let left = go(Left).when(is_cursor).otherwise(collapse(Start));
-    assert_eq!(selection_after("hello", Selection::new(2, 4), left.times(2)), Selection::cursor(1));
+    assert_eq!(selection_after("hello", Region::new(2, 4), left.times(2)), Region::cursor(1));
 }
 
 impl super::sealed::Sealed for AnyRule {}

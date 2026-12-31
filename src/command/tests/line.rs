@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn cursor_with_goal(at: usize, goal: usize) -> Selection {
-    Selection::cursor(at).with_goal(goal)
+fn cursor_with_goal(at: usize, goal: usize) -> Region {
+    Region::cursor(at).with_goal(goal)
 }
 
 #[test]
@@ -21,17 +21,17 @@ fn down_and_up_keep_the_goal_column() {
 #[test]
 fn columns_count_chars() {
     // "héllo\n" is 7 bytes; "hé" is column 2, and so is "wö".
-    assert_eq!(selection_after("héllo\nwörld", Selection::cursor(3), go(Down)), cursor_with_goal(10, 2));
-    assert_eq!(selection_after("héllo\nwörld", Selection::cursor(10), go(Up)), cursor_with_goal(3, 2));
+    assert_eq!(selection_after("héllo\nwörld", Region::cursor(3), go(Down)), cursor_with_goal(10, 2));
+    assert_eq!(selection_after("héllo\nwörld", Region::cursor(10), go(Up)), cursor_with_goal(3, 2));
 }
 
 #[test]
 fn there_is_no_line_past_the_first_or_last() {
     let text = "one\ntwo";
-    assert_eq!(selection_after(text, Selection::cursor(2), go(Up)), Selection::cursor(2));
-    assert_eq!(selection_after(text, Selection::cursor(6), go(Down)), Selection::cursor(6));
+    assert_eq!(selection_after(text, Region::cursor(2), go(Up)), Region::cursor(2));
+    assert_eq!(selection_after(text, Region::cursor(6), go(Down)), Region::cursor(6));
     // `by(n)` goes as far as there are lines.
-    assert_eq!(selection_after("a\nb\nc", Selection::cursor(0), go(Down).by(10)), cursor_with_goal(4, 0));
+    assert_eq!(selection_after("a\nb\nc", Region::cursor(0), go(Down).by(10)), cursor_with_goal(4, 0));
 }
 
 #[test]
@@ -46,17 +46,17 @@ fn moving_sideways_forgets_the_goal() {
 #[test]
 fn vertical_motion_takes_every_action() {
     let text = "hello\nworld\nagain";
-    let sel = Selection::cursor(2).with_goal(2);
-    assert_eq!(selection_after(text, sel, go(Down).extend()), Selection::new(2, 8).with_goal(2));
-    assert_eq!(selection_after(text, sel, go(Down).select()), Selection::new(2, 8).with_goal(2));
+    let sel = Region::cursor(2).with_goal(2);
+    assert_eq!(selection_after(text, sel, go(Down).extend()), Region::new(2, 8).with_goal(2));
+    assert_eq!(selection_after(text, sel, go(Down).select()), Region::new(2, 8).with_goal(2));
     // A selection moves from its head, without collapsing first.
-    let selected = Selection::new(0, 8).with_goal(2); // head on line 1
+    let selected = Region::new(0, 8).with_goal(2); // head on line 1
     assert_eq!(selection_after(text, selected, go(Down)), cursor_with_goal(14, 2));
     // The goal belongs to the head: moving the anchor starts from its own
     // column and keeps no goal.
-    assert_eq!(selection_after(text, selected, go(Down).on(Anchor)), Selection::new(6, 8));
+    assert_eq!(selection_after(text, selected, go(Down).on(Anchor)), Region::new(6, 8));
     // on(End) here moves the head: it keeps the goal.
-    assert_eq!(selection_after(text, selected, go(Down).on(End)), Selection::new(0, 14).with_goal(2));
+    assert_eq!(selection_after(text, selected, go(Down).on(End)), Region::new(0, 14).with_goal(2));
 }
 
 /// A move for the vertical property test.
@@ -108,7 +108,7 @@ proptest! {
                     }
                 }
             }
-            let want = Selection { anchor: offset, head: offset, goal };
+            let want = Region { anchor: offset, head: offset, goal };
             prop_assert_eq!(doc.selections().primary(), want, "after {:?}", step);
         }
     }
@@ -118,22 +118,22 @@ proptest! {
 fn or_end_goes_to_the_edge_and_keeps_the_goal() {
     let text = "hello\nworld";
     // No line above or below: the edge of the text, as a vertical move.
-    assert_eq!(selection_after(text, Selection::cursor(3), go(Up).or_end()), cursor_with_goal(0, 3));
-    assert_eq!(selection_after(text, Selection::cursor(8), go(Down).or_end()), cursor_with_goal(11, 2));
+    assert_eq!(selection_after(text, Region::cursor(3), go(Up).or_end()), cursor_with_goal(0, 3));
+    assert_eq!(selection_after(text, Region::cursor(8), go(Down).or_end()), cursor_with_goal(11, 2));
     // So the way back finds the column again.
     let mut doc = doc_with(text, &[3]);
     doc.run(go(Up).or_end());
     doc.run(go(Down).or_end());
     assert_eq!(doc.selections().primary(), cursor_with_goal(9, 3));
     // It takes every action.
-    assert_eq!(selection_after(text, Selection::cursor(3), go(Up).or_end().extend()), Selection::new(3, 0).with_goal(3));
+    assert_eq!(selection_after(text, Region::cursor(3), go(Up).or_end().extend()), Region::new(3, 0).with_goal(3));
 }
 
 #[test]
 fn or_end_only_acts_where_the_motion_fails() {
     // `by(5)` from line 1 moves one line: it didn't fail, so no edge.
-    assert_eq!(selection_after("a\nbcd", Selection::cursor(4), go(Up).by(5).or_end()), cursor_with_goal(1, 2));
+    assert_eq!(selection_after("a\nbcd", Region::cursor(4), go(Up).by(5).or_end()), cursor_with_goal(1, 2));
     // A repeat fails only if its first round does; then the edge.
-    assert_eq!(selection_after("a\nbcd", Selection::cursor(4), go(Up).repeat(3).or_end()), cursor_with_goal(1, 2));
-    assert_eq!(selection_after("abc\nd", Selection::cursor(2), go(Up).repeat(3).or_end()), cursor_with_goal(0, 2));
+    assert_eq!(selection_after("a\nbcd", Region::cursor(4), go(Up).repeat(3).or_end()), cursor_with_goal(1, 2));
+    assert_eq!(selection_after("abc\nd", Region::cursor(2), go(Up).repeat(3).or_end()), cursor_with_goal(0, 2));
 }

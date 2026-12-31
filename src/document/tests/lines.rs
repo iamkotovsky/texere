@@ -47,10 +47,10 @@ fn an_empty_last_line_is_a_line() {
 #[test]
 fn a_vertical_arrow_collapses_a_selection_from_its_side() {
     // "ab[c\nde]f\nghi": up starts at column 2 of line 0, down at column 2 of line 1.
-    let mut doc = doc_with("abc\ndef\nghi", &[Selection::new(2, 6)]);
+    let mut doc = doc_with("abc\ndef\nghi", &[Region::new(2, 6)]);
     move_up(&mut doc, false);
     assert_eq!(selections(&doc), [cursor(0).with_goal(2)]); // from line 0: to the text start
-    let mut doc = doc_with("abc\ndef\nghi", &[Selection::new(2, 6)]);
+    let mut doc = doc_with("abc\ndef\nghi", &[Region::new(2, 6)]);
     move_down(&mut doc, false);
     assert_eq!(selections(&doc), [cursor(10).with_goal(2)]);
 }
@@ -60,7 +60,7 @@ fn shift_down_selects_lines() {
     let mut doc = doc_with(LINES, &[cursor(2)]);
     move_down(&mut doc, true);
     move_down(&mut doc, true);
-    assert_eq!(selections(&doc), [Selection::new(2, 20).with_goal(2)]);
+    assert_eq!(selections(&doc), [Region::new(2, 20).with_goal(2)]);
 }
 
 #[test]

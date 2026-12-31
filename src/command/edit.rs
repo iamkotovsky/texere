@@ -3,7 +3,7 @@
 use super::{sealed, Command, Run};
 use crate::change::{Edit, Patch};
 use crate::history::Transaction;
-use crate::selection::{Selection, SelectionSet};
+use crate::selection::{Region, Selection};
 use crate::text::PieceTree;
 
 /// An op that changes the text: at most one [`Edit`] per selection, all
@@ -18,7 +18,7 @@ pub trait EditOp: Command {
     /// The edit this op makes at `selection` in `text`, or `None` to
     /// leave it as it is.
     #[doc(hidden)]
-    fn edit<'s>(&'s self, text: &PieceTree, selection: &Selection) -> Option<Edit<'s>>;
+    fn edit<'s>(&'s self, text: &PieceTree, selection: &Region) -> Option<Edit<'s>>;
 }
 
 /// Replace every selection with `text`; a cursor inserts it and moves
@@ -27,10 +27,10 @@ pub trait EditOp: Command {
 /// ```
 /// use texere::command::insert;
 /// use texere::document::Document;
-/// use texere::selection::Selection;
+/// use texere::selection::Region;
 ///
 /// let mut doc = Document::from_str("ac");
-/// let mut caret = doc.track(Selection::cursor(1)).unwrap();
+/// let mut caret = doc.track(Region::cursor(1)).unwrap();
 /// doc.run(&mut caret, insert("b")).unwrap();
 /// assert_eq!(doc.text().to_string(), "abc");
 /// assert_eq!(doc.current(&mut caret).unwrap().head, 2);
@@ -59,14 +59,14 @@ impl sealed::Sealed for Delete {}
 
 impl<S: AsRef<str>> EditOp for Insert<S> {
     #[inline]
-    fn edit<'s>(&'s self, _text: &PieceTree, selection: &Selection) -> Option<Edit<'s>> {
+    fn edit<'s>(&'s self, _text: &PieceTree, selection: &Region) -> Option<Edit<'s>> {
         Some(Edit::new(selection.range(), self.0.as_ref()))
     }
 }
 
 impl EditOp for Delete {
     #[inline]
-    fn edit<'s>(&'s self, _text: &PieceTree, selection: &Selection) -> Option<Edit<'s>> {
+    fn edit<'s>(&'s self, _text: &PieceTree, selection: &Region) -> Option<Edit<'s>> {
         (!selection.is_cursor()).then(|| Edit::new(selection.range(), ""))
     }
 }
@@ -109,7 +109,7 @@ fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     // placeholder, set when the command ends (`Document::run`), since
     // later ops may still move the selections.
     let before = cx.before.take().unwrap_or(old);
-    let change = Transaction::new(text, patch, before, SelectionSet::placeholder())
+    let change = Transaction::new(text, patch, before, Selection::placeholder())
         .expect("the patch was made for this text");
     cx.text.apply(change.patch()).expect("the patch was made for this text");
     cx.step = Some(match cx.step.take() {

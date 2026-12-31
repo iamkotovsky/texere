@@ -8,7 +8,7 @@ pub use transaction::Transaction;
 pub(crate) use group::compose_all;
 
 use group::OpenGroup;
-use crate::selection::{Selection, SelectionSet};
+use crate::selection::{Region, Selection};
 
 use std::fmt;
 
@@ -71,8 +71,8 @@ impl fmt::Debug for History {
 }
 
 /// The bytes `selections` keep, as counted in history's size.
-fn selections_size(selections: &SelectionSet) -> usize {
-    selections.len() * size_of::<Selection>()
+fn selections_size(selections: &Selection) -> usize {
+    selections.len() * size_of::<Region>()
 }
 
 /// The default size limit: 64 MiB of steps.

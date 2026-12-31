@@ -2,7 +2,7 @@
 //! with its changes through the change log (ADR 22).
 
 use crate::change::Patch;
-use crate::selection::{Selection, SelectionSet};
+use crate::selection::{Region, Selection};
 use crate::text::{Bias, PieceTree, PositionError};
 
 use super::{Document, LogError, Version};
@@ -20,7 +20,7 @@ pub struct Tracked<T> {
     pub(super) version: Version,
 }
 
-/// What can be tracked: [`Selection`] and [`SelectionSet`]. Sealed:
+/// What can be tracked: [`Region`] and [`Selection`]. Sealed:
 /// other values that hold positions (anchors, diagnostics) may come
 /// later.
 pub trait Trackable: sealed::Sealed + Sized {
@@ -40,22 +40,22 @@ pub trait Trackable: sealed::Sealed + Sized {
 
     /// Run `f`, the engine, on the value as a set.
     #[doc(hidden)]
-    fn with_set<R>(&mut self, f: impl FnOnce(&mut SelectionSet) -> R) -> R;
+    fn with_set<R>(&mut self, f: impl FnOnce(&mut Selection) -> R) -> R;
 
     /// Take the selections of an undo step: a set takes them all, a
     /// single selection the primary.
     #[doc(hidden)]
-    fn restore(&mut self, selections: &SelectionSet);
+    fn restore(&mut self, selections: &Selection);
 }
 
 mod sealed {
     pub trait Sealed {}
 }
 
+impl sealed::Sealed for Region {}
 impl sealed::Sealed for Selection {}
-impl sealed::Sealed for SelectionSet {}
 
-impl Trackable for Selection {
+impl Trackable for Region {
     fn check(&self, text: &PieceTree) -> Result<(), PositionError> {
         text.check_position(self.head)?;
         if !self.is_cursor() {
@@ -65,11 +65,11 @@ impl Trackable for Selection {
     }
 
     fn map(&self, patch: &Patch) -> Option<Self> {
-        Selection::map(self, patch)
+        Region::map(self, patch)
     }
 
     fn clip(&self, text: &PieceTree) -> Self {
-        Selection {
+        Region {
             anchor: text.clip(self.anchor, Bias::Left),
             head: text.clip(self.head, Bias::Left),
             ..*self
@@ -77,36 +77,36 @@ impl Trackable for Selection {
     }
 
     // A set of one, for now: the engine runs on sets only.
-    fn with_set<R>(&mut self, f: impl FnOnce(&mut SelectionSet) -> R) -> R {
-        let mut set = SelectionSet::single(*self);
+    fn with_set<R>(&mut self, f: impl FnOnce(&mut Selection) -> R) -> R {
+        let mut set = Selection::single(*self);
         let result = f(&mut set);
         *self = set.primary();
         result
     }
 
-    fn restore(&mut self, selections: &SelectionSet) {
+    fn restore(&mut self, selections: &Selection) {
         *self = selections.primary();
     }
 }
 
-impl Trackable for SelectionSet {
+impl Trackable for Selection {
     fn check(&self, text: &PieceTree) -> Result<(), PositionError> {
         self.iter().try_for_each(|s| s.check(text))
     }
 
     fn map(&self, patch: &Patch) -> Option<Self> {
-        SelectionSet::map(self, patch)
+        Selection::map(self, patch)
     }
 
     fn clip(&self, text: &PieceTree) -> Self {
         self.transform(|s| s.clip(text))
     }
 
-    fn with_set<R>(&mut self, f: impl FnOnce(&mut SelectionSet) -> R) -> R {
+    fn with_set<R>(&mut self, f: impl FnOnce(&mut Selection) -> R) -> R {
         f(self)
     }
 
-    fn restore(&mut self, selections: &SelectionSet) {
+    fn restore(&mut self, selections: &Selection) {
         self.clone_from(selections);
     }
 }

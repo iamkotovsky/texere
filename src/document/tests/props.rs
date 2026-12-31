@@ -39,18 +39,18 @@ fn action() -> impl Strategy<Value = Action> {
 
 /// Selections picked by `picks` the way a click would: any offset up to
 /// a little past the end of `text`, inside a char or not.
-fn pick_selections(text: &str, picks: &[(Index, Index, bool)]) -> SelectionSet {
+fn pick_selections(text: &str, picks: &[(Index, Index, bool)]) -> Selection {
     let mut all = picks.iter().map(|(a, h, is_cursor)| {
         let anchor = a.index(text.len() + 3);
-        Selection::new(anchor, if *is_cursor { anchor } else { h.index(text.len() + 3) })
+        Region::new(anchor, if *is_cursor { anchor } else { h.index(text.len() + 3) })
     });
     let primary = all.next().unwrap();
-    SelectionSet::new(primary, all)
+    Selection::new(primary, all)
 }
 
 /// `text` with every selection replaced by `typed`, done by hand on a
 /// `String`, back to front so earlier ranges stay put.
-fn typed_by_hand(text: &str, selections: &SelectionSet, typed: &str) -> String {
+fn typed_by_hand(text: &str, selections: &Selection, typed: &str) -> String {
     let mut out = text.to_string();
     for s in selections.iter().rev() {
         out.replace_range(s.range(), typed);
@@ -60,7 +60,7 @@ fn typed_by_hand(text: &str, selections: &SelectionSet, typed: &str) -> String {
 
 /// `text` after Backspace (`backward`) or Delete, done by hand: every
 /// selection's text goes, and the char before (after) every cursor.
-fn deleted_by_hand(text: &str, selections: &SelectionSet, backward: bool) -> String {
+fn deleted_by_hand(text: &str, selections: &Selection, backward: bool) -> String {
     let mut out = text.to_string();
     for s in selections.iter().rev() {
         let range = match (s.is_cursor(), backward) {
@@ -74,7 +74,7 @@ fn deleted_by_hand(text: &str, selections: &SelectionSet, backward: bool) -> Str
 }
 
 /// `selections` after an arrow key, worked out by hand on the `String`.
-fn moved_by_hand(text: &str, selections: &SelectionSet, left: bool, extend: bool) -> SelectionSet {
+fn moved_by_hand(text: &str, selections: &Selection, left: bool, extend: bool) -> Selection {
     let step = |pos: usize| {
         if left {
             pos - text[..pos].chars().next_back().map_or(0, char::len_utf8)
@@ -86,7 +86,7 @@ fn moved_by_hand(text: &str, selections: &SelectionSet, left: bool, extend: bool
         // At the text edge the motion fails: the selection stays as it
         // was, goal and all.
         (true, _, _) | (false, true, _) if step(s.head) == s.head => s,
-        (true, _, _) => Selection::new(s.anchor, step(s.head)),
+        (true, _, _) => Region::new(s.anchor, step(s.head)),
         (false, true, _) => cursor(step(s.head)),
         (false, false, true) => cursor(s.start()),
         (false, false, false) => cursor(s.end()),
@@ -97,7 +97,7 @@ fn moved_by_hand(text: &str, selections: &SelectionSet, left: bool, extend: bool
 /// `String`: lines from `split('\n')`, columns as char counts. A
 /// selection collapses first (its goal goes with it); past the first or
 /// last line the head goes to the text edge, keeping the goal.
-fn vertical_by_hand(text: &str, selections: &SelectionSet, up: bool, extend: bool) -> SelectionSet {
+fn vertical_by_hand(text: &str, selections: &Selection, up: bool, extend: bool) -> Selection {
     let lines: Vec<&str> = text.split('\n').collect();
     let starts: Vec<usize> = lines.iter().scan(0, |at, l| { let s = *at; *at += l.len() + 1; Some(s) }).collect();
     let line_of = |pos: usize| text[..pos].matches('\n').count();
@@ -111,19 +111,19 @@ fn vertical_by_hand(text: &str, selections: &SelectionSet, up: bool, extend: boo
         let line = line_of(from);
         let anchor = |target| if extend { s.anchor } else { target };
         if up && line == 0 {
-            Selection::new(anchor(0), 0).with_goal(goal)
+            Region::new(anchor(0), 0).with_goal(goal)
         } else if !up && line + 1 == lines.len() {
-            Selection::new(anchor(text.len()), text.len()).with_goal(goal)
+            Region::new(anchor(text.len()), text.len()).with_goal(goal)
         } else {
             let target = at_column(if up { line - 1 } else { line + 1 }, goal);
-            Selection::new(anchor(target), target).with_goal(goal)
+            Region::new(anchor(target), target).with_goal(goal)
         }
     })
 }
 
 /// `selections` after Home, End, ctrl+Home or ctrl+End (`to` 0..4),
 /// worked out by hand on the `String`.
-fn jumped_by_hand(text: &str, selections: &SelectionSet, to: u8, extend: bool) -> SelectionSet {
+fn jumped_by_hand(text: &str, selections: &Selection, to: u8, extend: bool) -> Selection {
     selections.transform(|s| {
         let head = match to {
             0 => text[..s.head].rfind('\n').map_or(0, |i| i + 1),
@@ -131,7 +131,7 @@ fn jumped_by_hand(text: &str, selections: &SelectionSet, to: u8, extend: bool) -
             2 => 0,
             _ => text.len(),
         };
-        Selection::new(if extend { s.anchor } else { head }, head)
+        Region::new(if extend { s.anchor } else { head }, head)
     })
 }
 
@@ -140,7 +140,7 @@ fn jumped_by_hand(text: &str, selections: &SelectionSet, to: u8, extend: bool) -
 struct Model {
     versions: Vec<String>,
     /// steps[i]: the selections before and after versions[i] → versions[i + 1].
-    steps: Vec<(SelectionSet, SelectionSet)>,
+    steps: Vec<(Selection, Selection)>,
     at: usize,
 }
 
@@ -150,7 +150,7 @@ impl Model {
     /// `after`. With `join` it joins the last step if history can:
     /// nothing was undone and the selections continue. (No save point
     /// here: nothing is saved but the start, which no step ends at.)
-    fn edit(&mut self, join: bool, changed: bool, new: String, before: SelectionSet, after: SelectionSet) {
+    fn edit(&mut self, join: bool, changed: bool, new: String, before: Selection, after: Selection) {
         if !changed {
             return;
         }

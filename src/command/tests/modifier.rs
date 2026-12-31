@@ -5,24 +5,24 @@ use super::*;
 #[test]
 fn when_runs_the_op_only_where_the_guard_holds() {
     let mut doc = TestDoc::from_str("abcdefgh");
-    doc.set_selections(SelectionSet::new(Selection::cursor(1), [Selection::new(3, 5)]));
+    doc.set_selections(Selection::new(Region::cursor(1), [Region::new(3, 5)]));
     doc.run(go(Right).when(is_cursor));
-    assert_eq!(selections_of(&doc), [Selection::cursor(2), Selection::new(3, 5)]); // the selection stays
+    assert_eq!(selections_of(&doc), [Region::cursor(2), Region::new(3, 5)]); // the selection stays
     doc.run(go(Right).when(is_cursor).otherwise(collapse(End)));
-    assert_eq!(selections_of(&doc), [Selection::cursor(3), Selection::cursor(5)]);
+    assert_eq!(selections_of(&doc), [Region::cursor(3), Region::cursor(5)]);
 }
 
 #[test]
 fn collapse_goes_to_one_end() {
-    let back = Selection::new(5, 2); // anchor 5, head 2
+    let back = Region::new(5, 2); // anchor 5, head 2
     for (side, at) in [(Start, 2), (End, 5), (Head, 2), (Anchor, 5)] {
-        assert_eq!(selection_after("hello world", back, collapse(side)), Selection::cursor(at));
+        assert_eq!(selection_after("hello world", back, collapse(side)), Region::cursor(at));
     }
 }
 
 #[test]
 fn on_head_is_extend() {
-    let sel = Selection::new(2, 5);
+    let sel = Region::new(2, 5);
     assert_eq!(selection_after("hello world", sel, go(Right).on(Head)), selection_after("hello world", sel, go(Right).extend()));
 }
 
@@ -30,7 +30,7 @@ fn on_head_is_extend() {
 fn fallback_runs_where_the_op_changed_nothing() {
     // `until` fails on the first cursor only: the fallback moves just it.
     let mut doc = doc_with("ab cd x", &[0, 3]);
-    doc.run(go(Right).until('x').when(|s: &Selection| s.head > 0).fallback(go(Right).by(2)));
+    doc.run(go(Right).until('x').when(|s: &Region| s.head > 0).fallback(go(Right).by(2)));
     assert_eq!(heads(&doc), [2, 6]);
 }
 

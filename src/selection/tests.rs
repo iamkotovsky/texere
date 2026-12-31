@@ -17,34 +17,34 @@ mod typing;
 
 const DOC: &str = "hello world";
 
-fn sel(anchor: usize, head: usize) -> Selection {
-    Selection::new(anchor, head)
+fn sel(anchor: usize, head: usize) -> Region {
+    Region::new(anchor, head)
 }
 
-fn cursor(pos: usize) -> Selection {
-    Selection::cursor(pos)
+fn cursor(pos: usize) -> Region {
+    Region::cursor(pos)
 }
 
-/// `SelectionSet::new` with the first selection as the primary.
-fn set(selections: &[Selection]) -> SelectionSet {
-    SelectionSet::new(selections[0], selections[1..].iter().copied())
+/// `Selection::new` with the first selection as the primary.
+fn set(selections: &[Region]) -> Selection {
+    Selection::new(selections[0], selections[1..].iter().copied())
 }
 
 /// `selection` mapped through the patch of `edits` on `doc`.
-fn mapped(doc: &str, selection: Selection, edits: &[(std::ops::Range<usize>, &'static str)]) -> Option<Selection> {
+fn mapped(doc: &str, selection: Region, edits: &[(std::ops::Range<usize>, &'static str)]) -> Option<Region> {
     let edits = edits.iter().map(|(range, text)| Edit::new(range.clone(), *text));
     selection.map(&Patch::from_edits(doc, edits).unwrap())
 }
 
 /// Typing `text` at every selection, as edits: each selection's text
 /// replaced, `text` inserted at each cursor.
-fn typing<'a>(set: &SelectionSet, text: &'a str) -> Vec<Edit<'a>> {
+fn typing<'a>(set: &Selection, text: &'a str) -> Vec<Edit<'a>> {
     set.iter().map(|s| Edit::new(s.range(), text)).collect()
 }
 
 /// One keystroke, as the `insert` command makes it: the set's edits
 /// become a patch, the text applies it, the set maps through it.
-fn type_text(tree: &mut PieceTree, set: &SelectionSet, text: &str) -> SelectionSet {
+fn type_text(tree: &mut PieceTree, set: &Selection, text: &str) -> Selection {
     let patch = Patch::from_edits(&*tree, typing(set, text)).unwrap();
     tree.apply(&patch).unwrap();
     set.map(&patch).unwrap()
@@ -52,7 +52,7 @@ fn type_text(tree: &mut PieceTree, set: &SelectionSet, text: &str) -> SelectionS
 
 /// A random document and selections on its char boundaries, the first
 /// one primary.
-fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Selection>)> {
+fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Region>)> {
     (text(20), prop::collection::vec((any::<Index>(), any::<Index>(), any::<bool>()), 1..8)).prop_map(
         |(doc, picks)| {
             let boundaries = char_boundaries(&doc);
@@ -61,7 +61,7 @@ fn doc_and_selections() -> impl Strategy<Value = (String, Vec<Selection>)> {
                 .map(|(a, h, is_cursor)| {
                     let anchor = *a.get(&boundaries);
                     let head = if *is_cursor { anchor } else { *h.get(&boundaries) };
-                    Selection::new(anchor, head)
+                    Region::new(anchor, head)
                 })
                 .collect();
             (doc, selections)
