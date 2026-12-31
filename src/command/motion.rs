@@ -148,9 +148,8 @@ impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
     /// if the head is where the motion ended (vertical motions return
     /// one, the others `None`, so they forget it).
     ///
-    /// `#[inline]` with `run` and `Selection::transform`: compiled in
-    /// the caller's crate, these must land in one codegen unit, or each
-    /// cursor pays calls between them (1.56× the hand-written arrow keys
+    /// `#[inline(always)]`: it must land in the op's loop (`run_each`),
+    /// or each region pays a call (1.56× the hand-written arrow keys
     /// without, see "Command budget" in docs/benchmarks.md).
     #[inline(always)]
     fn apply(&self, text: &PieceTree, region: Region) -> Region {

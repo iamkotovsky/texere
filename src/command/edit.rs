@@ -87,6 +87,10 @@ impl Command for Delete {
 /// its inverse read before applying it (ADR 7), the regions mapped
 /// through it, and the change added to the command's step. No edit at
 /// all: nothing happens, not even a step.
+///
+/// Never inlined, for the same reason as `run_each`: one compiled loop
+/// per op, whoever runs it.
+#[inline(never)]
 fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let text: &PieceTree = cx.text;
     let edits = cx.selection.iter().filter_map(|s| {

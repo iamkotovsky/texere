@@ -211,9 +211,17 @@ impl<A: Command, B: Command> Command for Then<A, B> {
     }
 }
 
-/// `Command::run` for a region op: `apply` on every region, then
-/// merge once. Inlined, so the op's whole nest compiles into the loop.
-#[inline]
+/// `Command::run` for a selection op: `apply` on every region, then
+/// merge once.
+///
+/// Never inlined, so each op's loop is compiled once, as a function of
+/// its own: a static call and a `dyn Command` call reach the same code,
+/// and the op's whole nest, called only here, inlines into it. Inlined
+/// into its callers instead, the loop was as fast as the program around
+/// it let it be: 5–11% apart from one program to another (see "The
+/// loop as a boundary" in docs/benchmarks.md). The call costs once per
+/// op, not per region.
+#[inline(never)]
 fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let text: &PieceTree = cx.text;
     let new = cx.selection.transform(|s| op.apply(text, s));
