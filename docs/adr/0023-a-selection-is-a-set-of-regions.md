@@ -55,3 +55,13 @@ region at a time; but only a `Selection` is tracked and edited.
 - `SelectionOp::apply` and guards take a `Region`; history stores
   `Selection`s.
 - See the [sketch](../design/sketch-caller-owned-selections.md).
+
+## Addendum (2026-12-31): the loop as a boundary
+One kind of selection was not enough: a command run through
+`&dyn Command` anywhere in a program still slowed its static path by
+5–7%, and which other commands a program held moved another by 11%.
+Every op's loop (`run_each`, `edit_each`) is now `#[inline(never)]`:
+one compiled function per op, the same for every caller, into which
+the op inlines. Speed is then the code's, not the program's: each
+command costs the same alone, in a mixed program and through `dyn`,
+within ±3%, for one call per op (benchmarks, "The loop as a boundary").

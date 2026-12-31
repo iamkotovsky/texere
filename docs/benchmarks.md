@@ -550,6 +550,45 @@ both (the CUA arrows at 10 to 1000 cursors, → and ← at one): the op
 functions had two callers and were no longer inlined. Left unbuilt;
 hence one kind of selection, cheap for one region (ADR 23).
 
+### The loop as a boundary (2026-12-31)
+
+After ADR 23 (one kind of selection, `c115a7e`) the mixed program still
+cost → ← and the CUA arrows 5–7%. Two experiments, two rounds each:
+
+- the mixed program without `&dyn Command`: equal to `document.rs`
+  within 1.5% for those, so the `dyn` use was the cause (a vtable needs
+  each command's `run` as a function of its own, and the static path
+  stops inlining it too); but ↓ ↑ ran 11% *faster* there than in
+  `document.rs`, whose other commands slowed it: no binary was a clean
+  baseline;
+- `document.rs` with its calls through the mixed program's helper:
+  within 2.5%, so the helper was not the cause.
+
+The fix: the loop of every op (`run_each`, `edit_each`) is
+`#[inline(never)]`, one compiled function per op that a static call and
+a `dyn` call both reach, and into which the op's nest, called only
+there, inlines. Since then each command costs the same alone, in the
+mixed program statically, through `dyn`, and in the mixed program
+without `dyn`: within ±3% (Backspace −4% through `dyn`). Against
+before, through `dyn`, as a keymap runs commands: ↓ ↑, edits and the
+CUA arrows within ±3%, → ← +6% at 1000 cursors and within 3% below.
+Against the fastest case before (each command alone): → ← +7–11%, the
+CUA arrows +4–8%, the rest within 2%; that case was what the program
+around it allowed, never what an editor got.
+
+**The baseline from here**, per call pair, alone (through `dyn`):
+
+| | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| → right, ← left | 103 ns (106) | 475 ns (479) | 4.2 µs (4.2) | 42.7 µs (43.2) |
+| CUA arrows | 103 ns (106) | 476 ns (479) | 4.2 µs (4.2) | 41.9 µs (41.9) |
+| ↓ down, ↑ up | 252 ns (259) | 2.5 µs (2.5) | 24.5 µs (24.8) | 243 µs (242) |
+| insert + undo | 390 ns (388) | 3.0 µs (3.0) | 29.6 µs (29.4) | 418 µs (419) |
+| Backspace + undo | 507 ns (489) | 4.1 µs (4.1) | 41.3 µs (41.2) | 736 µs (727) |
+
+The rule: a change keeps `document.rs` and `mixed.rs` (static and
+`dyn`) within ±3% of each other.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
