@@ -45,7 +45,7 @@ fn pick_selection(text: &str, picks: &[(Index, Index, bool)]) -> Selection {
         Region::new(anchor, if *is_cursor { anchor } else { h.index(text.len() + 3) })
     });
     let primary = all.next().unwrap();
-    Selection::new(primary, all)
+    Selection::from_regions(primary, all)
 }
 
 /// `text` with every region replaced by `typed`, done by hand on a

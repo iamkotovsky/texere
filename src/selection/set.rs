@@ -47,13 +47,23 @@ impl Selection {
         }
     }
 
-    /// The set of `primary` and `others`, sorted and with collisions
+    /// A cursor at `pos`: a selection of one empty region.
+    pub fn cursor(pos: usize) -> Self {
+        Self::single(Region::cursor(pos))
+    }
+
+    /// A selection of one region, from `anchor` to `head`.
+    pub fn new(anchor: usize, head: usize) -> Self {
+        Self::single(Region::new(anchor, head))
+    }
+
+    /// The selection of `primary` and `others`, sorted and with collisions
     /// merged. If `primary` merges with others, the merged region is
     /// the primary.
     ///
     /// Taking the primary on its own, not as an index into a list, makes
     /// an empty set or a primary pointing nowhere impossible.
-    pub fn new(primary: Region, others: impl IntoIterator<Item = Region>) -> Self {
+    pub fn from_regions(primary: Region, others: impl IntoIterator<Item = Region>) -> Self {
         let marked = std::iter::once((primary, true)).chain(others.into_iter().map(|s| (s, false)));
         Self::normalized(marked.collect())
     }
@@ -63,7 +73,7 @@ impl Selection {
     /// region is the primary.
     pub fn add(&mut self, region: Region) {
         let others = std::mem::take(&mut self.regions);
-        *self = Self::new(region, others);
+        *self = Self::from_regions(region, others);
     }
 
     /// The primary region.

@@ -6,7 +6,7 @@ use std::ops::{Deref, DerefMut};
 use super::{Document, Tracked};
 use crate::change::Patch;
 use crate::command::Command;
-use crate::selection::{Region, Selection};
+use crate::selection::Selection;
 
 /// A [`Document`] and one tracked [`Selection`], edited only through
 /// it, so the set is always current. Derefs to the document for
@@ -43,7 +43,7 @@ impl TestDoc {
     /// Add a cursor at `pos` (snapped), the new primary.
     pub(crate) fn add_cursor(&mut self, pos: usize) {
         let mut selection = self.selection().clone();
-        selection.add(self.doc.snap(Selection::single(Region::cursor(pos))).primary());
+        selection.add(self.doc.snap(Selection::cursor(pos)).primary());
         self.set_selection(selection);
     }
 

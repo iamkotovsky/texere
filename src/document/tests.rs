@@ -23,7 +23,7 @@ fn cursor(pos: usize) -> Region {
 /// A document holding `text` with these regions, the first primary.
 fn doc_with(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selection(Selection::new(regions[0], regions[1..].iter().copied()));
+    doc.set_selection(Selection::from_regions(regions[0], regions[1..].iter().copied()));
     doc
 }
 

@@ -29,7 +29,7 @@ proptest! {
     fn normalizing_keeps_the_invariants_and_loses_nothing((input, p) in selection()) {
         let mut others = input.clone();
         let primary = others.remove(p);
-        let set = Selection::new(primary, others);
+        let set = Selection::from_regions(primary, others);
         let out = set.as_slice();
 
         // Sorted, and no two neighbours that should have merged.
@@ -45,7 +45,7 @@ proptest! {
         }
         prop_assert!(within(primary, set.primary()));
         // Normalizing again changes nothing.
-        let again = Selection::new(set.primary(), out.iter().copied().enumerate()
+        let again = Selection::from_regions(set.primary(), out.iter().copied().enumerate()
             .filter(|&(i, _)| i != set.primary_index()).map(|(_, s)| s));
         prop_assert_eq!(again, set.clone());
     }
@@ -60,7 +60,7 @@ proptest! {
         let primary = each[set.primary_index()];
         let others = each.iter().copied().enumerate()
             .filter(|&(i, _)| i != set.primary_index()).map(|(_, s)| s);
-        prop_assert_eq!(set.map(&patch), Some(Selection::new(primary, others)));
+        prop_assert_eq!(set.map(&patch), Some(Selection::from_regions(primary, others)));
     }
 
     /// Mapped through two patches one after the other, or once through

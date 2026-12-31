@@ -11,6 +11,13 @@ fn a_single_selection() {
 }
 
 #[test]
+fn a_cursor_and_a_range_are_selections_of_one_region() {
+    assert_eq!(Selection::cursor(3), Selection::single(cursor(3)));
+    assert_eq!(Selection::new(2, 5), Selection::single(sel(2, 5)));
+    assert_eq!(Selection::new(5, 2).primary(), sel(5, 2)); // the direction is kept
+}
+
+#[test]
 fn regions_are_sorted_and_the_primary_follows() {
     let set = set(&[cursor(9), cursor(1), sel(5, 3)]);
     assert_eq!(set.as_slice(), [cursor(1), sel(5, 3), cursor(9)]);

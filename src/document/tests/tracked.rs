@@ -5,7 +5,7 @@ use super::*;
 use crate::text::PositionError;
 
 fn set(regions: &[Region]) -> Selection {
-    Selection::new(regions[0], regions[1..].iter().copied())
+    Selection::from_regions(regions[0], regions[1..].iter().copied())
 }
 
 /// A selection of one region.

@@ -17,7 +17,7 @@ fn patch(doc: &str, edits: &[(std::ops::Range<usize>, &'static str)]) -> Patch {
 }
 
 fn cursor(pos: usize) -> Selection {
-    Selection::single(Region::cursor(pos))
+    Selection::cursor(pos)
 }
 
 /// The smallest editor: text, a selection, history, as the document

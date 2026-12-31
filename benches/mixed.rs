@@ -33,7 +33,7 @@ fn set(text: &str, cursors: usize) -> Selection {
     let lines = text.len() / line_len;
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
     let first = Region::cursor(positions.next().unwrap());
-    Selection::new(first, positions.map(Region::cursor))
+    Selection::from_regions(first, positions.map(Region::cursor))
 }
 
 /// A workload: its name, two commands, and whether the second step is

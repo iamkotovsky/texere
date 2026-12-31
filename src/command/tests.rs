@@ -20,7 +20,7 @@ mod then;
 fn doc_with(text: &str, cursors: &[usize]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
     let mut cursors = cursors.iter().map(|&c| Region::cursor(c));
-    doc.set_selection(Selection::new(cursors.next().unwrap(), cursors));
+    doc.set_selection(Selection::from_regions(cursors.next().unwrap(), cursors));
     doc
 }
 

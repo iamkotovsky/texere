@@ -53,10 +53,10 @@ use crate::text::PieceTree;
 /// ```
 /// use texere::command::prelude::*;
 /// use texere::document::Document;
-/// use texere::selection::{Region, Selection};
+/// use texere::selection::Selection;
 ///
 /// let mut doc = Document::from_str("hello");
-/// let mut caret = doc.track(Selection::single(Region::cursor(5))).unwrap();
+/// let mut caret = doc.track(Selection::cursor(5)).unwrap();
 /// doc.run(&mut caret, insert("!")).unwrap();
 /// assert_eq!(doc.text().to_string(), "hello!");
 /// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 6);

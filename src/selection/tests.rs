@@ -27,7 +27,7 @@ fn cursor(pos: usize) -> Region {
 
 /// `Selection::new` with the first region as the primary.
 fn set(regions: &[Region]) -> Selection {
-    Selection::new(regions[0], regions[1..].iter().copied())
+    Selection::from_regions(regions[0], regions[1..].iter().copied())
 }
 
 /// `region` mapped through the patch of `edits` on `doc`.

@@ -44,7 +44,7 @@ fn document(cursors: usize) -> (Document, Tracked) {
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
     let first = Region::cursor(positions.next().unwrap());
     let doc = Document::from_str(&text);
-    let view = doc.track(Selection::new(first, positions.map(Region::cursor))).unwrap();
+    let view = doc.track(Selection::from_regions(first, positions.map(Region::cursor))).unwrap();
     (doc, view)
 }
 
@@ -207,7 +207,7 @@ fn history_group_eager(c: &mut Criterion) {
 /// Typing "a" at the end of `text`, the `i`th key: the cursor at `i`.
 fn keystroke(text: &String, i: usize) -> Transaction {
     let patch = Patch::from_edits(text, [Edit::new(i..i, "a")]).unwrap();
-    let cursor = |at| Selection::single(Region::cursor(at));
+    let cursor = |at| Selection::cursor(at);
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 

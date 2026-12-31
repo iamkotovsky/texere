@@ -5,7 +5,7 @@ use super::*;
 /// A document holding `text` with `regions`, the first primary.
 fn doc_with_regions(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selection(Selection::new(regions[0], regions[1..].iter().copied()));
+    doc.set_selection(Selection::from_regions(regions[0], regions[1..].iter().copied()));
     doc
 }
 
@@ -58,7 +58,7 @@ fn a_motion_returns_no_patch() {
 fn selection_on(text: &str, seeds: &[(Index, Index)]) -> Selection {
     let bounds = char_boundaries(text);
     let mut all = seeds.iter().map(|(a, h)| Region::new(bounds[a.index(bounds.len())], bounds[h.index(bounds.len())]));
-    Selection::new(all.next().unwrap(), all)
+    Selection::from_regions(all.next().unwrap(), all)
 }
 
 proptest! {
