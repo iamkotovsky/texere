@@ -63,4 +63,5 @@ What follows, good and bad.
 | [19](0019-conditions-and-repetition.md) | Names for conditions and repetition | Accepted |
 | [20](0020-times-on-every-op.md) | `times` on every op | Accepted |
 | [21](0021-or-end-keeps-the-goal-at-the-edge.md) | `or_end`: the text's edge as part of a vertical move | Accepted |
-| [22](0022-caller-owned-selections.md) | Selections are owned by the caller | Accepted |
+| [22](0022-caller-owned-selections.md) | Selections are owned by the caller | Accepted, amended by 23 |
+| [23](0023-a-selection-is-a-set-of-regions.md) | A selection is a set of regions | Accepted |

@@ -1,6 +1,7 @@
 # 22. Selections are owned by the caller
 
-Status: Accepted. Date: 2026-12-30.
+Status: Accepted, amended by [23](0023-a-selection-is-a-set-of-regions.md)
+(one kind of selection). Date: 2026-12-30.
 Supersedes [10](0010-selections-will-belong-to-views.md).
 
 ## Context
