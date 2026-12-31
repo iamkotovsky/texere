@@ -14,7 +14,7 @@ use crate::selection::{Region, Selection};
 #[derive(Debug)]
 pub(crate) struct TestDoc {
     doc: Document,
-    view: Tracked<Selection>,
+    view: Tracked,
 }
 
 impl TestDoc {
@@ -32,7 +32,7 @@ impl TestDoc {
     /// The view's selection.
     pub(crate) fn selection(&self) -> &Selection {
         debug_assert_eq!(self.view.version, self.doc.version(), "the view is edited only here");
-        &self.view.value
+        &self.view.selection
     }
 
     /// Replace the view's selection, snapped to valid positions.
@@ -43,7 +43,7 @@ impl TestDoc {
     /// Add a cursor at `pos` (snapped), the new primary.
     pub(crate) fn add_cursor(&mut self, pos: usize) {
         let mut selection = self.selection().clone();
-        selection.add(self.doc.snap(Region::cursor(pos)));
+        selection.add(self.doc.snap(Selection::single(Region::cursor(pos))).primary());
         self.set_selection(selection);
     }
 

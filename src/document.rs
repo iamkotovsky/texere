@@ -5,7 +5,7 @@ mod log;
 mod tracked;
 
 pub use log::{LogError, Version, DEFAULT_LOG_LIMIT};
-pub use tracked::{Trackable, Tracked};
+pub use tracked::Tracked;
 
 #[cfg(test)]
 mod test_doc;
@@ -26,11 +26,11 @@ use crate::text::PieceTree;
 ///   [`Version`].
 ///
 /// The selections belong to the caller (ADR 22): a view, a plugin, a
-/// "find next" cursor each [`track`](Self::track) their own, a single
-/// [`Region`](crate::selection::Region) or a
-/// [`Selection`](crate::selection::Selection), and give it to the
-/// commands that edit it. A tracked value catches up with every change
-/// made elsewhere before it is used or read.
+/// "find next" cursor each [`track`](Self::track) their own
+/// [`Selection`](crate::selection::Selection), of one region or many,
+/// and give it to the commands that edit it. A tracked selection
+/// catches up with every change made elsewhere before it is used or
+/// read.
 ///
 /// The text changes in two places only: a command
 /// ([`run`](Self::run), which maps the selection and makes the undo
@@ -40,7 +40,7 @@ use crate::text::PieceTree;
 /// Commands never fail on the text: they build their edits from
 /// tracked selections, which always fit it. A failure inside would be a
 /// bug in texere, so it panics (see "Errors" in docs/architecture.md).
-/// What can fail is the tracked value: see [`LogError`].
+/// What can fail is the tracked selection: see [`LogError`].
 ///
 /// # Undo steps
 ///
@@ -53,15 +53,15 @@ use crate::text::PieceTree;
 /// ```
 /// use texere::command::prelude::*;
 /// use texere::document::Document;
-/// use texere::selection::Region;
+/// use texere::selection::{Region, Selection};
 ///
 /// let mut doc = Document::from_str("hello");
-/// let mut caret = doc.track(Region::cursor(5)).unwrap();
+/// let mut caret = doc.track(Selection::single(Region::cursor(5))).unwrap();
 /// doc.run(&mut caret, insert("!")).unwrap();
 /// assert_eq!(doc.text().to_string(), "hello!");
-/// assert_eq!(doc.current(&mut caret).unwrap().head, 6);
+/// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 6);
 /// doc.undo(&mut caret).unwrap();
-/// assert_eq!(doc.current(&mut caret).unwrap().head, 5);
+/// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 5);
 /// ```
 #[derive(Debug, Default)]
 pub struct Document {
@@ -160,28 +160,24 @@ impl Document {
     ///
     /// The step is new unless the command asks to join the last one
     /// ([`Command::step`]).
-    pub fn run<T: Trackable>(&mut self, target: &mut Tracked<T>, command: impl Command) -> Result<bool, LogError> {
+    pub fn run(&mut self, target: &mut Tracked, command: impl Command) -> Result<bool, LogError> {
         self.catch_up(target)?;
         let Self { text, history, log } = self;
-        let ran = target.value.with_set(|selection| {
-            let mut cx = Run {
-                text,
-                selection,
-                step: None,
-                before: None,
-                join: Step::New,
-            };
-            command.run(&mut cx);
-            let (join, step) = (cx.join, cx.step);
-            // Where the selection is now, after the ops that followed the edits.
-            step.map(|mut step| {
-                step.set_selection_after(selection.clone());
-                (join, step)
-            })
-        });
-        let Some((join, step)) = ran else {
+        let selection = &mut target.selection;
+        let mut cx = Run {
+            text,
+            selection,
+            step: None,
+            before: None,
+            join: Step::New,
+        };
+        command.run(&mut cx);
+        let (join, step) = (cx.join, cx.step);
+        let Some(mut step) = step else {
             return Ok(false);
         };
+        // Where the selection is now, after the ops that followed the edits.
+        step.set_selection_after(target.selection.clone());
         let patch = step.patch().clone(); // the log's copy: history keeps the step
         match join {
             Step::New => history.record(step),
@@ -208,15 +204,14 @@ impl Document {
     }
 
     /// Take back the last step: the text returns to how it was before
-    /// it, and `target` takes the step's selection from then (a single
-    /// region, its primary). Undo is the document's, not a view's:
+    /// it, and `target` takes the step's selection from then. Undo is the document's, not a view's:
     /// the step may have been made through another target. Returns
     /// whether there was a step to undo; its patch (the step's inverse)
     /// is [`last_patch`](Self::last_patch).
     ///
     /// `target` is replaced, not caught up, so it can't be too old; it
     /// must be this document's ([`LogError::OtherDocument`]).
-    pub fn undo<T: Trackable>(&mut self, target: &mut Tracked<T>) -> Result<bool, LogError> {
+    pub fn undo(&mut self, target: &mut Tracked) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
             return Err(LogError::OtherDocument);
         }
@@ -224,7 +219,7 @@ impl Document {
             return Ok(false);
         };
         self.text.apply(step.inverse()).expect("a step undoes into the text it left");
-        target.value.restore(step.selection_before());
+        target.selection.clone_from(step.selection_before());
         self.log.push(step.inverse().clone());
         target.version = self.version();
         Ok(true)
@@ -233,7 +228,7 @@ impl Document {
     /// Do again the last step undone: the text returns to how it was
     /// after it, and `target` takes the step's selection from then. As
     /// [`undo`](Self::undo) otherwise.
-    pub fn redo<T: Trackable>(&mut self, target: &mut Tracked<T>) -> Result<bool, LogError> {
+    pub fn redo(&mut self, target: &mut Tracked) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
             return Err(LogError::OtherDocument);
         }
@@ -241,7 +236,7 @@ impl Document {
             return Ok(false);
         };
         self.text.apply(step.patch()).expect("a step redoes from the text it started on");
-        target.value.restore(step.selection_after());
+        target.selection.clone_from(step.selection_after());
         self.log.push(step.patch().clone());
         target.version = self.version();
         Ok(true)

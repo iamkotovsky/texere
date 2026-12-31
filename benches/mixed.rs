@@ -1,21 +1,22 @@
 //! The commands of `document.rs` in a program that also runs them in
-//! other ways: through `&dyn Command`, as a keymap would, and on a
-//! single tracked `Region`. Compared with `document.rs`, where each
+//! another way: through `&dyn Command`, as a keymap would. (Until ADR
+//! 23 it also ran them on a single tracked range, a second kind of
+//! target.) Compared with `document.rs`, where each
 //! command has one use, this shows whether a command's speed depends on
 //! the rest of the program: the compiler inlines a function with one
 //! caller more readily than one with several.
 //!
 //! The `mixed_<command>` groups match `document_<command>` of
 //! `document.rs`, the same workload on a tracked set of 1 to 1000
-//! cursors: they should agree within noise. `mixed_dyn_<command>` and
-//! `mixed_one_<command>` are the other uses, measured too.
+//! cursors: they should agree within noise. `mixed_dyn_<command>` is the
+//! other use, measured too.
 
 use criterion::measurement::WallTime;
 use criterion::{criterion_group, criterion_main, BenchmarkGroup, BenchmarkId, Criterion, Throughput};
 use texere::command::{
     collapse, delete, go, insert, is_cursor, Command, Down, End, Left, Right, SelectionOp, Start, Up,
 };
-use texere::document::{Document, Trackable, Tracked};
+use texere::document::{Document, Tracked};
 use texere::selection::{Region, Selection};
 
 const CURSORS: [usize; 4] = [1, 10, 100, 1000];
@@ -55,7 +56,7 @@ fn workloads() -> Vec<Workload> {
 }
 
 /// A pair of commands on `target`, statically: `a`, then `b` or an undo.
-fn pair<T: Trackable>(doc: &mut Document, target: &mut Tracked<T>, a: impl Command, b: impl Command, undo: bool) {
+fn pair(doc: &mut Document, target: &mut Tracked, a: impl Command, b: impl Command, undo: bool) {
     doc.run(target, a).unwrap();
     if undo {
         doc.undo(target).unwrap();
@@ -65,7 +66,7 @@ fn pair<T: Trackable>(doc: &mut Document, target: &mut Tracked<T>, a: impl Comma
 }
 
 /// One group of `name` over 1 to 1000 cursors on a tracked set.
-fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, &mut Tracked<Selection>)) {
+fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, &mut Tracked)) {
     let text = text();
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     for cursors in CURSORS {
@@ -96,26 +97,6 @@ fn dyn_sets(c: &mut Criterion) {
     }
 }
 
-/// The same commands, statically and through `dyn`, on one tracked
-/// `Region`.
-fn one_region(c: &mut Criterion) {
-    let text = text();
-    let backspace = go(Left).extend().when(is_cursor).then(delete());
-    let left = go(Left).when(is_cursor).otherwise(collapse(Start));
-    let right = go(Right).when(is_cursor).otherwise(collapse(End));
-    let mut doc = Document::from_str(&text);
-    let mut caret = doc.track(Region::cursor(10)).unwrap();
-    let mut group: BenchmarkGroup<WallTime> = c.benchmark_group("mixed_one");
-    group.bench_function("go_left_right", |b| b.iter(|| pair(&mut doc, &mut caret, go(Right), go(Left), false)));
-    group.bench_function("cua_left_right", |b| b.iter(|| pair(&mut doc, &mut caret, right, left, false)));
-    group.bench_function("go_up_down", |b| b.iter(|| pair(&mut doc, &mut caret, go(Down), go(Up), false)));
-    group.bench_function("run_insert_undo", |b| b.iter(|| pair(&mut doc, &mut caret, insert("a"), insert("a"), true)));
-    group.bench_function("go_backspace_undo", |b| b.iter(|| pair(&mut doc, &mut caret, backspace, backspace, true)));
-    for (name, a, b, undo) in workloads() {
-        group.bench_function(format!("dyn_{name}"), |bench| bench.iter(|| pair(&mut doc, &mut caret, &*a, &*b, undo)));
-    }
-    group.finish();
-}
 
-criterion_group!(benches, static_sets, dyn_sets, one_region);
+criterion_group!(benches, static_sets, dyn_sets);
 criterion_main!(benches);

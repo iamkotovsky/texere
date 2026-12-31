@@ -37,7 +37,7 @@ fn text() -> String {
 /// A document holding `text()` and a tracked set of `cursors` cursors,
 /// spread evenly over the lines, one per line, in column 10: moving up
 /// and down never makes two of them meet.
-fn document(cursors: usize) -> (Document, Tracked<Selection>) {
+fn document(cursors: usize) -> (Document, Tracked) {
     let text = text();
     let line_len = text.find('\n').unwrap() + 1;
     let lines = text.len() / line_len;
@@ -50,7 +50,7 @@ fn document(cursors: usize) -> (Document, Tracked<Selection>) {
 
 /// One group per command, `cursors` as the parameter, reported per
 /// cursor (one element is one cursor doing the command once).
-fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Tracked<Selection>)) {
+fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Tracked)) {
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
     for cursors in CURSORS {

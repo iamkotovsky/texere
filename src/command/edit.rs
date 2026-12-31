@@ -27,13 +27,13 @@ pub trait EditOp: Command {
 /// ```
 /// use texere::command::insert;
 /// use texere::document::Document;
-/// use texere::selection::Region;
+/// use texere::selection::{Region, Selection};
 ///
 /// let mut doc = Document::from_str("ac");
-/// let mut caret = doc.track(Region::cursor(1)).unwrap();
+/// let mut caret = doc.track(Selection::single(Region::cursor(1))).unwrap();
 /// doc.run(&mut caret, insert("b")).unwrap();
 /// assert_eq!(doc.text().to_string(), "abc");
-/// assert_eq!(doc.current(&mut caret).unwrap().head, 2);
+/// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 2);
 /// ```
 pub fn insert<S: AsRef<str>>(text: S) -> Insert<S> {
     Insert(text)
