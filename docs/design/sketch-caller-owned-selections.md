@@ -252,9 +252,14 @@ lsp.version = doc.version();
 8. `benches/mixed.rs`: each command alone and in a mixed program
    (done).
 9. The rename: `SelectionSet` → `Selection`, `Selection` → `Region`.
-   Nothing else changes.
-10. `Tracked` concrete, `Trackable` gone: one engine path.
-11. One region kept inline in a `Selection`; measured.
-12. The engine applies ops in place, merging only on collision; the
-    two benchmark binaries agree within noise.
+   Nothing else changes (done).
+10. `Tracked` concrete, `Trackable` gone: one engine path (done; the
+    loops then became a boundary, see benchmarks, "The loop as a
+    boundary").
+11. One region kept inline in a `Selection`; measured (done, with
+    `transform` changing regions in place and merging only on
+    collision).
+12. The rest in place: `map` without its vectors, and the engine
+    without cloning the selection it keeps as `before`; the two
+    benchmark binaries agree within noise.
 13. The docs: this sketch folds into the design docs.

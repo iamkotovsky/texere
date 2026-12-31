@@ -589,6 +589,37 @@ around it allowed, never what an editor got.
 The rule: a change keeps `document.rs` and `mixed.rs` (static and
 `dyn`) within ±3% of each other.
 
+### One region inline, regions changed in place (2026-12-31)
+
+ADR 23's step 11: a selection of one region keeps it inline
+(`Regions::One`), and `transform` clones the selection (free for one
+region, one exact allocation for more), changes every region in place
+in one plain loop and merges only if they are out of order or collide.
+Before, every motion collected into two vectors, sorted and collected
+again, one region or a thousand.
+
+Two attempts on the way, measured and dropped: a `One` branch calling
+the op on its own, besides the loop, made 10 cursors and up 42–63%
+slower; one loop with the size tested inside it, 4–17% slower. Either
+way the op had two call sites (the second time once the compiler split
+the loop), and inlined into one only: the rule behind "The loop as a
+boundary" holds inside the loop too.
+
+Two rounds each, against `afaa097`, alone (mixed and `dyn` within 3%,
+but → ← through `dyn` at 1 cursor +4%, 2.5 ns):
+
+| | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| → right, ← left | 58 ns (−43%) | 220 ns (−53%) | 1.9 µs (−53%) | 18.9 µs (−55%) |
+| CUA arrows | 58 ns (−44%) | 213 ns (−55%) | 1.9 µs (−52%) | 18.1 µs (−56%) |
+| ↓ down, ↑ up | 207 ns (−18%) | 2.2 µs (−12%) | 22.2 µs (−9%) | 222 µs (−7%) |
+| insert + undo | 351 ns (−12%) | 3.1 µs (+1%) | 29.5 µs (0%) | 418 µs (+1%) |
+| Backspace + undo | 411 ns (−20%) | 4.0 µs (−2%) | 40.3 µs (−2%) | 713 µs (−2%) |
+
+This is the baseline from here. Edits at 10 cursors and up are
+unchanged: their cost is the patch and the text, and `map` still
+collects (step 12).
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
