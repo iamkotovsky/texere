@@ -40,6 +40,12 @@ harness = false
 name = "document"
 harness = false
 
+# The commands of `document` in a program that also runs them through
+# `dyn Command` and on one `Selection`: their speed must not change.
+[[bench]]
+name = "mixed"
+harness = false
+
 # Keep line tables in the optimized benchmark build, so that a profiler
 # (valgrind's callgrind, perf) can name functions, inlined ones too,
 # and source lines. The smallest kind of debug info that does; it only

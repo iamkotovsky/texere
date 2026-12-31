@@ -521,6 +521,35 @@ dear as the cheapest motion's own seek; on a fragmented tree each one
 misses the cache. Over the 10% budget everywhere but one cursor on a
 fresh text, so plain values are not checked on every run.
 
+### The same commands in a mixed program (2026-12-31)
+
+`benches/mixed.rs` runs the commands of `document.rs` in a program
+that also runs them through `&dyn Command` and on one tracked
+`Selection`. A command's speed should not depend on what else the
+program does; where it does, it rests on the compiler inlining a
+function that has one caller. At step 6 of caller-owned selections
+(`d035f6a`), against `document.rs`, two rounds each:
+
+| | 1 cursor | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| → right, ← left | +7% | +7% | +6% | +5% |
+| CUA arrows | +5% | +7% | +7% | +3% |
+| down, up | +2% | +2% | +2% | +2% |
+| insert + undo | 0 | −1% | −2% | −1% |
+| Backspace + undo | +6% | −1% | −1% | 0 |
+
+Through `&dyn Command` it is the same as statically, within 2%. The
+cheapest motions lose 5–7% in the mixed program; edits nothing. A
+single tracked `Selection` costs 130 ns for → and ←, a set of one 100:
+it runs as a set built for the run.
+
+A first try at a path of its own for one `Selection` (a second branch
+in the engine, `Document::run` generic over the target) made it 77 ns,
+but the same commands on sets 50–60% slower in a program that used
+both (the CUA arrows at 10 to 1000 cursors, → and ← at one): the op
+functions had two callers and were no longer inlined. Left unbuilt;
+hence one kind of selection, cheap for one region (ADR 23).
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
