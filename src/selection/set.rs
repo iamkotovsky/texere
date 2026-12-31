@@ -33,16 +33,26 @@ use crate::change::{Assoc, Patch};
 /// replaces each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
-    regions: Vec<Region>,
+    regions: Regions,
     /// Index of the primary region in `regions`.
     primary: usize,
+}
+
+/// The regions of a selection. One region, the single caret almost
+/// every selection is, is kept inline: making, cloning (every history
+/// step holds two selections) and dropping it never touch the heap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Regions {
+    One(Region),
+    /// Two or more; empty only in a placeholder.
+    Many(Vec<Region>),
 }
 
 impl Selection {
     /// A selection of one region, which is the primary.
     pub fn single(region: Region) -> Self {
         Self {
-            regions: vec![region],
+            regions: Regions::One(region),
             primary: 0,
         }
     }
@@ -72,13 +82,12 @@ impl Selection {
     /// alt+click; if it collides with others, they merge, and the merged
     /// region is the primary.
     pub fn add(&mut self, region: Region) {
-        let others = std::mem::take(&mut self.regions);
-        *self = Self::from_regions(region, others);
+        *self = Self::from_regions(region, self.iter().copied());
     }
 
     /// The primary region.
     pub fn primary(&self) -> Region {
-        self.regions[self.primary]
+        self.as_slice()[self.primary]
     }
 
     /// The position of the primary region in `iter()`.
@@ -88,19 +97,36 @@ impl Selection {
 
     /// The regions in document order.
     pub fn iter(&self) -> slice::Iter<'_, Region> {
-        self.regions.iter()
+        self.as_slice().iter()
     }
 
     /// The regions in document order, as a slice.
     pub fn as_slice(&self) -> &[Region] {
-        &self.regions
+        match &self.regions {
+            Regions::One(region) => slice::from_ref(region),
+            Regions::Many(regions) => regions,
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [Region] {
+        match &mut self.regions {
+            Regions::One(region) => slice::from_mut(region),
+            Regions::Many(regions) => regions,
+        }
+    }
+
+    /// Sorted by start, and no two neighbours collide: what
+    /// `normalized` would leave as it is. (Two regions starting at the
+    /// same place always collide.)
+    fn is_normal(&self) -> bool {
+        self.as_slice().windows(2).all(|w| w[0].start() < w[1].start() && !collide(w[0], w[1]))
     }
 
     /// The number of regions; at least 1.
     // No `is_empty`, as clippy asks: a set is never empty.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
-        self.regions.len()
+        self.as_slice().len()
     }
 
     /// Every region changed by `f`, then merged where they now
@@ -109,7 +135,19 @@ impl Selection {
     /// positions, moving cursors.
     #[inline]
     pub fn transform(&self, mut f: impl FnMut(Region) -> Region) -> Self {
-        let marked = self.regions.iter().enumerate().map(|(i, s)| (f(*s), i == self.primary));
+        // Changed in place, in one plain loop: `f` is the op's whole nest,
+        // and called in two places, or in a loop the compiler splits, it
+        // would inline into one only, the other paying a call per region
+        // (+10-45% for 10 cursors and up). Merged only if needed: most
+        // changes keep the order and collide nowhere.
+        let mut new = self.clone();
+        for region in new.as_mut_slice() {
+            *region = f(*region);
+        }
+        if new.is_normal() {
+            return new;
+        }
+        let marked = new.iter().enumerate().map(|(i, s)| (*s, i == new.primary));
         Self::normalized(marked.collect())
     }
 
@@ -127,9 +165,11 @@ impl Selection {
     /// and so are its ends. A cursor is a single position and goes with
     /// the starts, which map `After`.
     pub fn map(&self, patch: &Patch) -> Option<Self> {
-        let mut starts: Vec<usize> = self.regions.iter().map(Region::start).collect();
+        if let Regions::One(old) = self.regions {
+            return map_one(old, patch).map(Self::single);
+        }
+        let mut starts: Vec<usize> = self.iter().map(Region::start).collect();
         let mut ends: Vec<usize> = self
-            .regions
             .iter()
             .filter(|s| !s.is_cursor())
             .map(Region::end)
@@ -138,17 +178,8 @@ impl Selection {
         patch.map_positions(&mut ends, Assoc::Before)?;
 
         let mut ends = ends.into_iter();
-        let marked = self.regions.iter().zip(starts).enumerate().map(|(i, (old, start))| {
-            let new = if old.is_cursor() {
-                Region::cursor(start)
-            } else {
-                let end = ends.next().expect("one end per non-cursor region");
-                if old.is_backward() {
-                    Region::new(end, start)
-                } else {
-                    Region::new(start, end)
-                }
-            };
+        let marked = self.iter().zip(starts).enumerate().map(|(i, (old, start))| {
+            let new = rebuilt(old, start, || ends.next().expect("one end per non-cursor region"));
             (new, i == self.primary)
         });
         Some(Self::normalized(marked.collect()))
@@ -184,9 +215,12 @@ impl Selection {
                 _ => merged.push((b, b_primary)),
             }
         }
+        if let [(region, _)] = merged[..] {
+            return Self::single(region);
+        }
         let primary = merged.iter().position(|(_, p)| *p).expect("one region is primary");
         Self {
-            regions: merged.into_iter().map(|(s, _)| s).collect(),
+            regions: Regions::Many(merged.into_iter().map(|(s, _)| s).collect()),
             primary,
         }
     }
@@ -196,7 +230,7 @@ impl Selection {
     /// history's open group. Allocates nothing, and counts for no bytes
     /// in history's size.
     pub(crate) fn placeholder() -> Self {
-        Self { regions: Vec::new(), primary: 0 }
+        Self { regions: Regions::Many(Vec::new()), primary: 0 }
     }
 }
 
@@ -214,6 +248,31 @@ impl Default for Selection {
     /// A cursor at 0: the regions of a new document.
     fn default() -> Self {
         Self::single(Region::cursor(0))
+    }
+}
+
+/// `old` mapped through `patch` on its own, as `Selection::map` maps
+/// each region, with no vectors to allocate.
+fn map_one(old: Region, patch: &Patch) -> Option<Region> {
+    let mut start = [old.start()];
+    patch.map_positions(&mut start, Assoc::After)?;
+    let mut end = [old.end()];
+    if !old.is_cursor() {
+        patch.map_positions(&mut end, Assoc::Before)?;
+    }
+    Some(rebuilt(&old, start[0], || end[0]))
+}
+
+/// The region `old` becomes with its start mapped to `start`: a cursor
+/// there, or a range to its mapped end (read only for a range),
+/// pointing the way `old` points. Without a goal.
+fn rebuilt(old: &Region, start: usize, end: impl FnOnce() -> usize) -> Region {
+    if old.is_cursor() {
+        Region::cursor(start)
+    } else if old.is_backward() {
+        Region::new(end(), start)
+    } else {
+        Region::new(start, end())
     }
 }
 
