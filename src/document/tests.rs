@@ -9,6 +9,7 @@ use crate::text::Bias;
 mod chars;
 mod edit;
 mod home_end;
+mod line_edits;
 mod lines;
 mod log;
 mod props;

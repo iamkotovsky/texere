@@ -1,9 +1,11 @@
 //! The editor-facing API: text, history and the change log tied
 //! together, editing selections held by the caller.
 
+mod line_edits;
 mod log;
 mod selection;
 
+pub use line_edits::LineEdit;
 pub use log::{LogError, Version, DEFAULT_LOG_LIMIT};
 pub use selection::Selection;
 
@@ -16,7 +18,7 @@ use crate::change::Patch;
 use crate::command::{Command, Run, Step};
 use crate::history::{compose_all, History};
 use log::ChangeLog;
-use crate::text::PieceTree;
+use crate::text::{PieceTree, Unit};
 
 /// A document being edited: its text, its history and its change log,
 /// always describing the same version.
@@ -128,6 +130,58 @@ impl Document {
             return Ok(same);
         }
         Ok(compose_all(patches))
+    }
+
+    /// The edits since `version` in lines and columns, the columns
+    /// counted in `unit`, in order: each in the text the edits before it
+    /// left, as a language server applies the changes of a `didChange`
+    /// (`Unit::Utf16` unless it agreed on another) and as tree-sitter
+    /// takes edits (`Unit::Bytes`).
+    ///
+    /// ```
+    /// use texere::prelude::*;
+    /// use texere::text::{Position, Unit};
+    ///
+    /// let mut doc = Document::from("fn 🦀() {}");
+    /// let sent = doc.version(); // the server has this text
+    /// let mut view = doc.cursor(7)?; // after 🦀: byte 7, it takes 4
+    /// doc.run(&mut view, insert("x"))?;
+    /// let edit = doc.line_edits_since(sent, Unit::Utf16)?.next().unwrap();
+    /// assert_eq!((edit.start, edit.old_end), (Position::new(0, 5), Position::new(0, 5)));
+    /// assert_eq!(edit.text, "x"); // 🦀 is two UTF-16 units: column 5, not 4
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// With one change since `version`, as when syncing after each
+    /// command, the edits borrow their text from the change log. With
+    /// several, they are composed first, so each edit is one of the
+    /// whole stretch (typed and then deleted text never appears), owning
+    /// its text. One line lookup per edit, and scans of the text
+    /// involved.
+    ///
+    /// # Errors
+    ///
+    /// As [`changes_since`](Self::changes_since): [`LogError::TooOld`]
+    /// means the consumer resyncs with the whole text.
+    pub fn line_edits_since(
+        &self,
+        version: Version,
+        unit: Unit,
+    ) -> Result<impl ExactSizeIterator<Item = LineEdit<'_>>, LogError> {
+        let entries: Vec<(&Patch, &str)> = self.log.entries_since(version)?.collect();
+        let edits = match entries.as_slice() {
+            [] => Vec::new(),
+            [(patch, deleted)] => line_edits::edits_of(&self.text, patch, deleted, unit),
+            many => {
+                let patch = compose_all(many.iter().map(|(patch, _)| (*patch).clone()).collect());
+                // The inverses in reverse: the last change is undone first.
+                let inverses = many.iter().rev().map(|(patch, deleted)| line_edits::rebuild_inverse(patch, deleted));
+                let inverse = compose_all(inverses.collect());
+                let edits = line_edits::edits_of(&self.text, &patch, inverse.inserted(), unit);
+                edits.into_iter().map(LineEdit::into_owned).collect()
+            }
+        };
+        Ok(edits.into_iter())
     }
 
     /// The newest patch applied, by a command, an undo or a redo: right
