@@ -102,8 +102,11 @@ impl Document {
 
     /// The patches applied since `version`, oldest first: what a
     /// consumer that last saw `version` maps or replays to catch up.
+    ///
+    /// # Errors
+    ///
     /// [`LogError::TooOld`] if the log no longer reaches back that far
-    /// (the consumer resyncs).
+    /// (the consumer resyncs), and [`LogError::OtherDocument`] if `version` is another document's.
     pub fn changes_since(&self, version: Version) -> Result<impl ExactSizeIterator<Item = &Patch>, LogError> {
         self.log.since(version)
     }
@@ -113,6 +116,10 @@ impl Document {
     /// with [`changes_since`](Self::changes_since), patch by patch:
     /// through one patch, a position at a deletion can land on the other
     /// side of an insert.
+    ///
+    /// # Errors
+    ///
+    /// As [`changes_since`](Self::changes_since).
     pub fn changes_since_composed(&self, version: Version) -> Result<Patch, LogError> {
         let patches: Vec<Patch> = self.log.since(version)?.cloned().collect();
         if patches.is_empty() {
@@ -173,6 +180,13 @@ impl Document {
     ///
     /// The step is new unless the command asks to join the last one
     /// ([`Command::step`]).
+    ///
+    /// # Errors
+    ///
+    /// [`LogError::TooOld`] if `target` lags behind the change log, and
+    /// [`LogError::OtherDocument`] if it is another document's. Nothing
+    /// runs then, and `target` is left as it was. A command itself never
+    /// fails: its edits come from a selection that fits the text.
     pub fn run(&mut self, target: &mut Selection, command: impl Command) -> Result<bool, LogError> {
         self.catch_up(target)?;
         let Self { text, history, log } = self;
@@ -218,13 +232,17 @@ impl Document {
     }
 
     /// Take back the last step: the text returns to how it was before
-    /// it, and `target` takes the step's selection from then. Undo is the document's, not a view's:
-    /// the step may have been made through another target. Returns
+    /// it, and `target` takes the step's selection from then. Undo is
+    /// the document's, not a view's: the step may have been made through
+    /// another target. Returns
     /// whether there was a step to undo; its patch (the step's inverse)
     /// is [`last_patch`](Self::last_patch).
     ///
-    /// `target` is replaced, not caught up, so it can't be too old; it
-    /// must be this document's ([`LogError::OtherDocument`]).
+    /// # Errors
+    ///
+    /// [`LogError::OtherDocument`] if `target` is another document's;
+    /// nothing is undone then. Never [`LogError::TooOld`]: `target` is
+    /// replaced, not caught up.
     pub fn undo(&mut self, target: &mut Selection) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
             return Err(LogError::OtherDocument);
@@ -242,6 +260,10 @@ impl Document {
     /// Do again the last step undone: the text returns to how it was
     /// after it, and `target` takes the step's selection from then. As
     /// [`undo`](Self::undo) otherwise.
+    ///
+    /// # Errors
+    ///
+    /// As [`undo`](Self::undo).
     pub fn redo(&mut self, target: &mut Selection) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
             return Err(LogError::OtherDocument);

@@ -56,6 +56,11 @@ impl Document {
     /// From then on it is kept valid by catching up, never checked again.
     /// Positions from outside, such as a click, go through
     /// [`selection_near`](Self::selection_near) instead.
+    ///
+    /// # Errors
+    ///
+    /// [`PositionError::OutOfBounds`] past the end of the text, and
+    /// [`PositionError::NotCharBoundary`] inside a char.
     pub fn selection(&self, regions: Regions) -> Result<Selection, PositionError> {
         regions.iter().try_for_each(|region| check(region, &self.text))?;
         Ok(Selection { regions, version: self.version() })
@@ -63,12 +68,22 @@ impl Document {
 
     /// A selection of one cursor at `pos`, checked as
     /// [`selection`](Self::selection) checks.
+    ///
+    /// # Errors
+    ///
+    /// [`PositionError::OutOfBounds`] past the end of the text, and
+    /// [`PositionError::NotCharBoundary`] inside a char.
     pub fn cursor(&self, pos: usize) -> Result<Selection, PositionError> {
         self.selection(Regions::cursor(pos))
     }
 
     /// A selection of one region from `anchor` to `head`, checked as
     /// [`selection`](Self::selection) checks.
+    ///
+    /// # Errors
+    ///
+    /// [`PositionError::OutOfBounds`] past the end of the text, and
+    /// [`PositionError::NotCharBoundary`] inside a char.
     pub fn select(&self, anchor: usize, head: usize) -> Result<Selection, PositionError> {
         self.selection(Regions::new(anchor, head))
     }
@@ -85,9 +100,11 @@ impl Document {
         self.selection_near(Regions::cursor(pos))
     }
 
-    /// The selection of `selection` now: caught up, patch by patch, with
+    /// The regions of `selection` now: caught up, patch by patch, with
     /// every change since it was last seen, and stamped with the current
     /// version. Current already, this is one comparison.
+    ///
+    /// # Errors
     ///
     /// [`LogError::TooOld`] if it lags behind the change log, and
     /// [`LogError::OtherDocument`] if another document tracks it; either

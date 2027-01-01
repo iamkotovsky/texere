@@ -31,6 +31,15 @@
 //! assert_eq!(doc.current(&mut caret)?, &Regions::cursor(6));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # Errors and panics
+//!
+//! What correct code can meet is a `Result`: a position from outside
+//! that doesn't fit the text, a selection too far behind the change
+//! log, a patch made for another version. texere panics only on a bug
+//! of its own (a broken internal invariant), never on input, so no
+//! function has a `# Panics` section (ADR 4, "Errors" in
+//! `docs/architecture.md`).
 
 pub mod change;
 pub mod command;
