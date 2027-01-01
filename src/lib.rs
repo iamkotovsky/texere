@@ -61,5 +61,10 @@ pub mod prelude {
     pub use crate::{Document, Region, Regions, Selection};
 }
 
+// Compile and run the README's example with the doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExample;
+
 #[cfg(test)]
 mod testing;
