@@ -113,16 +113,21 @@ resync: the whole text.
 
 ### How, without the old text
 
-**The log keeps each patch's inverse.** When `run`, `undo` and `redo`
-push a patch, the step's inverse is at hand (the history holds it),
-and the inverse holds exactly what was deleted. The log keeps both,
-counted in its byte limit (4 MiB by default), so it reaches back about
-half as far in bytes of editing.
+**The log keeps the text each patch deleted** (done). When `run`,
+`undo` and `redo` push a patch, the step's inverse is at hand, and its
+text is exactly what was deleted, in order; the patch's `Delete(n)`s
+say how much each edit took. The log keeps that text, counted in its
+byte limit. Not the whole inverse: that cost 50 ns a change on one
+cursor, cloned or shared through `Arc`, where the text alone costs
+nothing when nothing was deleted, as when typing
+([benchmarks](../benchmarks.md#the-change-log-keeps-deleted-text-2027-01-01)).
 
 **The edits since `version` come from the current text.** The patches
 since `version` compose into one patch `P` (as `changes_since_composed`
-does), and their inverses into its inverse. Then for `P`'s edits in
-order:
+does), and their inverses into its inverse: each rebuilt from its
+patch and deleted text (`Retain` stays, `Delete(n)` inserts the next
+`n` bytes of it, `Insert` deletes), only when asked for. Then for
+`P`'s edits in order:
 
 - **The start:** everything before an edit's start is, in the text the
   earlier edits left, the same text as before the same point mapped
@@ -130,7 +135,7 @@ order:
   ones touch neither). So `start` is `position` of the mapped start,
   in the current text.
 - **The old end:** the start moved over the deleted text, which the
-  inverse holds: as many lines down as it has `\n`s, and to the column
+  composed inverse holds: as many lines down as it has `\n`s, and to the column
   of its last line (its length in `unit`) or, with no `\n`, that much
   further along the start's line.
 - **The new end:** the same over the new text, which `P` holds.
@@ -156,17 +161,19 @@ more than converting the positions one by one would cost.
 3. **Keep every inverse in the log, or only on request**
    (`doc.keep_inverses()`)? Proposed: always; one behaviour, the log is
    bounded anyway, and the inverse is already computed for history.
+   *Settled at step 2: always, the deleted text rather than the
+   inverse.*
 4. **`Point`**: keep beside `Position` for now, or replace it with
    `Position` in `Unit::Bytes` right away? Proposed: keep, and decide at
    the next API review.
 
 ## Steps, once agreed
 
-1. `Unit`, `Position`, `PieceTree::position`, `offset_of`,
+1. (Done.) `Unit`, `Position`, `PieceTree::position`, `offset_of`,
    `offset_near`; tested against a `String` (`encode_utf16`, `chars`),
    CRLF lines and astral chars included, and a property test.
-2. The log keeps inverses; `benches/document.rs` typing rows checked
-   (one more clone per change).
+2. (Done.) The log keeps the deleted text; `benches/document.rs`
+   typing rows checked.
 3. `LineEdit` and `Document::line_edits_since`; a property test that
    applies the edits LSP-style, one by one, to the old text as a
    `String` indexed in UTF-16, and gets the new text.
