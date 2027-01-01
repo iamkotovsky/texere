@@ -115,22 +115,11 @@ impl PieceTree {
     /// line, so it stays. Positions are unchanged: the `\r` was the last
     /// byte of the line, and columns before it are the same either way.
     ///
-    /// O(log n) to find the line, then O(its length) if it is copied.
+    /// O(log n) to find the line, then O(its length) if it is copied
+    /// ([`text_in`](Self::text_in)).
     pub fn line(&self, line: usize) -> Option<Cow<'_, str>> {
         let range = self.line_range(line)?;
-        let len = range.len();
-        let mut chunks = self.chunks_in(range).expect("a line range is a valid range");
-        let mut text = match (chunks.next(), chunks.next()) {
-            (None, _) => Cow::Borrowed(""),
-            (Some(one), None) => Cow::Borrowed(one),
-            (Some(first), Some(second)) => {
-                let mut joined = String::with_capacity(len);
-                joined.push_str(first);
-                joined.push_str(second);
-                joined.extend(chunks);
-                Cow::Owned(joined)
-            }
-        };
+        let mut text = self.text_in(range).expect("a line range is a valid range");
         // Only a line that a `\n` ends can end in a `\r\n`.
         let broken = line + 1 < self.line_count();
         if broken && text.ends_with('\r') {

@@ -1,6 +1,7 @@
 //! Reading the text: chunks (a piece's text at a time), slices, and
 //! the walk over the pieces in order.
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::slice;
 
@@ -56,6 +57,38 @@ impl PieceTree {
             skip = 0;
             Some(chunk)
         }))
+    }
+
+    /// The text in `range`, borrowed when it lies in one piece and
+    /// joined into a `String` only when it spans several.
+    ///
+    /// ```text
+    /// pieces:  [> ] [hello] [,] [ world] [!]
+    /// 3..5 → Borrowed("el")     3..10 → Owned("ello, w")
+    /// ```
+    ///
+    /// For reading a short range often, as a renderer reads lines
+    /// ([`line`](Self::line) is this with the line break taken off):
+    /// most lines and selections lie in one piece, and cost no copy.
+    /// O(log n) to find the start, then O(its length) only if joined.
+    ///
+    /// # Errors
+    ///
+    /// See [`PositionError`].
+    pub fn text_in(&self, range: Range<usize>) -> Result<Cow<'_, str>, PositionError> {
+        let len = range.len();
+        let mut chunks = self.chunks_in(range)?;
+        Ok(match (chunks.next(), chunks.next()) {
+            (None, _) => Cow::Borrowed(""),
+            (Some(one), None) => Cow::Borrowed(one),
+            (Some(first), Some(second)) => {
+                let mut joined = String::with_capacity(len);
+                joined.push_str(first);
+                joined.push_str(second);
+                joined.extend(chunks);
+                Cow::Owned(joined)
+            }
+        })
     }
 
     /// The text in `range`, copied into a `String`.

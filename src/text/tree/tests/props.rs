@@ -1,5 +1,7 @@
 //! Property tests: the tree against a `String`, after random edits.
 
+use std::borrow::Cow;
+
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -369,7 +371,11 @@ proptest! {
 
         let chunks: Vec<&str> = tree.chunks_in(range.clone()).unwrap().collect();
         prop_assert!(chunks.iter().all(|c| !c.is_empty()), "empty chunk: {chunks:?}");
-        prop_assert_eq!(chunks.concat(), &model[range]);
+        prop_assert_eq!(chunks.concat(), &model[range.clone()]);
+        // One read: borrowed exactly when there is no second chunk to join.
+        let text = tree.text_in(range.clone()).unwrap();
+        prop_assert_eq!(matches!(text, Cow::Borrowed(_)), chunks.len() <= 1);
+        prop_assert_eq!(&*text, &model[range]);
     }
 
     /// `apply` gives the text `Patch::apply` gives. Several changes in

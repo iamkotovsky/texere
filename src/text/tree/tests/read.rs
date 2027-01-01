@@ -1,5 +1,7 @@
 //! Finding pieces and reading chunks and slices.
 
+use std::borrow::Cow;
+
 use super::*;
 
 #[test]
@@ -124,6 +126,19 @@ fn empty_ranges_have_no_chunks() {
     assert_eq!(chunks_in(&tree, 2..2), Vec::<&str>::new()); // at a boundary
     assert_eq!(chunks_in(&tree, 4..4), Vec::<&str>::new()); // inside a piece
     assert_eq!(tree.slice(4..4), Ok(String::new()));
+}
+
+#[test]
+fn text_in_borrows_from_one_piece_and_joins_several() {
+    let tree = five_pieces();
+    assert!(matches!(tree.text_in(3..5), Ok(Cow::Borrowed("el"))));
+    assert!(matches!(tree.text_in(2..7), Ok(Cow::Borrowed("hello")))); // exactly a piece
+    assert!(matches!(tree.text_in(4..4), Ok(Cow::Borrowed(""))));
+    assert!(matches!(tree.text_in(3..10), Ok(Cow::Owned(text)) if text == "ello, w"));
+    // Its errors are `slice`'s.
+    let tree = PieceTree::from_str("é!");
+    assert_eq!(tree.text_in(0..4), Err(PositionError::OutOfBounds { offset: 4, len: 3 }));
+    assert_eq!(tree.text_in(1..3), Err(PositionError::NotCharBoundary(1)));
 }
 
 #[test]
