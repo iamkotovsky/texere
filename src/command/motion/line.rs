@@ -11,8 +11,10 @@ use crate::text::PieceTree;
 /// implicit one line) for now; line patterns (vim's `}`, skipping blank
 /// lines) would come here.
 pub trait LineRule: Sealed {
-    /// Only for [`OrEnd`]: where the rules fail, go to the edge of the
-    /// text instead. Known per type, so the check compiles away.
+    /// Set by [`OrEnd`]: where the rules fail, go to the edge of the
+    /// text instead. Known per type, so the check compiles away; every
+    /// rule that wraps others passes it on, or a rule chained after
+    /// `or_end()` would drop it.
     #[doc(hidden)]
     const OR_END: bool = false;
     /// Move `line` (of `0..=last`) up or down; `false` if it failed.
@@ -44,6 +46,7 @@ impl LineRule for By {
 }
 
 impl<A: LineRule, B: LineRule> LineRule for Chain<A, B> {
+    const OR_END: bool = A::OR_END || B::OR_END;
     #[inline]
     fn lines(&self, line: &mut usize, last: usize, up: bool) -> bool {
         self.0.lines(line, last, up) && self.1.lines(line, last, up)

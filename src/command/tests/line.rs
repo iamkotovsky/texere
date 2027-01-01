@@ -127,6 +127,8 @@ fn or_end_goes_to_the_edge_and_keeps_the_goal() {
     assert_eq!(doc.regions().primary(), cursor_with_goal(9, 3));
     // It takes every action.
     assert_eq!(region_after(text, Region::cursor(3), go(Up).or_end().extend()), Region::new(3, 0).with_goal(3));
+    // And it survives rules chained after it.
+    assert_eq!(region_after(text, Region::cursor(8), go(Down).or_end().repeat(1).by(1)), cursor_with_goal(11, 2));
 }
 
 #[test]
