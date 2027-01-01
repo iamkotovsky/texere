@@ -137,6 +137,9 @@ write and still fast ([commands](docs/design/commands.md)).
   `documentation`, keywords and categories in Cargo.toml.
 - [x] `line(n)`: a line's text without its `\n` and the `\r` of a
   `\r\n`, borrowed (`Cow`) when it lies in one piece.
+- [ ] `edit_with`: an edit computed for each region (paste with several
+  cursors, case, surround, comments)
+  ([sketch](docs/design/sketch-edit-with.md)).
 
 ## Later
 
