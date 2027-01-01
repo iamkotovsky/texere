@@ -38,9 +38,11 @@ pub trait Action: Sealed {
 }
 
 /// The default action: from the head, the region becomes a cursor
-/// where the motion ended. A selection doesn't collapse to one of its
-/// ends first: an editor that wants that composes it (the CUA left
-/// arrow: `go(Left).when(is_cursor).otherwise(collapse(Start))`).
+/// where the motion ended.
+///
+/// A selection doesn't collapse to one of its ends first: an editor
+/// that wants that composes it (the CUA left arrow:
+/// `go(Left).when(is_cursor).otherwise(collapse(Start))`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Move;
 

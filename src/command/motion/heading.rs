@@ -55,10 +55,12 @@ impl Direction for Left {
     }
 }
 
-/// A heading whose rules read chars: the directions [`Left`] and
-/// [`Right`], which step from where they are, and the targets
-/// ([`LineStart`], [`LineEnd`], [`TextStart`], [`TextEnd`]), which jump
-/// first and then scan into the text, away from the edge they jumped to.
+/// A heading whose rules read chars.
+///
+/// The directions [`Left`] and [`Right`], which step from where they
+/// are, and the targets ([`LineStart`], [`LineEnd`], [`TextStart`],
+/// [`TextEnd`]), which jump first and then scan into the text, away
+/// from the edge they jumped to.
 pub trait ScanHeading: Heading {
     /// The direction the rules scan in.
     #[doc(hidden)]

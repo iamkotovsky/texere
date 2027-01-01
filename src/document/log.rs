@@ -20,10 +20,12 @@ impl DocId {
     }
 }
 
-/// A version of a document's text: the document it belongs to, and how
-/// many patches that document had applied. Every `run` that changes the
-/// text, every `undo` and every `redo` makes a new one, so undo moves
-/// the version on, not back: each version names one moment.
+/// A version of a document's text.
+///
+/// The document it belongs to, and how many patches that document had
+/// applied. Every `run` that changes the text, every `undo` and every
+/// `redo` makes a new one, so undo moves the version on, not back: each
+/// version names one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Version {
     doc: DocId,

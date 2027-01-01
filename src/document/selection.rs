@@ -6,12 +6,14 @@ use crate::text::{Bias, PieceTree, PositionError};
 
 use super::{Document, LogError, Version};
 
-/// The selection of a view, a plugin, a search: what the caller holds
-/// and runs commands on, kept valid by the document. Made by
+/// The selection of a view, a plugin, a search, kept valid by the
+/// document.
+///
+/// What the caller holds and runs commands on. Made by
 /// [`Document::cursor`], [`Document::select`] or
-/// [`Document::selection`], read through [`Document::current`], which first
-/// catches it up with every patch applied since: drawing it never shows
-/// stale positions. Commands, undo and redo edit it through the
+/// [`Document::selection`], read through [`Document::current`], which
+/// first catches it up with every patch applied since: drawing it never
+/// shows stale positions. Commands, undo and redo edit it through the
 /// document.
 ///
 /// Its [`Regions`] are stamped with the [`Version`] of the text they

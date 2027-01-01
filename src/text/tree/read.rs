@@ -77,7 +77,7 @@ impl PieceTree {
     ///
     /// Walks from the root down to a leaf. At each internal node it
     /// subtracts the bytes of the children it skips, so the offset
-    /// becomes relative to the child it enters. O(depth · MAX_ENTRIES).
+    /// becomes relative to the child it enters. O(depth · `MAX_ENTRIES`).
     ///
     /// An offset on a boundary belongs to the piece that starts there,
     /// so `inner == 0` means "at a boundary".

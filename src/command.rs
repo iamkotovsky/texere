@@ -1,7 +1,7 @@
 //! Commands: descriptions of what to do to every region of a selection,
-//! run with
-//! [`Document::run`](crate::document::Document::run). See
-//! `docs/design/commands.md` for the whole design: motions that move
+//! run with [`Document::run`](crate::document::Document::run).
+//!
+//! See `docs/design/commands.md` for the whole design: motions that move
 //! cursors, modifiers around them, and edit ops that change the text.
 //!
 //! Building a command does nothing yet, as building an iterator chain

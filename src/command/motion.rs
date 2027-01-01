@@ -50,12 +50,14 @@ impl<D: ScanHeading, R: Rule> Travel<R> for D {
     }
 }
 
-/// A motion: a direction, rules and an action. Made by [`go`], then
-/// added to with [`by`](Self::by), [`over`](Self::over),
-/// [`until`](Self::until), [`through`](Self::through), and given an
-/// action with [`extend`](Self::extend), [`select`](Self::select) or
-/// [`on`](Self::on), anywhere among the rules. Its type spells
-/// what it does (`Go<Right, Chain<Over<…>, Until<char>>, Move>`), so the
+/// A motion: a direction, rules and an action.
+///
+/// Made by [`go`], then added to with [`by`](Self::by),
+/// [`over`](Self::over), [`until`](Self::until),
+/// [`through`](Self::through), and given an action with
+/// [`extend`](Self::extend), [`select`](Self::select) or
+/// [`on`](Self::on), anywhere among the rules. Its type spells what it
+/// does (`Go<Right, Chain<Over<…>, Until<char>>, Move>`), so the
 /// compiler builds one loop for it, as for an iterator chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "a motion does nothing until it is run"]

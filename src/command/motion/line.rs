@@ -68,10 +68,11 @@ impl<R: LineRule> LineRule for Repeat<R> {
     }
 }
 
-/// `or_end()`: the line rules, and where they fail (no line above or
-/// below to go to), the edge of the text: its start going up, its end
-/// going down. A vertical move all the same, so it keeps the goal
-/// column, and the way back finds it: the CUA ↑ and ↓ keys.
+/// `or_end()`: the line rules, or the edge of the text where they fail.
+///
+/// No line above or below to go to: its start going up, its end going
+/// down. A vertical move all the same, so it keeps the goal column, and
+/// the way back finds it: the CUA ↑ and ↓ keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrEnd<R>(pub R);
 
