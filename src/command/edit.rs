@@ -22,6 +22,13 @@ pub trait EditOp: Command {
     /// is.
     #[doc(hidden)]
     fn edit<'s>(&'s self, site: &Site<'_>) -> Option<Edit<'s>>;
+
+    /// Where the regions land: `false` as typing leaves them (mapped
+    /// through the patch: a replaced selection collapses after its new
+    /// text), `true` selecting each one's new text. A constant of the
+    /// type, so `edit_each` compiles one branch-free loop for each op.
+    #[doc(hidden)]
+    const SELECTS_NEW_TEXT: bool = false;
 }
 
 /// One region, as an edit op sees it: what the closure of
@@ -101,8 +108,10 @@ pub fn delete() -> Delete {
 /// `String` when it builds text, a `&'static str` when it doesn't.
 /// The new text replaces the region's whole text, so the edit never
 /// leaves its region, and all of them go into one patch: one undo
-/// step. The regions then land as after [`insert`]: after the new
-/// text.
+/// step. Each replaced region then selects its new text, in the same
+/// direction, and a cursor lands after it: upper-casing a selection
+/// leaves it selected. For typing's landing (a cursor after the new
+/// text), add `.then(collapse(End))`.
 ///
 /// `f` runs while the edits are collected, before anything changes:
 /// if it panics, the text, history and selection are as they were.
@@ -175,6 +184,8 @@ where
     F: Fn(&Site<'_>) -> Option<T>,
     T: Into<Cow<'static, str>>,
 {
+    const SELECTS_NEW_TEXT: bool = true;
+
     #[inline]
     fn edit<'s>(&'s self, site: &Site<'_>) -> Option<Edit<'s>> {
         let text: Cow<'static, str> = (self.0)(site)?.into();
@@ -227,9 +238,16 @@ where
 fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let text: &PieceTree = cx.text;
     let (count, primary) = (cx.selection.len(), cx.selection.primary_index());
+    // Each region's new length, for placing it on its new text; only
+    // kept (and allocated) for an op that does.
+    let mut new_lens: Vec<Option<usize>> = Vec::new();
     let edits = cx.selection.iter().enumerate().filter_map(|(index, s)| {
         let site = Site { region: *s, index, count, is_primary: index == primary, text };
-        let edit = op.edit(&site)?;
+        let edit = op.edit(&site);
+        if O::SELECTS_NEW_TEXT {
+            new_lens.push(edit.as_ref().map(|edit| edit.text.len()));
+        }
+        let edit = edit?;
         debug_assert!(
             s.start() <= edit.range.start && edit.range.end <= s.end(),
             "an edit op left its region: {:?} outside {:?}",
@@ -252,7 +270,11 @@ fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
         None if cx.step.is_none() => cx.selection.clone(),
         None => Regions::placeholder(),
     };
-    cx.selection.map_in_place(&patch).expect("the selections fit the text");
+    if O::SELECTS_NEW_TEXT {
+        cx.selection.place_replaced(&new_lens);
+    } else {
+        cx.selection.map_in_place(&patch).expect("the selections fit the text");
+    }
     let change = Transaction::new(text, patch, before, Regions::placeholder())
         .expect("the patch was made for this text");
     cx.text.apply(change.patch()).expect("the patch was made for this text");

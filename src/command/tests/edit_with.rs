@@ -45,12 +45,38 @@ fn case_surround_and_numbering_from_the_region() {
     let mut doc = doc_with_regions("ab cd ef", &[Region::new(0, 2), Region::new(6, 8)]);
     doc.run(edit_with(|s: &Site<'_>| Some(s.selected().to_uppercase())));
     assert_eq!(doc.text().to_string(), "AB cd EF");
+    assert_eq!(regions_of(&doc), [Region::new(0, 2), Region::new(6, 8)]); // still selected
     let mut doc = doc_with_regions("ab cd", &[Region::new(0, 2), Region::new(3, 5)]);
     doc.run(edit_with(|s: &Site<'_>| Some(format!("({})", s.selected()))));
     assert_eq!(doc.text().to_string(), "(ab) (cd)");
     let mut doc = doc_with("a\nb\nc", &[0, 2, 4]);
     doc.run(edit_with(|s: &Site<'_>| Some(format!("{}. ", s.index + 1))));
     assert_eq!(doc.text().to_string(), "1. a\n2. b\n3. c");
+}
+
+#[test]
+fn each_region_selects_its_new_text() {
+    // Direction kept; a cursor stays a cursor, after what it got.
+    let mut doc = doc_with_regions("ab cd", &[Region::new(2, 0), Region::cursor(5)]);
+    doc.run(edit_with(|s: &Site<'_>| Some(if s.region.is_cursor() { "!" } else { "xyz" })));
+    assert_eq!(doc.text().to_string(), "xyz cd!");
+    assert_eq!(regions_of(&doc), [Region::new(3, 0), Region::cursor(7)]);
+    // Touching regions each keep only their own new text: mapping the
+    // ends through the patch would let the first take in the "(" of the
+    // second, inserted where it ends.
+    let mut doc = doc_with_regions("abcd", &[Region::new(0, 2), Region::new(2, 4)]);
+    doc.run(edit_with(|s: &Site<'_>| Some(format!("({})", s.selected()))));
+    assert_eq!(doc.text().to_string(), "(ab)(cd)");
+    assert_eq!(regions_of(&doc), [Region::new(0, 4), Region::new(4, 8)]);
+    // Emptied, they become cursors on one point, and merge.
+    doc.run(edit_with(|_: &Site<'_>| Some("")));
+    assert_eq!(doc.text().to_string(), "");
+    assert_eq!(regions_of(&doc), [Region::cursor(0)]);
+    // A region left alone moves with the text before it, and keeps
+    // its size; the goal column goes, as in any edit.
+    let mut doc = doc_with_regions("ab cd", &[Region::cursor(0), Region::new(3, 5)]);
+    doc.run(edit_with(|s: &Site<'_>| s.region.is_cursor().then_some("123")));
+    assert_eq!(regions_of(&doc), [Region::cursor(3), Region::new(6, 8)]);
 }
 
 #[test]
@@ -95,9 +121,11 @@ fn a_boxed_edit_with_runs_by_reference() {
 
 proptest! {
     /// Each region's text replaced with what the closure returned for
-    /// it (some regions left alone), as done by hand on a `String`; the
-    /// patch takes the old text to the new, one undo brings back text
-    /// and selection, redo the new ones.
+    /// it (some regions left alone), as done by hand on a `String`;
+    /// each region selects its new text (cursors after it), the others
+    /// move with the text before them; the patch takes the old text to
+    /// the new, one undo brings back text and selection, redo the new
+    /// ones.
     #[test]
     fn edit_with_agrees_with_a_string_model(
         start in text(12),
@@ -115,11 +143,35 @@ proptest! {
                 want.replace_range(s.range(), &new);
             }
         }
+        // Where each region should land, by counting the bytes gained
+        // before it.
+        let (mut gained, mut lost) = (0, 0);
+        let landed: Vec<Region> = selection.iter().enumerate().map(|(index, s)| {
+            let start_now = s.start() + gained - lost;
+            match new_text(index, &start[s.range()]) {
+                Some(new) => {
+                    gained += new.len();
+                    lost += s.len();
+                    let end_now = start_now + new.len();
+                    if s.is_cursor() { Region::cursor(end_now) }
+                    else if s.is_backward() { Region::new(end_now, start_now) }
+                    else { Region::new(start_now, end_now) }
+                }
+                None if s.is_backward() => Region::new(start_now + s.len(), start_now),
+                None => Region::new(start_now, start_now + s.len()),
+            }
+        }).collect();
+        let primary = selection.primary_index();
+        let others = landed.iter().enumerate().filter(|&(i, _)| i != primary).map(|(_, r)| *r);
+        let want_regions = Regions::from_regions(landed[primary], others);
         prop_assert_eq!(doc.text().to_string(), want.clone());
         let changed = want != start;
         prop_assert_eq!(patch.is_some(), changed);
         if let Some(patch) = &patch {
             prop_assert_eq!(patch.apply(&start).unwrap(), want.clone());
+        }
+        if changed {
+            prop_assert_eq!(doc.regions(), &want_regions);
         }
         let after = doc.regions().clone();
         if changed {

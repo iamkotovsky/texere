@@ -279,6 +279,46 @@ impl Default for Regions {
 }
 
 
+impl Regions {
+    /// The regions after each one's text was replaced, `new_lens[i]`
+    /// bytes for region `i` (`None`: left alone): a replaced region
+    /// selects its new text, in the same direction, a cursor lands after
+    /// it, and the others move with the text before them. Then merged
+    /// where two now collide (two touching selections both emptied).
+    ///
+    /// Not `map_in_place` with other `Assoc`s: regions may touch, and an
+    /// end mapped past text inserted at it would take in the next
+    /// region's new text. One pass, O(regions), no walk over the patch.
+    pub(crate) fn place_replaced(&mut self, new_lens: &[Option<usize>]) {
+        debug_assert_eq!(new_lens.len(), self.len());
+        // Bytes added and removed before the region at hand: kept apart,
+        // so positions stay `usize` (what was removed lay before it).
+        let (mut added, mut removed) = (0, 0);
+        for (region, new_len) in self.as_mut_slice().iter_mut().zip(new_lens) {
+            let start = region.start() + added - removed;
+            let (len, backward) = (region.len(), region.is_backward());
+            let len_now = match *new_len {
+                Some(new_len) => {
+                    added += new_len;
+                    removed += len;
+                    new_len
+                }
+                None => len,
+            };
+            let end = start + len_now;
+            *region = match () {
+                _ if region.is_cursor() => Region::cursor(end),
+                _ if backward => Region::new(end, start),
+                _ => Region::new(start, end),
+            };
+        }
+        if !self.is_normal() {
+            let marked = self.iter().enumerate().map(|(i, s)| (*s, i == self.primary));
+            *self = Self::normalized(marked.collect());
+        }
+    }
+}
+
 /// `old` mapped through `patch` on its own (it fits), as
 /// `Regions::map_in_place` maps each region: two one-position walks,
 /// cheaper for one region than the general walk over pairs.
