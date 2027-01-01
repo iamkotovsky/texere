@@ -4,7 +4,7 @@ use super::log::{action, perform};
 use super::*;
 use crate::text::PositionError;
 
-fn set(regions: &[Region]) -> Regions {
+fn many(regions: &[Region]) -> Regions {
     Regions::from_regions(regions[0], regions[1..].iter().copied())
 }
 
@@ -17,13 +17,13 @@ fn single(region: Region) -> Regions {
 fn two_tracked_selections_fall_behind_and_catch_up() {
     let mut doc = TestDoc::from_str("hello world");
     let mut caret = doc.cursor(5).unwrap();
-    let mut view = doc.selection(set(&[Region::new(0, 5), cursor(11)])).unwrap();
+    let mut view = doc.selection(many(&[Region::new(0, 5), cursor(11)])).unwrap();
     type_text(&mut doc, "> "); // the document's own cursor, at 0
     assert_eq!(doc.current(&mut caret), Ok(&single(cursor(7))));
     delete_backward(&mut doc); // view never looked in between
     delete_backward(&mut doc);
     assert_eq!(doc.text().to_string(), "hello world");
-    assert_eq!(doc.current(&mut view), Ok(&set(&[Region::new(0, 5), cursor(11)])));
+    assert_eq!(doc.current(&mut view), Ok(&many(&[Region::new(0, 5), cursor(11)])));
     assert_eq!(doc.current(&mut caret), Ok(&single(cursor(5))));
 }
 
@@ -32,8 +32,8 @@ fn a_selection_is_checked_once_when_tracked() {
     let doc = TestDoc::from_str("é!");
     assert_eq!(doc.cursor(1).err(), Some(PositionError::NotCharBoundary(1)));
     assert_eq!(doc.select(4, 0).err(), Some(PositionError::OutOfBounds { offset: 4, len: 3 }));
-    assert_eq!(doc.selection(set(&[cursor(0), Region::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
-    assert!(doc.selection(set(&[cursor(0), Region::new(3, 2)])).is_ok());
+    assert_eq!(doc.selection(many(&[cursor(0), Region::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
+    assert!(doc.selection(many(&[cursor(0), Region::new(3, 2)])).is_ok());
 }
 
 #[test]
@@ -112,11 +112,11 @@ fn snap_makes_positions_from_outside_valid_and_keeps_goals() {
     let doc = Document::from_str("é!");
     let goal = Region { goal: Some(7), ..Region::new(1, 9) };
     assert_eq!(doc.snap(single(goal)), single(Region { goal: Some(7), ..Region::new(0, 3) }));
-    assert_eq!(doc.snap(set(&[cursor(9), cursor(1), cursor(3)])), set(&[cursor(3), cursor(0)]));
+    assert_eq!(doc.snap(many(&[cursor(9), cursor(1), cursor(3)])), many(&[cursor(3), cursor(0)]));
 }
 
 proptest! {
-    /// Caught up only at the end, a tracked set lands where it would
+    /// Caught up only at the end, a selection lands where it would
     /// had it been caught up after every change, and it still fits the
     /// text.
     #[test]
@@ -127,7 +127,7 @@ proptest! {
     ) {
         let mut doc = TestDoc::from_str(&start);
         let cursors: Vec<Region> = spots.iter().map(|i| cursor(doc.text().clip(i.index(start.len() + 1), Bias::Left))).collect();
-        let mut eager = doc.selection(set(&cursors)).unwrap();
+        let mut eager = doc.selection(many(&cursors)).unwrap();
         let mut late = eager.clone();
         for a in &actions {
             perform(&mut doc, a);
@@ -148,6 +148,6 @@ fn constructors_check_and_near_ones_snap() {
     assert_eq!(doc.cursor(9).err(), Some(PositionError::OutOfBounds { offset: 9, len: 3 }));
     let mut click = doc.cursor_near(1); // inside é: its start
     assert_eq!(doc.current(&mut click), Ok(&Regions::cursor(0)));
-    let mut saved = doc.selection_near(set(&[cursor(9), cursor(1)]));
-    assert_eq!(doc.current(&mut saved), Ok(&set(&[cursor(3), cursor(0)])));
+    let mut saved = doc.selection_near(many(&[cursor(9), cursor(1)]));
+    assert_eq!(doc.current(&mut saved), Ok(&many(&[cursor(3), cursor(0)])));
 }

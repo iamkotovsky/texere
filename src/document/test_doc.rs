@@ -8,8 +8,8 @@ use crate::change::Patch;
 use crate::command::Command;
 use crate::selection::Regions;
 
-/// A [`Document`] and one tracked set of [`Regions`], edited only through
-/// it, so the set is always current. Derefs to the document for
+/// A [`Document`] and one [`Selection`], edited only through it, so the
+/// selection is always current. Derefs to the document for
 /// everything else.
 #[derive(Debug)]
 pub(crate) struct TestDoc {

@@ -2,9 +2,9 @@
 //! (`{ anchor, head, goal }`), sorted and never overlapping, one of them
 //! primary; both are mapped through `Patch` (ADR 23).
 
-mod set;
+mod regions;
 
-pub use set::Regions;
+pub use regions::Regions;
 
 use std::ops::Range;
 

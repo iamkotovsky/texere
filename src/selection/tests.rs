@@ -9,8 +9,8 @@ use crate::testing::{char_boundaries, make_edits, raw_edits, text, touches_a_del
 mod goal;
 mod props;
 mod region;
-mod set;
-mod set_map;
+mod regions;
+mod regions_map;
 mod typing;
 
 // Helpers shared by the test files.
@@ -25,8 +25,8 @@ fn cursor(pos: usize) -> Region {
     Region::cursor(pos)
 }
 
-/// `Regions::new` with the first region as the primary.
-fn set(regions: &[Region]) -> Regions {
+/// `Regions::from_regions` with the first region as the primary.
+fn many(regions: &[Region]) -> Regions {
     Regions::from_regions(regions[0], regions[1..].iter().copied())
 }
 
@@ -42,8 +42,8 @@ fn typing<'a>(set: &Regions, text: &'a str) -> Vec<Edit<'a>> {
     set.iter().map(|s| Edit::new(s.range(), text)).collect()
 }
 
-/// One keystroke, as the `insert` command makes it: the set's edits
-/// become a patch, the text applies it, the set maps through it.
+/// One keystroke, as the `insert` command makes it: the regions' edits
+/// become a patch, the text applies it, the regions map through it.
 fn type_text(tree: &mut PieceTree, set: &Regions, text: &str) -> Regions {
     let patch = Patch::from_edits(&*tree, typing(set, text)).unwrap();
     tree.apply(&patch).unwrap();

@@ -8,7 +8,7 @@ use crate::selection::Regions;
 /// Changes joined to the last step, waiting to be composed into it. Only
 /// what the composed step needs: each part's patch and inverse, and the
 /// selection after the latest (the ones in between are never seen
-/// again; with many cursors, keeping a set per keystroke would cost far
+/// again; with many cursors, keeping a selection per keystroke would cost far
 /// more than the text).
 #[derive(Debug, Clone)]
 pub(super) struct OpenGroup {

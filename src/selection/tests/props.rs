@@ -51,11 +51,11 @@ proptest! {
     }
 
     /// The one-pass mapping gives what mapping each region on its own
-    /// and building a set from the results gives.
+    /// and building `Regions` from the results gives.
     #[test]
     fn mapping_a_selection_is_mapping_each_region((doc, input) in doc_and_regions(), raw in raw_edits()) {
         let patch = Patch::from_edits(doc.as_str(), make_edits(&doc, raw)).unwrap();
-        let set = set(&input);
+        let set = many(&input);
         let each: Vec<Region> = set.iter().map(|s| s.map(&patch).unwrap()).collect();
         let primary = each[set.primary_index()];
         let others = each.iter().copied().enumerate()
@@ -94,7 +94,7 @@ proptest! {
         typed in text(3),
     ) {
         let mut tree = PieceTree::from_str(&doc);
-        let set = set(&input);
+        let set = many(&input);
         let expected = Patch::from_edits(doc.as_str(), typing(&set, &typed)).unwrap().apply(&doc).unwrap();
         let after = type_text(&mut tree, &set, &typed);
         let new_doc = tree.to_string();

@@ -72,7 +72,7 @@ impl Regions {
     /// the primary.
     ///
     /// Taking the primary on its own, not as an index into a list, makes
-    /// an empty set or a primary pointing nowhere impossible.
+    /// empty `Regions` or a primary pointing nowhere impossible.
     pub fn from_regions(primary: Region, others: impl IntoIterator<Item = Region>) -> Self {
         let marked = std::iter::once((primary, true)).chain(others.into_iter().map(|s| (s, false)));
         Self::normalized(marked.collect())
@@ -123,7 +123,7 @@ impl Regions {
     }
 
     /// The number of regions; at least 1.
-    // No `is_empty`, as clippy asks: a set is never empty.
+    // No `is_empty`, as clippy asks: `Regions` is never empty.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.as_slice().len()
@@ -159,19 +159,16 @@ impl Regions {
         }
     }
 
-    /// The selection in the document after `patch`: every region mapped as
+    /// The regions in the document after `patch`: every one mapped as
     /// `Region::map` does (text inserted at an edge stays outside, a
     /// cursor moves past text typed at it), then merged where they now
     /// collide, e.g. two cursors whose text in between was deleted.
     /// `None` if a region reaches past the document `patch` was made
     /// for.
     ///
-    /// One walk over the patch for all starts and one for all ends
-    /// (`Patch::map_positions`): O(regions + operations), not
-    /// O(regions × operations) as mapping each region would be.
-    /// The set is sorted without overlaps, so its starts are ascending,
-    /// and so are its ends. A cursor is a single position and goes with
-    /// the starts, which map `After`.
+    /// One walk over the patch for every start and end (see
+    /// `map_in_place`): O(regions + operations), not O(regions ×
+    /// operations) as mapping each region on its own would be.
     pub fn map(&self, patch: &Patch) -> Option<Self> {
         let mut new = self.clone();
         new.map_in_place(patch)?;
@@ -213,7 +210,7 @@ impl Regions {
         Some(())
     }
 
-    /// The set of `marked` regions (`true` marks the primary; exactly
+    /// `Regions` of the `marked` regions (`true` marks the primary; exactly
     /// one is marked): sorted, then merged left to right.
     ///
     /// A region merges into the one before it (the result of earlier
@@ -253,7 +250,7 @@ impl Regions {
         }
     }
 
-    /// An empty set, which no other constructor makes: only a stand-in
+    /// Empty `Regions`, which no other constructor makes: only a stand-in
     /// overwritten before anyone sees it, by the command engine or by
     /// history's open group. Allocates nothing, and counts for no bytes
     /// in history's size.
@@ -262,7 +259,7 @@ impl Regions {
     }
 }
 
-/// `for s in &set`, in document order, like `iter`.
+/// `for r in &regions`, in document order, like `iter`.
 impl<'a> IntoIterator for &'a Regions {
     type Item = &'a Region;
     type IntoIter = slice::Iter<'a, Region>;

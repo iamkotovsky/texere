@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn typing_with_two_cursors_on_a_tree() {
     let mut tree = PieceTree::from_str("abcdef");
-    let mut cursors = set(&[cursor(2), cursor(4)]);
+    let mut cursors = many(&[cursor(2), cursor(4)]);
     for key in ["!", "?"] {
         cursors = type_text(&mut tree, &cursors, key);
     }
@@ -17,7 +17,7 @@ fn typing_with_two_cursors_on_a_tree() {
 fn typing_over_touching_regions_leaves_one_cursor() {
     // "he[llo][ wo]rld": both replaced, both cursors end up after "xx".
     let mut tree = PieceTree::from_str(DOC);
-    let typed = type_text(&mut tree, &set(&[sel(2, 5), sel(5, 8)]), "x");
+    let typed = type_text(&mut tree, &many(&[sel(2, 5), sel(5, 8)]), "x");
     assert_eq!(tree.to_string(), "hexxrld");
     assert_eq!(typed.as_slice(), [cursor(4)]);
 }

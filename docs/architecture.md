@@ -61,9 +61,9 @@ src/
 │       └── tests/        one file per concept, and props.rs
 ├── selection.rs          Region: anchor, head, goal; mapping
 ├── selection/
-│   ├── set.rs            Regions: regions sorted, merged, one primary, in place
+│   ├── regions.rs        Regions: sorted, merged, one primary, changed in place
 │   ├── tests.rs          shared test helpers
-│   └── tests/            region, set, goal, set_map, typing, props
+│   └── tests/            region, regions, regions_map, goal, typing, props
 ├── history.rs            History: record, undo/redo, limit, saved state
 ├── history/
 │   ├── transaction.rs    Transaction: a change, its inverse, selections
