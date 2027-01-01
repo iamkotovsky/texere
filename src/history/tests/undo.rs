@@ -139,6 +139,20 @@ fn past_the_limit_the_oldest_steps_are_dropped() {
 }
 
 #[test]
+fn lowering_the_limit_drops_steps_at_once() {
+    let mut editor = Editor::new("");
+    editor.type_at(0, "a");
+    editor.type_at(1, "b");
+    editor.type_merged("c"); // an open group on the newest step
+    editor.history.set_limit(0); // no new change needed
+    assert_eq!(editor.history.steps.len(), 1);
+    assert_eq!(editor.history.size(), editor.history.steps[0].size() + editor.history.open.as_ref().map_or(0, |o| o.size));
+    assert!(editor.undo()); // the newest step, with its group
+    assert_eq!(editor.text, "a");
+    assert!(!editor.undo());
+}
+
+#[test]
 fn the_saved_text_goes_when_its_step_does() {
     let mut editor = Editor::new("");
     editor.history.set_limit(0);

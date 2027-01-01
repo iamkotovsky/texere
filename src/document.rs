@@ -138,7 +138,9 @@ impl Document {
     }
 
     /// Set the most bytes the undo history may keep (see
-    /// [`History::set_limit`]); past it, the oldest steps are dropped.
+    /// [`History::set_limit`]); past it, the oldest steps are dropped at
+    /// once, as [`set_change_log_limit`](Self::set_change_log_limit)
+    /// drops the oldest patches.
     pub fn set_history_limit(&mut self, bytes: usize) {
         self.history.set_limit(bytes);
     }

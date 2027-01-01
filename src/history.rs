@@ -102,10 +102,12 @@ impl History {
         self.limit
     }
 
-    /// Set the most bytes the steps may keep. Applies from the next
-    /// change: the oldest steps are dropped then, until the rest fit.
+    /// Set the most bytes the steps may keep. The oldest steps are
+    /// dropped at once until the rest fit, as after every change: the
+    /// newest done step always stays, and so does anything undone.
     pub fn set_limit(&mut self, bytes: usize) {
         self.limit = bytes;
+        self.trim();
     }
 
     /// Record a change that was just applied. Steps undone before it are
