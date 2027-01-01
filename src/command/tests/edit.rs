@@ -5,7 +5,7 @@ use super::*;
 /// A document holding `text` with `regions`, the first primary.
 fn doc_with_regions(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selection(Regions::from_regions(regions[0], regions[1..].iter().copied()));
+    doc.set_regions(Regions::from_regions(regions[0], regions[1..].iter().copied()));
     doc
 }
 
@@ -14,7 +14,7 @@ fn insert_types_at_cursors_and_replaces_selections() {
     let mut doc = doc_with_regions("ab cd ef", &[Region::cursor(1), Region::new(3, 5)]);
     let patch = doc.run(insert("X")).cloned().unwrap();
     assert_eq!(doc.text().to_string(), "aXb X ef");
-    assert_eq!(doc.selection().iter().copied().collect::<Vec<_>>(), [Region::cursor(2), Region::cursor(5)]);
+    assert_eq!(doc.regions().iter().copied().collect::<Vec<_>>(), [Region::cursor(2), Region::cursor(5)]);
     assert_eq!(patch.apply("ab cd ef").unwrap(), "aXb X ef");
     // A String works as well as a &str.
     doc.run(insert(String::from("!")));
@@ -76,7 +76,7 @@ proptest! {
     ) {
         let selection = selection_on(&start, &seeds);
         let mut doc = TestDoc::from_str(&start);
-        doc.set_selection(selection.clone());
+        doc.set_regions(selection.clone());
         let (patch, replacement) = if typing {
             (doc.run(insert(typed.as_str())).cloned(), typed.as_str())
         } else {
@@ -95,18 +95,18 @@ proptest! {
         if let Some(patch) = &patch {
             prop_assert_eq!(patch.apply(&start).unwrap(), want.clone());
         }
-        for s in doc.selection() {
+        for s in doc.regions() {
             prop_assert!(s.is_cursor() || !changed);
             prop_assert!(want[..s.head].ends_with(replacement));
         }
-        let after = doc.selection().clone();
+        let after = doc.regions().clone();
         if changed {
             doc.undo();
             prop_assert_eq!(doc.text().to_string(), start);
-            prop_assert_eq!(doc.selection(), &selection);
+            prop_assert_eq!(doc.regions(), &selection);
             doc.redo();
             prop_assert_eq!(doc.text().to_string(), want);
-            prop_assert_eq!(doc.selection(), &after);
+            prop_assert_eq!(doc.regions(), &after);
         } else {
             prop_assert!(!doc.history().can_undo());
         }

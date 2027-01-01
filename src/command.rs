@@ -11,10 +11,9 @@
 //! ```
 //! use texere::command::{go, Right};
 //! use texere::document::Document;
-//! use texere::selection::Regions;
 //!
 //! let mut doc = Document::from_str("let x = 1;");
-//! let mut caret = doc.track(Regions::cursor(0)).unwrap();
+//! let mut caret = doc.cursor(0).unwrap();
 //! doc.run(&mut caret, go(Right).until('=')).unwrap(); // to just before the '='
 //! assert_eq!(doc.current(&mut caret).unwrap().primary().head, 6);
 //! ```
@@ -72,7 +71,7 @@ pub trait Command: sealed::Sealed {
     /// use texere::selection::Regions;
     ///
     /// let mut doc = Document::from_str("");
-    /// let mut caret = doc.track(Regions::cursor(0)).unwrap();
+    /// let mut caret = doc.cursor(0).unwrap();
     /// doc.run(&mut caret, insert("()").then(go(Left))).unwrap();
     /// assert_eq!(doc.text().to_string(), "()");
     /// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 1); // between them
@@ -100,7 +99,7 @@ pub trait Command: sealed::Sealed {
     /// use texere::selection::Regions;
     ///
     /// let mut doc = Document::from_str("");
-    /// let mut caret = doc.track(Regions::cursor(0)).unwrap();
+    /// let mut caret = doc.cursor(0).unwrap();
     /// doc.run(&mut caret, insert("h")).unwrap();      // `i`, then the first key
     /// doc.run(&mut caret, insert("i").step(Step::Join)).unwrap();
     /// doc.run(&mut caret, insert("!").step(Step::Join)).unwrap();
@@ -144,7 +143,7 @@ impl<C: Command + ?Sized> Command for &C {
 /// // The CUA left arrow: a cursor moves, a selection collapses to its start.
 /// let left = go(Left).when(is_cursor).otherwise(collapse(Start));
 /// let mut doc = Document::from_str("hello");
-/// let mut caret = doc.track(Regions::new(1, 4)).unwrap();
+/// let mut caret = doc.select(1, 4).unwrap();
 /// doc.run(&mut caret, &left).unwrap();
 /// assert_eq!(doc.current(&mut caret).unwrap(), &Regions::cursor(1));
 /// doc.run(&mut caret, &left).unwrap();

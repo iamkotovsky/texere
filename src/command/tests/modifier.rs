@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn when_runs_the_op_only_where_the_guard_holds() {
     let mut doc = TestDoc::from_str("abcdefgh");
-    doc.set_selection(Regions::from_regions(Region::cursor(1), [Region::new(3, 5)]));
+    doc.set_regions(Regions::from_regions(Region::cursor(1), [Region::new(3, 5)]));
     doc.run(go(Right).when(is_cursor));
     assert_eq!(regions_of(&doc), [Region::cursor(2), Region::new(3, 5)]); // the selected region stays
     doc.run(go(Right).when(is_cursor).otherwise(collapse(End)));

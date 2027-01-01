@@ -11,11 +11,11 @@ fn down_and_up_keep_the_goal_column() {
     let text = "a long line\nshort\nanother long line";
     let mut doc = doc_with(text, &[11]); // the end of "a long line", column 11
     doc.run(go(Down));
-    assert_eq!(doc.selection().primary(), cursor_with_goal(17, 11)); // "short" is shorter: its end
+    assert_eq!(doc.regions().primary(), cursor_with_goal(17, 11)); // "short" is shorter: its end
     doc.run(go(Down));
-    assert_eq!(doc.selection().primary(), cursor_with_goal(29, 11)); // column 11 again
+    assert_eq!(doc.regions().primary(), cursor_with_goal(29, 11)); // column 11 again
     doc.run(go(Up).by(2));
-    assert_eq!(doc.selection().primary(), cursor_with_goal(11, 11));
+    assert_eq!(doc.regions().primary(), cursor_with_goal(11, 11));
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn moving_sideways_forgets_the_goal() {
     doc.run(go(Down)); // to the end of "ab", goal 8
     doc.run(go(Left)); // column 1, no goal
     doc.run(go(Down));
-    assert_eq!(doc.selection().primary(), cursor_with_goal(14, 1));
+    assert_eq!(doc.regions().primary(), cursor_with_goal(14, 1));
 }
 
 #[test]
@@ -109,7 +109,7 @@ proptest! {
                 }
             }
             let want = Region { anchor: offset, head: offset, goal };
-            prop_assert_eq!(doc.selection().primary(), want, "after {:?}", step);
+            prop_assert_eq!(doc.regions().primary(), want, "after {:?}", step);
         }
     }
 }
@@ -124,7 +124,7 @@ fn or_end_goes_to_the_edge_and_keeps_the_goal() {
     let mut doc = doc_with(text, &[3]);
     doc.run(go(Up).or_end());
     doc.run(go(Down).or_end());
-    assert_eq!(doc.selection().primary(), cursor_with_goal(9, 3));
+    assert_eq!(doc.regions().primary(), cursor_with_goal(9, 3));
     // It takes every action.
     assert_eq!(region_after(text, Region::cursor(3), go(Up).or_end().extend()), Region::new(3, 0).with_goal(3));
 }

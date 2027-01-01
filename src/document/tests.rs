@@ -23,12 +23,12 @@ fn cursor(pos: usize) -> Region {
 /// A document holding `text` with these regions, the first primary.
 fn doc_with(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selection(Regions::from_regions(regions[0], regions[1..].iter().copied()));
+    doc.set_regions(Regions::from_regions(regions[0], regions[1..].iter().copied()));
     doc
 }
 
 fn regions(doc: &TestDoc) -> Vec<Region> {
-    doc.selection().iter().copied().collect()
+    doc.regions().iter().copied().collect()
 }
 
 // The keys of a CUA editor, made of commands as a keymap would make

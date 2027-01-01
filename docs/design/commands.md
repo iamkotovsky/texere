@@ -287,7 +287,7 @@ not changed by `a`.
 
 ## A gallery: the same building blocks, different editors
 
-`view` is a tracked selection (`let mut view = doc.track(…)?`); the
+`view` is a selection (`let mut view = doc.cursor(0)?`); the
 `Result`s are left out. The word and blank classes are the editor's:
 
 ```rust

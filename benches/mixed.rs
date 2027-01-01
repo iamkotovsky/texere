@@ -71,7 +71,7 @@ fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, 
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     for cursors in CURSORS {
         let mut doc = Document::from_str(&text);
-        let mut view = doc.track(set(&text, cursors)).unwrap();
+        let mut view = doc.selection(set(&text, cursors)).unwrap();
         group.throughput(Throughput::Elements(cursors as u64));
         group.bench_function(BenchmarkId::from_parameter(cursors), |b| b.iter(|| iteration(&mut doc, &mut view)));
     }

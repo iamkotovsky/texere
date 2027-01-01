@@ -86,7 +86,7 @@ src/
 ├── document.rs           Document: run, undo/redo, versions
 └── document/
     ├── log.rs            Version, ChangeLog, LogError
-    ├── selection.rs      Selection: track, current, snap, catching up
+    ├── selection.rs      Selection: constructors, current, snap, catching up
     ├── test_doc.rs       TestDoc: a document with one tracked view (tests only)
     ├── tests.rs          shared helpers, the CUA keys made of commands
     └── tests/            edit, steps, selections, chars, lines, home_end,

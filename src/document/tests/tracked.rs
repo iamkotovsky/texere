@@ -16,8 +16,8 @@ fn single(region: Region) -> Regions {
 #[test]
 fn two_tracked_selections_fall_behind_and_catch_up() {
     let mut doc = TestDoc::from_str("hello world");
-    let mut caret = doc.track(single(cursor(5))).unwrap();
-    let mut view = doc.track(set(&[Region::new(0, 5), cursor(11)])).unwrap();
+    let mut caret = doc.cursor(5).unwrap();
+    let mut view = doc.selection(set(&[Region::new(0, 5), cursor(11)])).unwrap();
     type_text(&mut doc, "> "); // the document's own cursor, at 0
     assert_eq!(doc.current(&mut caret), Ok(&single(cursor(7))));
     delete_backward(&mut doc); // view never looked in between
@@ -30,19 +30,19 @@ fn two_tracked_selections_fall_behind_and_catch_up() {
 #[test]
 fn a_selection_is_checked_once_when_tracked() {
     let doc = TestDoc::from_str("é!");
-    assert_eq!(doc.track(single(cursor(1))).err(), Some(PositionError::NotCharBoundary(1)));
-    assert_eq!(doc.track(single(Region::new(4, 0))).err(), Some(PositionError::OutOfBounds { offset: 4, len: 3 }));
-    assert_eq!(doc.track(set(&[cursor(0), Region::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
-    assert!(doc.track(set(&[cursor(0), Region::new(3, 2)])).is_ok());
+    assert_eq!(doc.cursor(1).err(), Some(PositionError::NotCharBoundary(1)));
+    assert_eq!(doc.select(4, 0).err(), Some(PositionError::OutOfBounds { offset: 4, len: 3 }));
+    assert_eq!(doc.selection(set(&[cursor(0), Region::new(2, 1)])).err(), Some(PositionError::NotCharBoundary(1)));
+    assert!(doc.selection(set(&[cursor(0), Region::new(3, 2)])).is_ok());
 }
 
 #[test]
 fn a_selection_behind_the_log_is_too_old_and_left_as_it_was() {
     let mut doc = TestDoc::from_str("ab");
     doc.set_change_log_limit(0);
-    let mut stale = doc.track(single(cursor(2))).unwrap();
+    let mut stale = doc.cursor(2).unwrap();
     type_text(&mut doc, "x");
-    let mut one_behind = doc.track(single(cursor(0))).unwrap();
+    let mut one_behind = doc.cursor(0).unwrap();
     type_text(&mut doc, "y");
     let before = format!("{stale:?}");
     assert_eq!(doc.current(&mut stale), Err(LogError::TooOld));
@@ -54,15 +54,15 @@ fn a_selection_behind_the_log_is_too_old_and_left_as_it_was() {
 fn a_selection_of_another_document_is_refused() {
     let one = TestDoc::from_str("same");
     let other = TestDoc::from_str("same");
-    let mut caret = one.track(single(cursor(4))).unwrap();
+    let mut caret = one.cursor(4).unwrap();
     assert_eq!(other.current(&mut caret), Err(LogError::OtherDocument));
 }
 
 #[test]
 fn two_views_edit_one_document() {
     let mut doc = Document::from_str("ab\ncd");
-    let mut left = doc.track(single(cursor(0))).unwrap();
-    let mut right = doc.track(Regions::single(cursor(5))).unwrap();
+    let mut left = doc.cursor(0).unwrap();
+    let mut right = doc.cursor(5).unwrap();
     assert_eq!(doc.run(&mut left, insert("> ")), Ok(true));
     assert_eq!(doc.last_patch().unwrap().apply("ab\ncd").unwrap(), "> ab\ncd");
     assert_eq!(doc.run(&mut right, insert("!")), Ok(true)); // caught up first: 5 → 7
@@ -75,8 +75,8 @@ fn two_views_edit_one_document() {
 #[test]
 fn undo_is_the_documents_and_moves_the_view_it_is_given() {
     let mut doc = Document::from_str("ab");
-    let mut one = doc.track(single(cursor(0))).unwrap();
-    let mut other = doc.track(single(cursor(2))).unwrap();
+    let mut one = doc.cursor(0).unwrap();
+    let mut other = doc.cursor(2).unwrap();
     doc.run(&mut one, insert("x")).unwrap();
     doc.run(&mut other, insert("y")).unwrap(); // a separate step: it starts elsewhere
     assert_eq!(doc.undo(&mut one), Ok(true)); // takes back other's step
@@ -93,13 +93,13 @@ fn undo_is_the_documents_and_moves_the_view_it_is_given() {
 fn run_on_a_selection_it_cant_use_changes_nothing() {
     let mut doc = Document::from_str("ab");
     doc.set_change_log_limit(0);
-    let mut stale = doc.track(single(cursor(0))).unwrap();
-    let mut caret = doc.track(single(cursor(2))).unwrap();
+    let mut stale = doc.cursor(0).unwrap();
+    let mut caret = doc.cursor(2).unwrap();
     doc.run(&mut caret, insert("x")).unwrap();
     doc.run(&mut caret, insert("y")).unwrap();
     let version = doc.version();
     assert_eq!(doc.run(&mut stale, insert("z")), Err(LogError::TooOld));
-    let mut foreign = Document::from_str("ab").track(single(cursor(0))).unwrap();
+    let mut foreign = Document::from_str("ab").cursor(0).unwrap();
     assert_eq!(doc.run(&mut foreign, insert("z")), Err(LogError::OtherDocument));
     assert_eq!(doc.undo(&mut foreign), Err(LogError::OtherDocument));
     assert_eq!((doc.text().to_string(), doc.version()), ("abxy".into(), version));
@@ -127,7 +127,7 @@ proptest! {
     ) {
         let mut doc = TestDoc::from_str(&start);
         let cursors: Vec<Region> = spots.iter().map(|i| cursor(doc.text().clip(i.index(start.len() + 1), Bias::Left))).collect();
-        let mut eager = doc.track(set(&cursors)).unwrap();
+        let mut eager = doc.selection(set(&cursors)).unwrap();
         let mut late = eager.clone();
         for a in &actions {
             perform(&mut doc, a);
@@ -135,6 +135,19 @@ proptest! {
         }
         let late = doc.current(&mut late).unwrap().clone();
         prop_assert_eq!(&late, doc.current(&mut eager).unwrap());
-        prop_assert!(doc.track(late).is_ok());
+        prop_assert!(doc.selection(late).is_ok());
     }
+}
+
+#[test]
+fn constructors_check_and_near_ones_snap() {
+    let doc = Document::from_str("é!");
+    let mut range = doc.select(3, 0).unwrap(); // backward: head before anchor
+    assert_eq!(doc.current(&mut range).unwrap().primary(), Region::new(3, 0));
+    assert_eq!(doc.select(0, 1).err(), Some(PositionError::NotCharBoundary(1)));
+    assert_eq!(doc.cursor(9).err(), Some(PositionError::OutOfBounds { offset: 9, len: 3 }));
+    let mut click = doc.cursor_near(1); // inside é: its start
+    assert_eq!(doc.current(&mut click), Ok(&Regions::cursor(0)));
+    let mut saved = doc.selection_near(set(&[cursor(9), cursor(1)]));
+    assert_eq!(doc.current(&mut saved), Ok(&set(&[cursor(3), cursor(0)])));
 }

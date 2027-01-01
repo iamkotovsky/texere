@@ -21,7 +21,7 @@ impl TestDoc {
     /// `text` with a cursor at 0.
     pub(crate) fn from_str(text: &str) -> Self {
         let doc = Document::from_str(text);
-        let view = doc.track(Regions::default()).expect("0 is in every text");
+        let view = doc.selection(Regions::default()).expect("0 is in every text");
         Self { doc, view }
     }
 
@@ -29,22 +29,22 @@ impl TestDoc {
         Self::from_str("")
     }
 
-    /// The view's selection.
-    pub(crate) fn selection(&self) -> &Regions {
+    /// The regions of the view's selection.
+    pub(crate) fn regions(&self) -> &Regions {
         debug_assert_eq!(self.view.version, self.doc.version(), "the view is edited only here");
         &self.view.regions
     }
 
-    /// Replace the view's selection, snapped to valid positions.
-    pub(crate) fn set_selection(&mut self, selection: Regions) {
-        self.view = self.doc.track(self.doc.snap(selection)).expect("snapped");
+    /// Replace the view's selection with `regions`, snapped to valid positions.
+    pub(crate) fn set_regions(&mut self, regions: Regions) {
+        self.view = self.doc.selection_near(regions);
     }
 
     /// Add a cursor at `pos` (snapped), the new primary.
     pub(crate) fn add_cursor(&mut self, pos: usize) {
-        let mut selection = self.selection().clone();
-        selection.add(self.doc.snap(Regions::cursor(pos)).primary());
-        self.set_selection(selection);
+        let mut regions = self.regions().clone();
+        regions.add(self.doc.snap(Regions::cursor(pos)).primary());
+        self.set_regions(regions);
     }
 
     /// Run `command` on the view; its patch if the text changed.

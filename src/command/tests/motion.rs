@@ -46,9 +46,9 @@ fn a_rule_that_finds_nothing_leaves_the_selection_alone() {
     assert_eq!(after("abc", 1, go(Left).through('x')), 1);
     // A failed motion leaves a selection a selection, not a cursor.
     let mut doc = TestDoc::from_str("abc");
-    doc.set_selection(Regions::new(0, 2));
+    doc.set_regions(Regions::new(0, 2));
     doc.run(go(Right).until('x'));
-    assert_eq!(doc.selection().primary(), Region::new(0, 2));
+    assert_eq!(doc.regions().primary(), Region::new(0, 2));
     // And it is all or nothing: the `over` before the failing rule
     // doesn't count either.
     assert_eq!(after("a  b", 1, go(Right).over(' ').until('x')), 1);

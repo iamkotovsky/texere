@@ -186,18 +186,18 @@ proptest! {
         let mut model = Model { versions: vec![start.clone()], steps: Vec::new(), at: 0 };
         for action in actions {
             let old = doc.text().to_string();
-            let before = doc.selection().clone();
+            let before = doc.regions().clone();
             match action {
                 Action::Insert(typed, join) => {
                     let patch = doc.run(insert(typed.as_str()).step(step(join)));
                     let new = typed_by_hand(&old, &before, &typed);
                     prop_assert_eq!(patch.map_or(Ok(old.clone()), |p| p.apply(&old)).unwrap(), new.clone());
-                    for s in doc.selection() {
+                    for s in doc.regions() {
                         prop_assert!(s.is_cursor());
                         prop_assert_eq!(&new[s.head - typed.len()..s.head], typed.as_str());
                     }
                     let changed = new != old || before.iter().any(|s| !s.is_cursor());
-                    model.edit(join, changed, new, before, doc.selection().clone());
+                    model.edit(join, changed, new, before, doc.regions().clone());
                 }
                 Action::Delete(backward, join) => {
                     let patch = if backward {
@@ -207,23 +207,23 @@ proptest! {
                     };
                     let new = deleted_by_hand(&old, &before, backward);
                     prop_assert_eq!(patch.map_or(Ok(old.clone()), |p| p.apply(&old)).unwrap(), new.clone());
-                    prop_assert!(doc.selection().iter().all(|s| s.is_cursor()));
-                    model.edit(join, new != old, new, before, doc.selection().clone());
+                    prop_assert!(doc.regions().iter().all(|s| s.is_cursor()));
+                    model.edit(join, new != old, new, before, doc.regions().clone());
                 }
-                Action::Select(picks) => doc.set_selection(pick_selection(&old, &picks)),
+                Action::Select(picks) => doc.set_regions(pick_selection(&old, &picks)),
                 Action::AddCursor(pos) => {
                     let pos = pos.index(old.len() + 3);
                     doc.add_cursor(pos);
                     let snapped = (0..=pos.min(old.len())).rev().find(|&i| old.is_char_boundary(i)).unwrap();
-                    prop_assert!(doc.selection().primary().range().contains(&snapped) || doc.selection().primary().end() == snapped);
+                    prop_assert!(doc.regions().primary().range().contains(&snapped) || doc.regions().primary().end() == snapped);
                 }
                 Action::Move { left, extend } => {
                     if left { move_left(&mut doc, extend) } else { move_right(&mut doc, extend) }
-                    prop_assert_eq!(doc.selection(), &moved_by_hand(&old, &before, left, extend));
+                    prop_assert_eq!(doc.regions(), &moved_by_hand(&old, &before, left, extend));
                 }
                 Action::Vertical { up, extend } => {
                     if up { move_up(&mut doc, extend) } else { move_down(&mut doc, extend) }
-                    prop_assert_eq!(doc.selection(), &vertical_by_hand(&old, &before, up, extend));
+                    prop_assert_eq!(doc.regions(), &vertical_by_hand(&old, &before, up, extend));
                 }
                 Action::Jump { to, extend } => {
                     match to {
@@ -232,7 +232,7 @@ proptest! {
                         2 => move_text_start(&mut doc, extend),
                         _ => move_text_end(&mut doc, extend),
                     }
-                    prop_assert_eq!(doc.selection(), &jumped_by_hand(&old, &before, to, extend));
+                    prop_assert_eq!(doc.regions(), &jumped_by_hand(&old, &before, to, extend));
                 }
                 Action::Undo => {
                     let patch = doc.undo();
@@ -240,7 +240,7 @@ proptest! {
                     if let Some(patch) = patch {
                         model.at -= 1;
                         prop_assert_eq!(patch.apply(&old).unwrap(), model.versions[model.at].clone());
-                        prop_assert_eq!(doc.selection(), &model.steps[model.at].0);
+                        prop_assert_eq!(doc.regions(), &model.steps[model.at].0);
                     }
                 }
                 Action::Redo => {
@@ -249,12 +249,12 @@ proptest! {
                     if let Some(patch) = patch {
                         model.at += 1;
                         prop_assert_eq!(patch.apply(&old).unwrap(), model.versions[model.at].clone());
-                        prop_assert_eq!(doc.selection(), &model.steps[model.at - 1].1);
+                        prop_assert_eq!(doc.regions(), &model.steps[model.at - 1].1);
                     }
                 }
             }
             prop_assert_eq!(doc.text().to_string(), model.versions[model.at].clone());
-            for s in doc.selection() {
+            for s in doc.regions() {
                 prop_assert!(s.end() <= doc.text().len() && doc.text().is_char_boundary(s.start()) && doc.text().is_char_boundary(s.end()));
             }
         }

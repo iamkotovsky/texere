@@ -40,9 +40,13 @@ impl Document {
     fn changes_since_composed(&self, v: Version) -> Result<Patch, LogError>;  // for the text
     fn last_patch(&self) -> Option<&Patch>;
 
-    // tracked selections
-    fn snap(&self, regions: Regions) -> Regions;    // positions from outside
-    fn track(&self, regions: Regions) -> Result<Selection, PositionError>;  // checked once
+    // selections: checked once, or snapped (positions from outside)
+    fn cursor(&self, pos: usize) -> Result<Selection, PositionError>;
+    fn select(&self, anchor: usize, head: usize) -> Result<Selection, PositionError>;
+    fn selection(&self, regions: Regions) -> Result<Selection, PositionError>;
+    fn cursor_near(&self, pos: usize) -> Selection;
+    fn selection_near(&self, regions: Regions) -> Selection;
+    fn snap(&self, regions: Regions) -> Regions;
     fn current<'t>(&self, t: &'t mut Selection) -> Result<&'t Regions, LogError>;
 
     // commands, undo and redo
@@ -104,9 +108,10 @@ struct ChangeLog {                // src/document/log.rs
 pub struct Selection { regions: Regions, version: Version }   // fields private
 ```
 
-- `doc.track(regions)` checks them once (in the text, on char
-  boundaries) and stamps them with the current version: from then on
-  the selection is valid by construction, never checked again.
+- `doc.cursor(pos)`, `doc.select(anchor, head)` and
+  `doc.selection(regions)` check the positions once (in the text, on
+  char boundaries) and stamp them with the current version: from then
+  on the selection is valid by construction, never checked again.
 - A tracked selection is read **only through the document**:
   `doc.current(&mut t)` catches it up first, so drawing never shows
   stale positions. `run` catches its target up first too. Current
@@ -118,8 +123,8 @@ pub struct Selection { regions: Regions, version: Version }   // fields private
   It is also cheaper: a selection is usually behind by one or two, and
   composing copies inserted text. Catching up is lazy: a view nobody
   reads pays for the edits it missed only when it is next used.
-- **Positions from outside** (a click, a saved session) are snapped
-  first: `snap` moves a position inside a char to its start and one
+- **Positions from outside** (a click, a saved session) are snapped:
+  `cursor_near` and `selection_near` can't fail. `snap` moves a position inside a char to its start and one
   past the end to the end, then merges. Goal columns are kept, so
   saved selections come back whole. `add` on a selection makes the
   new region the primary (an alt+click).
@@ -172,7 +177,7 @@ old resyncs: it sends the whole text.
 let mut doc = Document::from_str("hello\nworld");
 
 // one view, one caret
-let mut caret = doc.track(Regions::cursor(0))?;
+let mut caret = doc.cursor(0)?;
 doc.run(&mut caret, go(Right))?;
 if doc.run(&mut caret, insert("x"))? {
     lsp.did_change(doc.last_patch().unwrap(), doc.text());
@@ -182,18 +187,18 @@ doc.undo(&mut caret)?;
 // multi-cursor: more regions, merged, one pass per op
 let mut cursors = Regions::cursor(0);
 cursors.add(Region::cursor(6));
-let mut cursors = doc.track(cursors)?;
+let mut cursors = doc.selection(cursors)?;
 doc.run(&mut cursors, insert("> "))?;
 
 // two views: each catches up by itself
-let mut left = doc.track(Regions::cursor(0))?;
-let mut right = doc.track(Regions::cursor(8))?;
+let mut left = doc.cursor(0)?;
+let mut right = doc.cursor(8)?;
 doc.run(&mut left, insert("// "))?;          // right is now behind
 let shown = doc.current(&mut right)?;        // caught up, for drawing
 doc.run(&mut right, go(Down))?;
 
-// a click: snap, then track
-let clicked = doc.track(doc.snap(Regions::cursor(click_offset)))?;
+// a click: snapped, can't fail
+let clicked = doc.cursor_near(click_offset);
 
 // a language server, one batched change since it last synced
 match doc.changes_since_composed(lsp.version) {
@@ -214,5 +219,5 @@ one tracked view (`src/document/test_doc.rs`).
 - ADR 18's open "outcome": more than whether the text changed (e.g.
   whether the selection moved: vim macros stop when `fw` finds
   nothing).
-- Names: `track`, `current`, `snap`, `last_patch`.
+- Names: `current`, `snap`, `last_patch`.
 - Other tracked values (anchors, diagnostics): only selections for now.

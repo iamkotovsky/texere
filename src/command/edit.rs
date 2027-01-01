@@ -27,10 +27,9 @@ pub trait EditOp: Command {
 /// ```
 /// use texere::command::insert;
 /// use texere::document::Document;
-/// use texere::selection::Regions;
 ///
 /// let mut doc = Document::from_str("ac");
-/// let mut caret = doc.track(Regions::cursor(1)).unwrap();
+/// let mut caret = doc.cursor(1).unwrap();
 /// doc.run(&mut caret, insert("b")).unwrap();
 /// assert_eq!(doc.text().to_string(), "abc");
 /// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 2);

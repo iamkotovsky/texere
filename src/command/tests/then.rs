@@ -25,7 +25,7 @@ fn undo_goes_back_to_where_the_command_started() {
     doc.undo();
     assert_eq!(doc.text().to_string(), "abc");
     // The cursor, not the char the command selected on the way.
-    assert_eq!(doc.selection().iter().copied().collect::<Vec<_>>(), [Region::cursor(2)]);
+    assert_eq!(doc.regions().iter().copied().collect::<Vec<_>>(), [Region::cursor(2)]);
 }
 
 #[test]

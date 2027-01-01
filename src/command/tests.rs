@@ -20,13 +20,13 @@ mod then;
 fn doc_with(text: &str, cursors: &[usize]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
     let mut cursors = cursors.iter().map(|&c| Region::cursor(c));
-    doc.set_selection(Regions::from_regions(cursors.next().unwrap(), cursors));
+    doc.set_regions(Regions::from_regions(cursors.next().unwrap(), cursors));
     doc
 }
 
 /// The heads of the view's regions, in order.
 fn heads(doc: &TestDoc) -> Vec<usize> {
-    doc.selection().iter().map(|s| s.head).collect()
+    doc.regions().iter().map(|s| s.head).collect()
 }
 
 /// Run `command` on `text` with a cursor at `at`; where it ended.
@@ -108,14 +108,14 @@ fn any_rule() -> impl Strategy<Value = AnyRule> {
 /// Run `command` on `text` with one region; the region after it.
 fn region_after(text: &str, region: Region, command: impl Command) -> Region {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selection(Regions::single(region));
+    doc.set_regions(Regions::single(region));
     doc.run(command);
-    doc.selection().primary()
+    doc.regions().primary()
 }
 
 /// The view's regions, in order.
 fn regions_of(doc: &TestDoc) -> Vec<Region> {
-    doc.selection().iter().copied().collect()
+    doc.regions().iter().copied().collect()
 }
 
 #[test]
@@ -134,15 +134,15 @@ fn a_command_edits_if_any_part_of_it_does() {
 #[test]
 fn a_motion_before_an_edit_still_undoes_to_where_the_command_began() {
     let mut doc = TestDoc::from_str("abc");
-    doc.set_selection(Regions::cursor(2));
+    doc.set_regions(Regions::cursor(2));
     doc.run(go(Left).extend().when(is_cursor).then(delete())).unwrap(); // Backspace
     assert_eq!(doc.text().to_string(), "ac");
     doc.undo().unwrap();
-    assert_eq!(doc.selection(), &Regions::cursor(2));
+    assert_eq!(doc.regions(), &Regions::cursor(2));
     // Nested: the outer `then`'s second part edits after a motion.
     let extend_left = go(Left).extend();
     doc.run(go(Right).then(extend_left.then(delete()))).unwrap();
     assert_eq!(doc.text().to_string(), "ab");
     doc.undo().unwrap();
-    assert_eq!(doc.selection(), &Regions::cursor(2));
+    assert_eq!(doc.regions(), &Regions::cursor(2));
 }

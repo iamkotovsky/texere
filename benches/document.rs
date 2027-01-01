@@ -44,7 +44,7 @@ fn document(cursors: usize) -> (Document, Selection) {
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
     let first = Region::cursor(positions.next().unwrap());
     let doc = Document::from_str(&text);
-    let view = doc.track(Regions::from_regions(first, positions.map(Region::cursor))).unwrap();
+    let view = doc.selection(Regions::from_regions(first, positions.map(Region::cursor))).unwrap();
     (doc, view)
 }
 
