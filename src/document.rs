@@ -206,14 +206,16 @@ impl Document {
         };
         // Where the selection is now, after the ops that followed the edits.
         step.set_selection_after(target.regions.clone());
-        let patch = step.patch().clone(); // the log's copy: history keeps the step
+        // The log's copies: history keeps the step. The inverse's text is
+        // what the patch deleted; nothing to copy when that is nothing.
+        let (patch, deleted) = (step.patch().clone(), step.inverse().inserted().to_owned());
         match join {
             Step::New => history.record(step),
             Step::Join => {
                 history.record_merged(step); // or a new step, if it can't join
             }
         }
-        log.push(patch);
+        log.push(patch, deleted);
         target.version = self.version();
         Ok(true)
     }
@@ -252,7 +254,7 @@ impl Document {
         };
         self.text.apply(step.inverse()).expect("a step undoes into the text it left");
         target.regions.clone_from(step.selection_before());
-        self.log.push(step.inverse().clone());
+        self.log.push(step.inverse().clone(), step.patch().inserted().to_owned());
         target.version = self.version();
         Ok(true)
     }
@@ -273,7 +275,7 @@ impl Document {
         };
         self.text.apply(step.patch()).expect("a step redoes from the text it started on");
         target.regions.clone_from(step.selection_after());
-        self.log.push(step.patch().clone());
+        self.log.push(step.patch().clone(), step.inverse().inserted().to_owned());
         target.version = self.version();
         Ok(true)
     }

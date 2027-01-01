@@ -110,6 +110,12 @@ impl Patch {
         self.ops.len() * std::mem::size_of::<Op>() + self.text.len()
     }
 
+    /// All the text the patch inserts, in order: the inserts one after
+    /// another. For an inverse, the text its patch deleted.
+    pub(crate) fn inserted(&self) -> &str {
+        &self.text
+    }
+
     /// The operations, in canonical form (see [`Patch`]).
     pub fn ops(&self) -> Ops<'_> {
         Ops {

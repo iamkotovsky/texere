@@ -1,6 +1,7 @@
 //! The change log: versions, and the changes since one.
 
 use super::*;
+use crate::change::Operation;
 
 /// `text` with every patch since `version` applied: what a consumer
 /// that saw `text` at `version` gets by replaying the log.
@@ -125,4 +126,54 @@ proptest! {
             prop_assert_eq!(&doc.changes_since_composed(*version).unwrap().apply(text).unwrap(), &now);
         }
     }
+}
+
+proptest! {
+    /// Every entry of the log keeps the text its patch deleted: the
+    /// patch takes the text of its version to the next one, and the
+    /// deleted text is what its inverse inserts, for runs, undos and
+    /// redos alike.
+    #[test]
+    fn the_log_keeps_each_patch_with_the_text_it_deleted(start in lines_text(12), actions in prop::collection::vec(action(), 0..24)) {
+        let mut doc = TestDoc::from_str(&start);
+        let first = doc.version();
+        let mut texts = vec![start.clone()]; // one per version
+        for a in &actions {
+            let before = doc.version();
+            perform(&mut doc, a);
+            if doc.version() != before {
+                texts.push(doc.text().to_string());
+            }
+        }
+        let entries: Vec<_> = doc.log.entries_since(first).unwrap().collect();
+        prop_assert_eq!(entries.len() + 1, texts.len());
+        for (k, (patch, deleted)) in entries.into_iter().enumerate() {
+            prop_assert_eq!(&patch.apply(&texts[k]).unwrap(), &texts[k + 1]);
+            // The deleted bytes, read off the old text at each `Delete`.
+            let mut at = 0;
+            let mut want = String::new();
+            for op in patch.ops() {
+                match op {
+                    Operation::Retain(n) => at += n,
+                    Operation::Delete(n) => {
+                        want.push_str(&texts[k][at..at + n]);
+                        at += n;
+                    }
+                    Operation::Insert(_) => {}
+                }
+            }
+            prop_assert_eq!(deleted, want.as_str());
+        }
+    }
+}
+
+#[test]
+fn the_log_counts_the_deleted_text_in_its_size() {
+    let mut doc = TestDoc::from_str("abc");
+    doc.set_regions(Regions::new(0, 3));
+    let before = doc.version();
+    doc.run(insert("x")); // replaces "abc"
+    let (patch, deleted) = doc.log.entries_since(before).unwrap().next().unwrap();
+    assert_eq!(deleted, "abc");
+    assert_eq!(doc.log.size(), patch.size() + 3);
 }
