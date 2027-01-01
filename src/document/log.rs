@@ -128,6 +128,7 @@ impl fmt::Debug for ChangeLog {
 
 /// Why the changes since a version can't be given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LogError {
     /// Older than the oldest patch the log still keeps: resync.
     TooOld,

@@ -29,6 +29,7 @@ impl Point {
 
 /// An invalid byte offset, range or point in a text structure.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PositionError {
     /// The offset is past the end of the document.
     OutOfBounds { offset: usize, len: usize },

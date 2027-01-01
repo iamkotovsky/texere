@@ -204,7 +204,7 @@ let clicked = doc.cursor_near(click_offset);
 match doc.changes_since_composed(lsp.version) {
     Ok(patch) => lsp.did_change(&patch),
     Err(LogError::TooOld) => lsp.full_sync(doc.text()),
-    Err(LogError::OtherDocument) => unreachable!("one document per server"),
+    Err(other) => unreachable!("one document per server: {other}"),
 }
 lsp.version = doc.version();
 ```

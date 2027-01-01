@@ -50,7 +50,13 @@ use crate::change::{Assoc, Patch};
 /// one goal), and so does any region built anew (a click, a move left
 /// or right). It is part of `==`: a cursor with a goal moves differently
 /// from one without.
+///
+/// The fields can be read and set, but outside texere a region is made
+/// with [`cursor`](Self::cursor), [`new`](Self::new) and
+/// [`with_goal`](Self::with_goal): `#[non_exhaustive]`, so a field added
+/// later breaks no one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Region {
     pub anchor: usize,
     pub head: usize,

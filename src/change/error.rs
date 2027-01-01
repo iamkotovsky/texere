@@ -6,6 +6,7 @@ use std::fmt;
 /// to or inverted against, or the change it is composed with. Returned
 /// by `Patch::apply`, `invert`, `compose`, and `PieceTree::apply`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ApplyError {
     /// The document length differs from `Patch::len_before`.
     LengthMismatch { expected: usize, actual: usize },
@@ -31,6 +32,7 @@ impl std::error::Error for ApplyError {}
 
 /// Why `Patch::from_edits` rejected an edit list.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EditError {
     /// The range ends before it starts, e.g. `5..3`.
     ReversedRange { start: usize, end: usize },
