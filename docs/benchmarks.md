@@ -693,6 +693,33 @@ Backspace and word typing within noise at 1 to 1000 cursors, both
 times against a base checkout. (`insert` at 1 cursor is the bimodal row
 again: 396 ns here, 335 ns in those runs.)
 
+### The change log keeps deleted text (2027-01-01)
+
+For changes described in lines and columns (LSP, tree-sitter), the
+log must know what each patch deleted. Three ways, each against the
+commit before (`document_*` rows, one cursor; 10 to 1000 cursors
+stayed within about ±2% for all three):
+
+| the log keeps | insert + undo | Backspace + undo |
+|---|---|---|
+| the inverse, cloned | +60 ns (+16%) | +54 ns (+14%) |
+| the inverse, shared with history (`Arc`) | +51 ns (+14%) | +60 ns (+16%) |
+| the deleted text only (kept) | +40 ns (+10%) | +3% (bimodal) |
+
+Sharing ran 9% *fewer* instructions (callgrind) and was no faster:
+each `Arc` clone and drop is an atomic read-modify-write, about 20
+cycles, and a change made about eight of them. A cost fixed per change
+shows at one cursor and vanishes at many, where copying grows with the
+patch; callgrind counts the atomic as one instruction. Keeping the
+first version's `Transaction::new` out of line (callgrind's model
+blamed mispredicted jump tables there) changed nothing measured.
+
+The deleted text is the inverse's text, and all the log needs: copying
+an empty `String` allocates nothing, so typing pays nothing (a word
+of eight keys and an undo: +3.5%, one slow round of four); what
+remains is one small allocation where text was deleted, the undo of
+typing included.
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
