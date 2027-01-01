@@ -159,7 +159,10 @@ impl<D: Travel<R>, R, A: Action> SelectionOp for Go<D, R, A> {
             return region;
         };
         let mut new = self.action.place(region, from, to);
-        if new.head == to {
+        // The goal is the head's: only a motion of the head gives one.
+        // A motion of the anchor that happens to end on the head (which
+        // then collapses onto it) aimed for the anchor's column.
+        if from == region.head && new.head == to {
             new.goal = goal;
         }
         new

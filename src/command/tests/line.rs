@@ -139,3 +139,14 @@ fn or_end_only_acts_where_the_motion_fails() {
     assert_eq!(region_after("a\nbcd", Region::cursor(4), go(Up).repeat(3).or_end()), cursor_with_goal(1, 2));
     assert_eq!(region_after("abc\nd", Region::cursor(2), go(Up).repeat(3).or_end()), cursor_with_goal(0, 2));
 }
+
+#[test]
+fn a_vertical_move_of_the_anchor_gives_the_head_no_goal() {
+    let text = "abcdefgh\nab\nabcdefgh";
+    // The anchor at column 5 goes down onto the head, at the end of the
+    // short line: the cursor there has no goal of the anchor's.
+    let down_anchor = region_after(text, Region::new(5, 11), go(Down).on(Anchor));
+    assert_eq!(down_anchor, Region::cursor(11));
+    // So the next ↓ keeps the head's own column, 2.
+    assert_eq!(region_after(text, down_anchor, go(Down)), cursor_with_goal(14, 2));
+}
