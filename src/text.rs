@@ -16,5 +16,5 @@ mod piece;
 mod position;
 mod tree;
 
-pub use position::{Bias, Point, PositionError};
+pub use position::{Bias, Point, Position, PositionError, Unit};
 pub use tree::{PieceTree, Scanner};

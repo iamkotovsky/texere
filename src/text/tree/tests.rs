@@ -10,6 +10,7 @@ use crate::testing::char_boundaries;
 
 mod basics;
 mod boundaries;
+mod columns;
 mod edit;
 mod invariants;
 mod lines;

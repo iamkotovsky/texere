@@ -11,6 +11,64 @@ pub enum Bias {
     Right,
 }
 
+/// What a column counts: how [`Position`]s are converted to and from
+/// offsets. A language server negotiates it (`positionEncoding`), so it
+/// is chosen at runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Unit {
+    /// Bytes of UTF-8: tree-sitter's columns, and LSP's `"utf-8"`.
+    Bytes,
+    /// UTF-16 code units: LSP's default, `"utf-16"`. A char past
+    /// U+FFFF (`🦀`) is two.
+    Utf16,
+    /// Chars (Unicode scalar values): LSP's `"utf-32"`.
+    Chars,
+}
+
+impl Unit {
+    /// How many of this unit `s` holds.
+    pub(crate) fn measure(self, s: &str) -> usize {
+        match self {
+            Self::Bytes => s.len(),
+            Self::Chars => s.chars().count(),
+            // One per char, and one more for each char past U+FFFF: the
+            // chars whose UTF-8 is 4 bytes, which start with 0xF0..=0xF4.
+            Self::Utf16 => s.chars().count() + s.bytes().filter(|&b| b >= 0xF0).count(),
+        }
+    }
+
+    /// How many of this unit `c` is.
+    pub(crate) fn width(self, c: char) -> usize {
+        match self {
+            Self::Bytes => c.len_utf8(),
+            Self::Utf16 => c.len_utf16(),
+            Self::Chars => 1,
+        }
+    }
+}
+
+/// A line and a column, both from 0, the column in some [`Unit`]: what
+/// a language server sends and takes (LSP's `Position`). Ordering
+/// compares the line first, then the column.
+///
+/// Every byte before a line's `\n` is in its columns, the `\r` of a
+/// `\r\n` included (ADR 2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position {
+    /// The line, from 0.
+    pub line: usize,
+    /// The column, from 0, in the unit it is converted with.
+    pub column: usize,
+}
+
+impl Position {
+    /// The position at `line`, `column`.
+    pub fn new(line: usize, column: usize) -> Self {
+        Self { line, column }
+    }
+}
+
 /// A position as line and column, both 0-based.
 ///
 /// The column is in **bytes** from the line start. Ordering compares
@@ -64,6 +122,21 @@ pub enum PositionError {
         /// The column given, in bytes.
         byte_col: usize,
     },
+    /// A [`Position`]'s column is past the end of its line.
+    ColumnPastLineEnd {
+        /// The line.
+        line: usize,
+        /// The column given, in the unit asked for.
+        column: usize,
+    },
+    /// A [`Position`]'s column falls inside a char: inside its UTF-8
+    /// bytes, or between the halves of a UTF-16 surrogate pair.
+    ColumnInsideChar {
+        /// The line.
+        line: usize,
+        /// The column given, in the unit asked for.
+        column: usize,
+    },
 }
 
 impl fmt::Display for PositionError {
@@ -83,6 +156,12 @@ impl fmt::Display for PositionError {
             }
             Self::ColumnOutOfBounds { line, byte_col } => {
                 write!(f, "byte column {byte_col} is past the end of line {line}")
+            }
+            Self::ColumnPastLineEnd { line, column } => {
+                write!(f, "column {column} is past the end of line {line}")
+            }
+            Self::ColumnInsideChar { line, column } => {
+                write!(f, "column {column} of line {line} falls inside a char")
             }
         }
     }

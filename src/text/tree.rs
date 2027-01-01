@@ -11,6 +11,7 @@
 //! ```
 
 mod boundaries;
+mod columns;
 mod edit;
 #[cfg(test)]
 mod invariants;

@@ -45,8 +45,9 @@ pub struct Position {
 impl PieceTree {
     /// The position of `offset`, its column counted in `unit`.
     pub fn position(&self, offset: usize, unit: Unit) -> Result<Position, PositionError>;
-    /// The offset of `position`: exact, or an error (a line or column
-    /// past the end, a column inside a char: half a surrogate pair).
+    /// The offset of `position`: exact, or an error (`LineOutOfBounds`,
+    /// and two new variants of `PositionError`, `ColumnPastLineEnd` and
+    /// `ColumnInsideChar`: half a surrogate pair).
     pub fn offset_of(&self, position: Position, unit: Unit) -> Result<usize, PositionError>;
     /// The offset of `position`, snapped as LSP says: a column past
     /// the end of its line is the line end, a line past the last is
@@ -63,12 +64,15 @@ are short; a 1 MB minified line costs a scan of it, the case for
 metrics in the tree if it ever matters (node counts of chars and
 UTF-16 units, as of line breaks now).
 
-**Line ends.** LSP ends a line at `\n` or `\r\n` and counts neither; in
-texere the `\r` of a `\r\n` is line content (ADR 2). So `offset_near`
-clips a column to before the `\r`, and `position` of the one offset
-between `\r` and `\n` gives the line end, the only conversion that
-loses anything (LSP can't name it: `\r\n` is one terminator there,
-and no column lies inside it). A lone `\r` is a line break for LSP and not for
+**Line ends.** In texere the `\r` of a `\r\n` is line content (ADR 2),
+and it is in tree-sitter too; LSP ends a line at `\n` or `\r\n` and
+counts neither. So `position` and `offset_of` count the `\r` as a
+column, in every unit: exact both ways everywhere, and a change that
+deletes the `\r` of a CRLF still has an old end after its start. Only
+`offset_near`, for positions a server sends, takes LSP's view: a column
+at or past the line end lands before the `\r`. (An edit a server sends
+that ends past the line therefore stops before the `\r`, as the server
+meant.) A lone `\r` is a line break for LSP and not for
 texere, a non-goal ([ADR 2](../adr/0002-only-newline-breaks-lines.md)):
 such a file is out of step with its server.
 
