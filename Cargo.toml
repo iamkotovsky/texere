@@ -4,10 +4,15 @@ version = "0.1.0"
 edition = "2024"
 description = "Editor buffer framework: piece tree text, multi-cursor selections, undo history"
 license = "MIT OR Apache-2.0"
-# What the published crate holds: the library and nothing else (docs,
-# benchmarks and their traces, the plan and the dev environment stay in
-# the repository).
-include = ["/src", "/Cargo.toml"]
+readme = "README.md"
+repository = "https://github.com/iamkotovsky/texere"
+documentation = "https://docs.rs/texere"
+keywords = ["editor", "text", "piece-table", "multi-cursor", "undo"]
+categories = ["text-editors", "data-structures"]
+# What the published crate holds: the library, its README and the
+# license texts, and nothing else (docs, benchmarks and their traces,
+# the plan and the dev environment stay in the repository).
+include = ["/src", "/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [dependencies]
 # Fixed-capacity vectors stored inline: the piece tree keeps a node's

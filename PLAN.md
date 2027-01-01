@@ -129,8 +129,9 @@ write and still fast ([commands](docs/design/commands.md)).
   `Regions` (its geometry), made by `doc.cursor`/`select`/`selection`;
   root re-exports and `texere::prelude`; `#[non_exhaustive]` on `Region`
   and the errors; `From<&str>` for `Document`; only `src` published.
-- [ ] Before publishing: a README, the license texts (MIT and Apache),
-  `repository`/`documentation` in Cargo.toml.
+- [x] Before publishing: a README (its example runs with the doc
+  tests), the license texts (MIT and Apache), `repository`,
+  `documentation`, keywords and categories in Cargo.toml.
 - [ ] `line(n)`: a line's text without its `\n`, and a trailing `\r`.
 
 ## Later
