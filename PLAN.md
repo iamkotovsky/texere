@@ -125,9 +125,12 @@ write and still fast ([commands](docs/design/commands.md)).
 
 ## Next
 
-- [ ] API review before publishing: re-exports in `lib.rs`,
-  `#[non_exhaustive]` where fields are public, `From<&str>` for
-  `Document`, docs and examples, `docs/` excluded from the package.
+- [x] API review before publishing: `Selection` (held, stamped) and
+  `Regions` (its geometry), made by `doc.cursor`/`select`/`selection`;
+  root re-exports and `texere::prelude`; `#[non_exhaustive]` on `Region`
+  and the errors; `From<&str>` for `Document`; only `src` published.
+- [ ] Before publishing: a README, the license texts (MIT and Apache),
+  `repository`/`documentation` in Cargo.toml.
 - [ ] `line(n)`: a line's text without its `\n`, and a trailing `\r`.
 
 ## Later
