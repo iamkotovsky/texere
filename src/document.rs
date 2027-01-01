@@ -242,5 +242,19 @@ impl Document {
     }
 }
 
+/// [`Document::from_str`], for `Document::from("…")` and `"…".into()`.
+///
+/// ```
+/// use texere::Document;
+///
+/// let doc: Document = "hello".into();
+/// assert_eq!(doc.text().to_string(), "hello");
+/// ```
+impl From<&str> for Document {
+    fn from(text: &str) -> Self {
+        Self::from_str(text)
+    }
+}
+
 #[cfg(test)]
 mod tests;
