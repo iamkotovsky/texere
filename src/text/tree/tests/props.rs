@@ -198,11 +198,12 @@ fn edited_tree() -> impl Strategy<Value = (PieceTree, String)> {
 }
 
 proptest! {
-    /// `line_of`, `line_start` and `line_range` agree with the `String`, in a deep
-    /// tree (one piece per byte) of a text with many lines.
+    /// `line_of`, `line_start`, `line_range` and `line` agree with the
+    /// `String`, in a deep tree (one piece per byte) of a text with many
+    /// lines, some of them ending in `\r\n`.
     #[test]
     fn line_of_and_line_range_agree_with_the_string(
-        text in prop::collection::vec(prop_oneof![Just('\n'), Just('a'), Just('é')], 0..40)
+        text in prop::collection::vec(prop_oneof![Just('\n'), Just('a'), Just('é'), Just('\r')], 0..40)
             .prop_map(String::from_iter)
     ) {
         let cuts: Vec<usize> = char_boundaries(&text).into_iter().filter(|&i| i > 0 && i < text.len()).collect();
@@ -213,12 +214,18 @@ proptest! {
             prop_assert_eq!(tree.line_of(offset), expected, "offset {}", offset);
         }
         let mut start = 0;
+        let last = tree.line_count() - 1;
         for (line, content) in text.split('\n').enumerate() {
             prop_assert_eq!(tree.line_range(line), Some(start..start + content.len()));
+            // The `\r` of a `\r\n` goes; the last line has no `\n` after it.
+            let shown = if line < last { content.strip_suffix('\r').unwrap_or(content) } else { content };
+            let got = tree.line(line);
+            prop_assert_eq!(got.as_deref(), Some(shown), "line {}", line);
             prop_assert_eq!(tree.line_start(line), Some(start));
             start += content.len() + 1;
         }
         prop_assert_eq!(tree.line_range(tree.line_count()), None);
+        prop_assert_eq!(tree.line(tree.line_count()), None);
         prop_assert_eq!(tree.line_start(tree.line_count()), None);
     }
 

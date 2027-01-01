@@ -1,6 +1,7 @@
 //! Lines and points: line breaks counted in the metrics, so a line or
 //! the line of an offset is one walk down the tree.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use super::node::{find_entry, Node};
@@ -96,6 +97,51 @@ impl PieceTree {
         let start = self.line_start(line)?;
         let end = self.line_start(line + 1).map_or(self.len(), |next| next - 1);
         Some(start..end)
+    }
+
+    /// The text of `line`, as an editor draws it: without its `\n`, and
+    /// without the `\r` of a `\r\n` (ADR 2). `None` if there is no such
+    /// line.
+    ///
+    /// ```text
+    /// "ab\r\ncd\n\r":  line 0 → "ab"   line 1 → "cd"   line 2 → "\r"   line 3 → None
+    /// ```
+    ///
+    /// Borrowed when the line lies in one piece, as the lines of a file
+    /// just loaded do, or of text typed in one go: drawing it copies
+    /// nothing. Copied when edits have split it over several pieces.
+    ///
+    /// A `\r` with no `\n` after it (at the end of the text) breaks no
+    /// line, so it stays. Positions are unchanged: the `\r` was the last
+    /// byte of the line, and columns before it are the same either way.
+    ///
+    /// O(log n) to find the line, then O(its length) if it is copied.
+    pub fn line(&self, line: usize) -> Option<Cow<'_, str>> {
+        let range = self.line_range(line)?;
+        let len = range.len();
+        let mut chunks = self.chunks_in(range).expect("a line range is a valid range");
+        let mut text = match (chunks.next(), chunks.next()) {
+            (None, _) => Cow::Borrowed(""),
+            (Some(one), None) => Cow::Borrowed(one),
+            (Some(first), Some(second)) => {
+                let mut joined = String::with_capacity(len);
+                joined.push_str(first);
+                joined.push_str(second);
+                joined.extend(chunks);
+                Cow::Owned(joined)
+            }
+        };
+        // Only a line that a `\n` ends can end in a `\r\n`.
+        let broken = line + 1 < self.line_count();
+        if broken && text.ends_with('\r') {
+            match &mut text {
+                Cow::Borrowed(s) => *s = &s[..s.len() - 1],
+                Cow::Owned(s) => {
+                    s.pop();
+                }
+            }
+        }
+        Some(text)
     }
 
     /// The line `offset` is on: the number of `\n` before it.

@@ -135,7 +135,8 @@ write and still fast ([commands](docs/design/commands.md)).
 - [x] Before publishing: a README (its example runs with the doc
   tests), the license texts (MIT and Apache), `repository`,
   `documentation`, keywords and categories in Cargo.toml.
-- [ ] `line(n)`: a line's text without its `\n`, and a trailing `\r`.
+- [x] `line(n)`: a line's text without its `\n` and the `\r` of a
+  `\r\n`, borrowed (`Cow`) when it lies in one piece.
 
 ## Later
 

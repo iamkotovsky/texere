@@ -43,7 +43,9 @@ and chunks are handed out as `&str` without re-validation.
 ## Line breaks
 
 - Only `\n` is a line break; a `\r` before it is line content
-  ([ADR 2](../adr/0002-only-newline-breaks-lines.md)).
+  ([ADR 2](../adr/0002-only-newline-breaks-lines.md)). `line(n)` drops
+  it with the `\n`: the text to draw, borrowed when the line lies in one
+  piece, copied only when edits split it.
 - Each buffer keeps `newlines: Vec<usize>`, the offsets of its `\n`s,
   found with `memchr`. `Buffer::append` extends it, and is the only way
   to change a buffer.

@@ -1,5 +1,7 @@
 //! Lines and points.
 
+use std::borrow::Cow;
+
 use super::*;
 
 #[test]
@@ -147,4 +149,31 @@ fn line_of_works_inside_a_char() {
     let tree = PieceTree::from_str("é\nü");
     assert_eq!(tree.line_of(1), Some(0)); // inside é
     assert_eq!(tree.line_of(4), Some(1)); // inside ü
+}
+
+#[test]
+fn a_line_is_its_text_without_the_line_break() {
+    let tree = PieceTree::from_str("ab\r\ncd\n\nlast\r");
+    assert_eq!(tree.line(0).as_deref(), Some("ab")); // `\r\n`: both go
+    assert_eq!(tree.line(1).as_deref(), Some("cd"));
+    assert_eq!(tree.line(2).as_deref(), Some(""));
+    // No `\n` after it, so this `\r` breaks no line: it is text.
+    assert_eq!(tree.line(3).as_deref(), Some("last\r"));
+    assert_eq!(tree.line(4), None);
+    assert_eq!(PieceTree::new().line(0).as_deref(), Some("")); // one empty line
+}
+
+#[test]
+fn a_line_in_one_piece_is_borrowed() {
+    let mut tree = PieceTree::from_str("one\r\ntwo\nthree");
+    assert!(matches!(tree.line(0), Some(Cow::Borrowed("one"))));
+    assert!(matches!(tree.line(2), Some(Cow::Borrowed("three"))));
+    // An insert in the middle splits the line over three pieces.
+    tree.insert(5, "-").unwrap();
+    assert!(matches!(tree.line(1), Some(Cow::Owned(line)) if line == "-two"));
+    // A `\r\n` split across pieces: the `\r` is still dropped.
+    tree.insert(3, "!\r").unwrap();
+    tree.delete(5..6).unwrap();
+    assert_eq!(tree.to_string(), "one!\r\n-two\nthree");
+    assert_eq!(tree.line(0).as_deref(), Some("one!"));
 }
