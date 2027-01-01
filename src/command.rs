@@ -11,10 +11,10 @@
 //! ```
 //! use texere::command::{go, Right};
 //! use texere::document::Document;
-//! use texere::selection::Selection;
+//! use texere::selection::Regions;
 //!
 //! let mut doc = Document::from_str("let x = 1;");
-//! let mut caret = doc.track(Selection::cursor(0)).unwrap();
+//! let mut caret = doc.track(Regions::cursor(0)).unwrap();
 //! doc.run(&mut caret, go(Right).until('=')).unwrap(); // to just before the '='
 //! assert_eq!(doc.current(&mut caret).unwrap().primary().head, 6);
 //! ```
@@ -35,7 +35,7 @@ pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
 use crate::history::Transaction;
-use crate::selection::{Region, Selection};
+use crate::selection::{Region, Regions};
 use crate::text::PieceTree;
 
 /// Something [`Document::run`](crate::document::Document::run) can run:
@@ -69,10 +69,10 @@ pub trait Command: sealed::Sealed {
     /// ```
     /// use texere::command::prelude::*;
     /// use texere::document::Document;
-    /// use texere::selection::Selection;
+    /// use texere::selection::Regions;
     ///
     /// let mut doc = Document::from_str("");
-    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// let mut caret = doc.track(Regions::cursor(0)).unwrap();
     /// doc.run(&mut caret, insert("()").then(go(Left))).unwrap();
     /// assert_eq!(doc.text().to_string(), "()");
     /// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 1); // between them
@@ -97,10 +97,10 @@ pub trait Command: sealed::Sealed {
     /// ```
     /// use texere::command::prelude::*;
     /// use texere::document::Document;
-    /// use texere::selection::Selection;
+    /// use texere::selection::Regions;
     ///
     /// let mut doc = Document::from_str("");
-    /// let mut caret = doc.track(Selection::cursor(0)).unwrap();
+    /// let mut caret = doc.track(Regions::cursor(0)).unwrap();
     /// doc.run(&mut caret, insert("h")).unwrap();      // `i`, then the first key
     /// doc.run(&mut caret, insert("i").step(Step::Join)).unwrap();
     /// doc.run(&mut caret, insert("!").step(Step::Join)).unwrap();
@@ -139,16 +139,16 @@ impl<C: Command + ?Sized> Command for &C {
 /// ```
 /// use texere::command::{collapse, go, is_cursor, Left, SelectionOp, Start};
 /// use texere::document::Document;
-/// use texere::selection::Selection;
+/// use texere::selection::Regions;
 ///
 /// // The CUA left arrow: a cursor moves, a selection collapses to its start.
 /// let left = go(Left).when(is_cursor).otherwise(collapse(Start));
 /// let mut doc = Document::from_str("hello");
-/// let mut caret = doc.track(Selection::new(1, 4)).unwrap();
+/// let mut caret = doc.track(Regions::new(1, 4)).unwrap();
 /// doc.run(&mut caret, &left).unwrap();
-/// assert_eq!(doc.current(&mut caret).unwrap(), &Selection::cursor(1));
+/// assert_eq!(doc.current(&mut caret).unwrap(), &Regions::cursor(1));
 /// doc.run(&mut caret, &left).unwrap();
-/// assert_eq!(doc.current(&mut caret).unwrap(), &Selection::cursor(0));
+/// assert_eq!(doc.current(&mut caret).unwrap(), &Regions::cursor(0));
 /// ```
 pub trait SelectionOp: Command {
     /// The region this op makes of `region` in `text`.
@@ -263,14 +263,14 @@ fn run_each<O: SelectionOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
 #[derive(Debug)]
 pub struct Run<'a> {
     pub(crate) text: &'a mut PieceTree,
-    pub(crate) selection: &'a mut Selection,
+    pub(crate) selection: &'a mut Regions,
     /// The command's change so far, one undo step: `None` until an edit
     /// op changes the text. The document records it when the command
     /// ends.
     pub(crate) step: Option<Transaction>,
     /// The selection the command started with, once an op replaced it
     /// (`None`: it is still `selection`): what undo goes back to.
-    pub(crate) before: Option<Selection>,
+    pub(crate) before: Option<Regions>,
     /// Whether to keep `before` at all: an edit follows an op
     /// ([`Command::edits`], set by `Then`).
     pub(crate) keep_before: bool,

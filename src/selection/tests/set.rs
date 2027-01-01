@@ -1,10 +1,10 @@
-//! `Selection`: sorted, merged where regions meet, one primary.
+//! `Regions`: sorted, merged where regions meet, one primary.
 
 use super::*;
 
 #[test]
 fn a_single_selection() {
-    let single = Selection::single(sel(2, 5));
+    let single = Regions::single(sel(2, 5));
     assert_eq!(single.as_slice(), [sel(2, 5)]);
     assert_eq!((single.primary(), single.primary_index(), single.len()), (sel(2, 5), 0, 1));
     assert_eq!(set(&[sel(2, 5)]), single);
@@ -12,9 +12,9 @@ fn a_single_selection() {
 
 #[test]
 fn a_cursor_and_a_range_are_selections_of_one_region() {
-    assert_eq!(Selection::cursor(3), Selection::single(cursor(3)));
-    assert_eq!(Selection::new(2, 5), Selection::single(sel(2, 5)));
-    assert_eq!(Selection::new(5, 2).primary(), sel(5, 2)); // the direction is kept
+    assert_eq!(Regions::cursor(3), Regions::single(cursor(3)));
+    assert_eq!(Regions::new(2, 5), Regions::single(sel(2, 5)));
+    assert_eq!(Regions::new(5, 2).primary(), sel(5, 2)); // the direction is kept
 }
 
 #[test]

@@ -27,8 +27,8 @@ use crate::text::PieceTree;
 ///
 /// The selections belong to the caller (ADR 22): a view, a plugin, a
 /// "find next" cursor each [`track`](Self::track) their own
-/// [`Selection`](crate::selection::Selection), of one region or many,
-/// and give it to the commands that edit it. A tracked selection
+/// [`Regions`](crate::selection::Regions), one region or many,
+/// and give them to the commands that edit it. A tracked selection
 /// catches up with every change made elsewhere before it is used or
 /// read.
 ///
@@ -53,10 +53,10 @@ use crate::text::PieceTree;
 /// ```
 /// use texere::command::prelude::*;
 /// use texere::document::Document;
-/// use texere::selection::Selection;
+/// use texere::selection::Regions;
 ///
 /// let mut doc = Document::from_str("hello");
-/// let mut caret = doc.track(Selection::cursor(5)).unwrap();
+/// let mut caret = doc.track(Regions::cursor(5)).unwrap();
 /// doc.run(&mut caret, insert("!")).unwrap();
 /// assert_eq!(doc.text().to_string(), "hello!");
 /// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 6);

@@ -3,7 +3,7 @@ use proptest::sample::Index;
 
 use super::*;
 use crate::command::prelude::*;
-use crate::selection::{Region, Selection};
+use crate::selection::{Region, Regions};
 use crate::text::Bias;
 
 mod chars;
@@ -23,7 +23,7 @@ fn cursor(pos: usize) -> Region {
 /// A document holding `text` with these regions, the first primary.
 fn doc_with(text: &str, regions: &[Region]) -> TestDoc {
     let mut doc = TestDoc::from_str(text);
-    doc.set_selection(Selection::from_regions(regions[0], regions[1..].iter().copied()));
+    doc.set_selection(Regions::from_regions(regions[0], regions[1..].iter().copied()));
     doc
 }
 

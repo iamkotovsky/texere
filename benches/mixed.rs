@@ -17,7 +17,7 @@ use texere::command::{
     collapse, delete, go, insert, is_cursor, Command, Down, End, Left, Right, SelectionOp, Start, Up,
 };
 use texere::document::{Document, Tracked};
-use texere::selection::{Region, Selection};
+use texere::selection::{Region, Regions};
 
 const CURSORS: [usize; 4] = [1, 10, 100, 1000];
 
@@ -28,12 +28,12 @@ fn text() -> String {
 }
 
 /// As in `document.rs`: `cursors` cursors, one per line, in column 10.
-fn set(text: &str, cursors: usize) -> Selection {
+fn set(text: &str, cursors: usize) -> Regions {
     let line_len = text.find('\n').unwrap() + 1;
     let lines = text.len() / line_len;
     let mut positions = (0..cursors).map(|i| (i * lines / cursors) * line_len + 10);
     let first = Region::cursor(positions.next().unwrap());
-    Selection::from_regions(first, positions.map(Region::cursor))
+    Regions::from_regions(first, positions.map(Region::cursor))
 }
 
 /// A workload: its name, two commands, and whether the second step is

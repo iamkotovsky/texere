@@ -1,4 +1,4 @@
-//! `Selection`: the regions of a selection, sorted, merged where
+//! `Regions`: the regions of a selection, sorted, merged where
 //! they meet, one of them primary.
 
 use std::slice;
@@ -32,8 +32,8 @@ use crate::change::{Assoc, Patch};
 /// user may have chosen two neighbouring things on purpose, and typing
 /// replaces each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Selection {
-    regions: Regions,
+pub struct Regions {
+    regions: Storage,
     /// Index of the primary region in `regions`.
     primary: usize,
 }
@@ -42,17 +42,17 @@ pub struct Selection {
 /// every selection is, is kept inline: making, cloning (every history
 /// step holds two selections) and dropping it never touch the heap.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Regions {
+enum Storage {
     One(Region),
     /// Two or more; empty only in a placeholder.
     Many(Vec<Region>),
 }
 
-impl Selection {
+impl Regions {
     /// A selection of one region, which is the primary.
     pub fn single(region: Region) -> Self {
         Self {
-            regions: Regions::One(region),
+            regions: Storage::One(region),
             primary: 0,
         }
     }
@@ -103,15 +103,15 @@ impl Selection {
     /// The regions in document order, as a slice.
     pub fn as_slice(&self) -> &[Region] {
         match &self.regions {
-            Regions::One(region) => slice::from_ref(region),
-            Regions::Many(regions) => regions,
+            Storage::One(region) => slice::from_ref(region),
+            Storage::Many(regions) => regions,
         }
     }
 
     fn as_mut_slice(&mut self) -> &mut [Region] {
         match &mut self.regions {
-            Regions::One(region) => slice::from_mut(region),
-            Regions::Many(regions) => regions,
+            Storage::One(region) => slice::from_mut(region),
+            Storage::Many(regions) => regions,
         }
     }
 
@@ -192,7 +192,7 @@ impl Selection {
         if self.as_slice().last().is_some_and(|last| last.end() > patch.len_before()) {
             return None;
         }
-        if let Regions::One(region) = &mut self.regions {
+        if let Storage::One(region) = &mut self.regions {
             *region = map_one(*region, patch);
             return Some(());
         }
@@ -248,7 +248,7 @@ impl Selection {
         }
         let primary = merged.iter().position(|(_, p)| *p).expect("one region is primary");
         Self {
-            regions: Regions::Many(merged.into_iter().map(|(s, _)| s).collect()),
+            regions: Storage::Many(merged.into_iter().map(|(s, _)| s).collect()),
             primary,
         }
     }
@@ -258,12 +258,12 @@ impl Selection {
     /// history's open group. Allocates nothing, and counts for no bytes
     /// in history's size.
     pub(crate) fn placeholder() -> Self {
-        Self { regions: Regions::Many(Vec::new()), primary: 0 }
+        Self { regions: Storage::Many(Vec::new()), primary: 0 }
     }
 }
 
 /// `for s in &set`, in document order, like `iter`.
-impl<'a> IntoIterator for &'a Selection {
+impl<'a> IntoIterator for &'a Regions {
     type Item = &'a Region;
     type IntoIter = slice::Iter<'a, Region>;
 
@@ -272,7 +272,7 @@ impl<'a> IntoIterator for &'a Selection {
     }
 }
 
-impl Default for Selection {
+impl Default for Regions {
     /// A cursor at 0: the regions of a new document.
     fn default() -> Self {
         Self::single(Region::cursor(0))
@@ -281,7 +281,7 @@ impl Default for Selection {
 
 
 /// `old` mapped through `patch` on its own (it fits), as
-/// `Selection::map_in_place` maps each region: two one-position walks,
+/// `Regions::map_in_place` maps each region: two one-position walks,
 /// cheaper for one region than the general walk over pairs.
 fn map_one(old: Region, patch: &Patch) -> Region {
     let mut start = [old.start()];

@@ -39,18 +39,18 @@ fn action() -> impl Strategy<Value = Action> {
 
 /// A selection picked by `picks` the way a click would: any offset up to
 /// a little past the end of `text`, inside a char or not.
-fn pick_selection(text: &str, picks: &[(Index, Index, bool)]) -> Selection {
+fn pick_selection(text: &str, picks: &[(Index, Index, bool)]) -> Regions {
     let mut all = picks.iter().map(|(a, h, is_cursor)| {
         let anchor = a.index(text.len() + 3);
         Region::new(anchor, if *is_cursor { anchor } else { h.index(text.len() + 3) })
     });
     let primary = all.next().unwrap();
-    Selection::from_regions(primary, all)
+    Regions::from_regions(primary, all)
 }
 
 /// `text` with every region replaced by `typed`, done by hand on a
 /// `String`, back to front so earlier ranges stay put.
-fn typed_by_hand(text: &str, selection: &Selection, typed: &str) -> String {
+fn typed_by_hand(text: &str, selection: &Regions, typed: &str) -> String {
     let mut out = text.to_string();
     for s in selection.iter().rev() {
         out.replace_range(s.range(), typed);
@@ -60,7 +60,7 @@ fn typed_by_hand(text: &str, selection: &Selection, typed: &str) -> String {
 
 /// `text` after Backspace (`backward`) or Delete, done by hand: every
 /// region's text goes, and the char before (after) every cursor.
-fn deleted_by_hand(text: &str, selection: &Selection, backward: bool) -> String {
+fn deleted_by_hand(text: &str, selection: &Regions, backward: bool) -> String {
     let mut out = text.to_string();
     for s in selection.iter().rev() {
         let range = match (s.is_cursor(), backward) {
@@ -74,7 +74,7 @@ fn deleted_by_hand(text: &str, selection: &Selection, backward: bool) -> String 
 }
 
 /// `selection` after an arrow key, worked out by hand on the `String`.
-fn moved_by_hand(text: &str, selection: &Selection, left: bool, extend: bool) -> Selection {
+fn moved_by_hand(text: &str, selection: &Regions, left: bool, extend: bool) -> Regions {
     let step = |pos: usize| {
         if left {
             pos - text[..pos].chars().next_back().map_or(0, char::len_utf8)
@@ -97,7 +97,7 @@ fn moved_by_hand(text: &str, selection: &Selection, left: bool, extend: bool) ->
 /// `String`: lines from `split('\n')`, columns as char counts. A
 /// selection collapses first (its goal goes with it); past the first or
 /// last line the head goes to the text edge, keeping the goal.
-fn vertical_by_hand(text: &str, selection: &Selection, up: bool, extend: bool) -> Selection {
+fn vertical_by_hand(text: &str, selection: &Regions, up: bool, extend: bool) -> Regions {
     let lines: Vec<&str> = text.split('\n').collect();
     let starts: Vec<usize> = lines.iter().scan(0, |at, l| { let s = *at; *at += l.len() + 1; Some(s) }).collect();
     let line_of = |pos: usize| text[..pos].matches('\n').count();
@@ -123,7 +123,7 @@ fn vertical_by_hand(text: &str, selection: &Selection, up: bool, extend: bool) -
 
 /// `selection` after Home, End, ctrl+Home or ctrl+End (`to` 0..4),
 /// worked out by hand on the `String`.
-fn jumped_by_hand(text: &str, selection: &Selection, to: u8, extend: bool) -> Selection {
+fn jumped_by_hand(text: &str, selection: &Regions, to: u8, extend: bool) -> Regions {
     selection.transform(|s| {
         let head = match to {
             0 => text[..s.head].rfind('\n').map_or(0, |i| i + 1),
@@ -140,7 +140,7 @@ fn jumped_by_hand(text: &str, selection: &Selection, to: u8, extend: bool) -> Se
 struct Model {
     versions: Vec<String>,
     /// steps[i]: the selection before and after versions[i] → versions[i + 1].
-    steps: Vec<(Selection, Selection)>,
+    steps: Vec<(Regions, Regions)>,
     at: usize,
 }
 
@@ -150,7 +150,7 @@ impl Model {
     /// `after`. With `join` it joins the last step if history can:
     /// nothing was undone and the selection continues. (No save point
     /// here: nothing is saved but the start, which no step ends at.)
-    fn edit(&mut self, join: bool, changed: bool, new: String, before: Selection, after: Selection) {
+    fn edit(&mut self, join: bool, changed: bool, new: String, before: Regions, after: Regions) {
         if !changed {
             return;
         }

@@ -4,13 +4,13 @@ use super::log::{action, perform};
 use super::*;
 use crate::text::PositionError;
 
-fn set(regions: &[Region]) -> Selection {
-    Selection::from_regions(regions[0], regions[1..].iter().copied())
+fn set(regions: &[Region]) -> Regions {
+    Regions::from_regions(regions[0], regions[1..].iter().copied())
 }
 
 /// A selection of one region.
-fn single(region: Region) -> Selection {
-    Selection::single(region)
+fn single(region: Region) -> Regions {
+    Regions::single(region)
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_selection_of_another_document_is_refused() {
 fn two_views_edit_one_document() {
     let mut doc = Document::from_str("ab\ncd");
     let mut left = doc.track(single(cursor(0))).unwrap();
-    let mut right = doc.track(Selection::single(cursor(5))).unwrap();
+    let mut right = doc.track(Regions::single(cursor(5))).unwrap();
     assert_eq!(doc.run(&mut left, insert("> ")), Ok(true));
     assert_eq!(doc.last_patch().unwrap().apply("ab\ncd").unwrap(), "> ab\ncd");
     assert_eq!(doc.run(&mut right, insert("!")), Ok(true)); // caught up first: 5 → 7

@@ -1,7 +1,7 @@
 //! Tracked selections: held outside the document, caught up with its
 //! changes through the change log (ADR 22, 23).
 
-use crate::selection::{Region, Selection};
+use crate::selection::{Region, Regions};
 use crate::text::{Bias, PieceTree, PositionError};
 
 use super::{Document, LogError, Version};
@@ -16,7 +16,7 @@ use super::{Document, LogError, Version};
 /// one that doesn't fit.
 #[derive(Debug, Clone)]
 pub struct Tracked {
-    pub(super) selection: Selection,
+    pub(super) selection: Regions,
     pub(super) version: Version,
 }
 
@@ -44,7 +44,7 @@ impl Document {
     /// so saved selections come back whole; regions that collide after
     /// snapping merge. For positions from outside (a click, a saved
     /// session), before [`track`](Self::track).
-    pub fn snap(&self, selection: Selection) -> Selection {
+    pub fn snap(&self, selection: Regions) -> Regions {
         selection.transform(|region| clip(region, &self.text))
     }
 
@@ -53,7 +53,7 @@ impl Document {
     /// on it is kept valid by catching up, never checked again. A
     /// position from outside, such as a click, is [snapped](Self::snap)
     /// first.
-    pub fn track(&self, selection: Selection) -> Result<Tracked, PositionError> {
+    pub fn track(&self, selection: Regions) -> Result<Tracked, PositionError> {
         selection.iter().try_for_each(|region| check(region, &self.text))?;
         Ok(Tracked { selection, version: self.version() })
     }
@@ -65,7 +65,7 @@ impl Document {
     /// [`LogError::TooOld`] if it lags behind the change log, and
     /// [`LogError::OtherDocument`] if another document tracks it; either
     /// way it is left as it was, for the caller to discard or replace.
-    pub fn current<'t>(&self, tracked: &'t mut Tracked) -> Result<&'t Selection, LogError> {
+    pub fn current<'t>(&self, tracked: &'t mut Tracked) -> Result<&'t Regions, LogError> {
         self.catch_up(tracked)?;
         Ok(&tracked.selection)
     }

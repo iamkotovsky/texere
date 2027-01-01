@@ -41,9 +41,9 @@ impl Document {
     fn last_patch(&self) -> Option<&Patch>;
 
     // tracked selections
-    fn snap(&self, selection: Selection) -> Selection;    // positions from outside
-    fn track(&self, selection: Selection) -> Result<Tracked, PositionError>;  // checked once
-    fn current<'t>(&self, t: &'t mut Tracked) -> Result<&'t Selection, LogError>;
+    fn snap(&self, selection: Regions) -> Regions;    // positions from outside
+    fn track(&self, selection: Regions) -> Result<Tracked, PositionError>;  // checked once
+    fn current<'t>(&self, t: &'t mut Tracked) -> Result<&'t Regions, LogError>;
 
     // commands, undo and redo
     fn run(&mut self, t: &mut Tracked, command: impl Command) -> Result<bool, LogError>;
@@ -101,7 +101,7 @@ struct ChangeLog {                // src/document/log.rs
 ## Tracked selections
 
 ```rust
-pub struct Tracked { selection: Selection, version: Version }   // fields private
+pub struct Tracked { selection: Regions, version: Version }   // fields private
 ```
 
 - `doc.track(selection)` checks it once (in the text, on char
@@ -172,7 +172,7 @@ old resyncs: it sends the whole text.
 let mut doc = Document::from_str("hello\nworld");
 
 // one view, one caret
-let mut caret = doc.track(Selection::cursor(0))?;
+let mut caret = doc.track(Regions::cursor(0))?;
 doc.run(&mut caret, go(Right))?;
 if doc.run(&mut caret, insert("x"))? {
     lsp.did_change(doc.last_patch().unwrap(), doc.text());
@@ -180,20 +180,20 @@ if doc.run(&mut caret, insert("x"))? {
 doc.undo(&mut caret)?;
 
 // multi-cursor: more regions, merged, one pass per op
-let mut cursors = Selection::cursor(0);
+let mut cursors = Regions::cursor(0);
 cursors.add(Region::cursor(6));
 let mut cursors = doc.track(cursors)?;
 doc.run(&mut cursors, insert("> "))?;
 
 // two views: each catches up by itself
-let mut left = doc.track(Selection::cursor(0))?;
-let mut right = doc.track(Selection::cursor(8))?;
+let mut left = doc.track(Regions::cursor(0))?;
+let mut right = doc.track(Regions::cursor(8))?;
 doc.run(&mut left, insert("// "))?;          // right is now behind
 let shown = doc.current(&mut right)?;        // caught up, for drawing
 doc.run(&mut right, go(Down))?;
 
 // a click: snap, then track
-let clicked = doc.track(doc.snap(Selection::cursor(click_offset)))?;
+let clicked = doc.track(doc.snap(Regions::cursor(click_offset)))?;
 
 // a language server, one batched change since it last synced
 match doc.changes_since_composed(lsp.version) {

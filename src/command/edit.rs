@@ -3,7 +3,7 @@
 use super::{sealed, Command, Run};
 use crate::change::{Edit, Patch};
 use crate::history::Transaction;
-use crate::selection::{Region, Selection};
+use crate::selection::{Region, Regions};
 use crate::text::PieceTree;
 
 /// An op that changes the text: at most one [`Edit`] per region, all
@@ -27,10 +27,10 @@ pub trait EditOp: Command {
 /// ```
 /// use texere::command::insert;
 /// use texere::document::Document;
-/// use texere::selection::Selection;
+/// use texere::selection::Regions;
 ///
 /// let mut doc = Document::from_str("ac");
-/// let mut caret = doc.track(Selection::cursor(1)).unwrap();
+/// let mut caret = doc.track(Regions::cursor(1)).unwrap();
 /// doc.run(&mut caret, insert("b")).unwrap();
 /// assert_eq!(doc.text().to_string(), "abc");
 /// assert_eq!(doc.current(&mut caret).unwrap().primary().head, 2);
@@ -123,10 +123,10 @@ fn edit_each<O: EditOp + ?Sized>(op: &O, cx: &mut Run<'_>) {
     let before = match cx.before.take() {
         Some(before) => before,
         None if cx.step.is_none() => cx.selection.clone(),
-        None => Selection::placeholder(),
+        None => Regions::placeholder(),
     };
     cx.selection.map_in_place(&patch).expect("the selections fit the text");
-    let change = Transaction::new(text, patch, before, Selection::placeholder())
+    let change = Transaction::new(text, patch, before, Regions::placeholder())
         .expect("the patch was made for this text");
     cx.text.apply(change.patch()).expect("the patch was made for this text");
     cx.step = Some(match cx.step.take() {

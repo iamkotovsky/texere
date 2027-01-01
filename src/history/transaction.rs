@@ -3,7 +3,7 @@
 
 use super::selection_size;
 use crate::change::{ApplyError, Patch, TextSource};
-use crate::selection::Selection;
+use crate::selection::Regions;
 
 /// One undo step: a change to the document, the change that takes it
 /// back, and where the selection was on either side.
@@ -36,8 +36,8 @@ use crate::selection::Selection;
 pub struct Transaction {
     pub(super) patch: Patch,
     pub(super) inverse: Patch,
-    pub(super) selection_before: Selection,
-    pub(super) selection_after: Selection,
+    pub(super) selection_before: Regions,
+    pub(super) selection_after: Regions,
 }
 
 impl Transaction {
@@ -52,8 +52,8 @@ impl Transaction {
     pub fn new<D: TextSource + ?Sized>(
         doc: &D,
         patch: Patch,
-        selection_before: Selection,
-        selection_after: Selection,
+        selection_before: Regions,
+        selection_after: Regions,
     ) -> Result<Self, ApplyError> {
         let inverse = patch.invert(doc)?;
         Ok(Self {
@@ -75,18 +75,18 @@ impl Transaction {
     }
 
     /// The selection before the change, restored by undo.
-    pub fn selection_before(&self) -> &Selection {
+    pub fn selection_before(&self) -> &Regions {
         &self.selection_before
     }
 
     /// The selection after the change, restored by redo.
-    pub fn selection_after(&self) -> &Selection {
+    pub fn selection_after(&self) -> &Regions {
         &self.selection_after
     }
 
     /// Set the selection after the change: for the command engine, which
     /// knows them only when the command ends.
-    pub(crate) fn set_selection_after(&mut self, selection: Selection) {
+    pub(crate) fn set_selection_after(&mut self, selection: Regions) {
         self.selection_after = selection;
     }
 

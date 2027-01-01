@@ -9,7 +9,7 @@ through the layers, and how errors are handled.
 texere
 ├── change/      Edit, Patch: build, apply, map_pos, invert, compose
 ├── text/        PieceTree, buffers, positions
-├── selection/   Region { anchor, head, goal }, Selection: one or more regions
+├── selection/   Region { anchor, head, goal }, Regions: one or more regions
 ├── history/     Transaction, History (undo/redo, grouping)
 ├── command/     Command: motions, modifiers, edit ops, then, step; the engine
 └── document/    Document = text + history + change log; tracked selections
@@ -61,7 +61,7 @@ src/
 │       └── tests/        one file per concept, and props.rs
 ├── selection.rs          Region: anchor, head, goal; mapping
 ├── selection/
-│   ├── set.rs            Selection: regions sorted, merged, one primary, in place
+│   ├── set.rs            Regions: regions sorted, merged, one primary, in place
 │   ├── tests.rs          shared test helpers
 │   └── tests/            region, set, goal, set_map, typing, props
 ├── history.rs            History: record, undo/redo, limit, saved state

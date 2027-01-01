@@ -8,7 +8,7 @@ pub use transaction::Transaction;
 pub(crate) use group::compose_all;
 
 use group::OpenGroup;
-use crate::selection::{Region, Selection};
+use crate::selection::{Region, Regions};
 
 use std::fmt;
 
@@ -71,7 +71,7 @@ impl fmt::Debug for History {
 }
 
 /// The bytes `selection` keeps, as counted in history's size.
-fn selection_size(selection: &Selection) -> usize {
+fn selection_size(selection: &Regions) -> usize {
     selection.len() * size_of::<Region>()
 }
 

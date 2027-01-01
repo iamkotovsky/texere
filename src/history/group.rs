@@ -3,7 +3,7 @@
 
 use super::{selection_size, History, Transaction};
 use crate::change::Patch;
-use crate::selection::Selection;
+use crate::selection::Regions;
 
 /// Changes joined to the last step, waiting to be composed into it. Only
 /// what the composed step needs: each part's patch and inverse, and the
@@ -14,7 +14,7 @@ use crate::selection::Selection;
 pub(super) struct OpenGroup {
     /// `(patch, inverse)` of each joined change, in order.
     parts: Vec<(Patch, Patch)>,
-    selection_after: Selection,
+    selection_after: Regions,
     /// The text's length after the latest part: what the next part must
     /// start from.
     len_after: usize,
@@ -120,7 +120,7 @@ impl History {
                     parts: Vec::new(),
                     // Empty, so it counts for nothing: the first part's
                     // selection replaces it below.
-                    selection_after: Selection::placeholder(),
+                    selection_after: Regions::placeholder(),
                     len_after: 0,
                     size: 0,
                 });

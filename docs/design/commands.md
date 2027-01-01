@@ -32,7 +32,7 @@ Decisions: [13](../adr/0013-mechanism-in-texere-policy-in-the-editor.md) mechani
   │             the engine that runs a command over every region     │
   ├────────────────────┬──────────────────────┬──────────────────────┤
   │ selection          │ history              │ text                 │
-  │ Selection, Region, │ Transaction, History │ PieceTree, Scanner   │
+  │ Regions, Region,   │ Transaction, History │ PieceTree, Scanner   │
   │ map, merge         │ (lazy groups)        │                      │
   ├────────────────────┴──────────────────────┴──────────────────────┤
   │ change      Patch, Edit: the currency between all layers         │
@@ -49,7 +49,7 @@ crossing to another piece in the same leaf is O(1), and to another
 leaf a seek from the root. Nothing is allocated, and a scanner is
 small (80 bytes), so motions make one per region.
 
-Not "Cursor": in this API a cursor is the caret (`Selection::cursor`,
+Not "Cursor": in this API a cursor is the caret (`Regions::cursor`,
 `Region::cursor`).
 
 **Patterns** say what a rule looks for: a `char` (`until('\n')`), or
@@ -116,7 +116,7 @@ Supporting words:
 - **Side:** an end of a region. `Start`/`End` go by text order;
   `Head`/`Anchor` by role.
 - **Guard:** a test on one region: `is_cursor`, `is_selection`, any
-  `Fn(&Selection) -> bool`.
+  `Fn(&Regions) -> bool`.
 
 How they connect:
 

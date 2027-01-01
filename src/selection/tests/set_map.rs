@@ -1,4 +1,4 @@
-//! Mapping a `Selection` through a patch.
+//! Mapping `Regions` through a patch.
 
 use super::*;
 

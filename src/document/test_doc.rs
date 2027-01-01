@@ -6,9 +6,9 @@ use std::ops::{Deref, DerefMut};
 use super::{Document, Tracked};
 use crate::change::Patch;
 use crate::command::Command;
-use crate::selection::Selection;
+use crate::selection::Regions;
 
-/// A [`Document`] and one tracked [`Selection`], edited only through
+/// A [`Document`] and one tracked set of [`Regions`], edited only through
 /// it, so the set is always current. Derefs to the document for
 /// everything else.
 #[derive(Debug)]
@@ -21,7 +21,7 @@ impl TestDoc {
     /// `text` with a cursor at 0.
     pub(crate) fn from_str(text: &str) -> Self {
         let doc = Document::from_str(text);
-        let view = doc.track(Selection::default()).expect("0 is in every text");
+        let view = doc.track(Regions::default()).expect("0 is in every text");
         Self { doc, view }
     }
 
@@ -30,20 +30,20 @@ impl TestDoc {
     }
 
     /// The view's selection.
-    pub(crate) fn selection(&self) -> &Selection {
+    pub(crate) fn selection(&self) -> &Regions {
         debug_assert_eq!(self.view.version, self.doc.version(), "the view is edited only here");
         &self.view.selection
     }
 
     /// Replace the view's selection, snapped to valid positions.
-    pub(crate) fn set_selection(&mut self, selection: Selection) {
+    pub(crate) fn set_selection(&mut self, selection: Regions) {
         self.view = self.doc.track(self.doc.snap(selection)).expect("snapped");
     }
 
     /// Add a cursor at `pos` (snapped), the new primary.
     pub(crate) fn add_cursor(&mut self, pos: usize) {
         let mut selection = self.selection().clone();
-        selection.add(self.doc.snap(Selection::cursor(pos)).primary());
+        selection.add(self.doc.snap(Regions::cursor(pos)).primary());
         self.set_selection(selection);
     }
 

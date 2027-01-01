@@ -1,10 +1,10 @@
-//! Selections: a `Selection` is one or more `Region`s (`{ anchor, head,
-//! goal }`), sorted and never overlapping, one of them primary; both are
-//! mapped through `Patch` (ADR 23).
+//! The regions of a selection: `Regions`, one or more `Region`s
+//! (`{ anchor, head, goal }`), sorted and never overlapping, one of them
+//! primary; both are mapped through `Patch` (ADR 23).
 
 mod set;
 
-pub use set::Selection;
+pub use set::Regions;
 
 use std::ops::Range;
 

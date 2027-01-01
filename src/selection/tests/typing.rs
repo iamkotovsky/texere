@@ -1,4 +1,4 @@
-//! Typing at a `Selection`.
+//! Typing at `Regions`.
 
 use super::*;
 

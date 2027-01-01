@@ -25,9 +25,9 @@ fn cursor(pos: usize) -> Region {
     Region::cursor(pos)
 }
 
-/// `Selection::new` with the first region as the primary.
-fn set(regions: &[Region]) -> Selection {
-    Selection::from_regions(regions[0], regions[1..].iter().copied())
+/// `Regions::new` with the first region as the primary.
+fn set(regions: &[Region]) -> Regions {
+    Regions::from_regions(regions[0], regions[1..].iter().copied())
 }
 
 /// `region` mapped through the patch of `edits` on `doc`.
@@ -38,13 +38,13 @@ fn mapped(doc: &str, region: Region, edits: &[(std::ops::Range<usize>, &'static 
 
 /// Typing `text` at every region, as edits: each region's text
 /// replaced, `text` inserted at each cursor.
-fn typing<'a>(set: &Selection, text: &'a str) -> Vec<Edit<'a>> {
+fn typing<'a>(set: &Regions, text: &'a str) -> Vec<Edit<'a>> {
     set.iter().map(|s| Edit::new(s.range(), text)).collect()
 }
 
 /// One keystroke, as the `insert` command makes it: the set's edits
 /// become a patch, the text applies it, the set maps through it.
-fn type_text(tree: &mut PieceTree, set: &Selection, text: &str) -> Selection {
+fn type_text(tree: &mut PieceTree, set: &Regions, text: &str) -> Regions {
     let patch = Patch::from_edits(&*tree, typing(set, text)).unwrap();
     tree.apply(&patch).unwrap();
     set.map(&patch).unwrap()

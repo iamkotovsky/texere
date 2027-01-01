@@ -6,7 +6,7 @@ use super::*;
 fn positions_from_outside_are_snapped() {
     // "aé🦀" (boundaries 0, 1, 3, 7): 2 is inside é, 5 inside 🦀.
     let mut doc = TestDoc::from_str("aé🦀");
-    doc.set_selection(Selection::from_regions(Region::new(2, 99), [cursor(0)]));
+    doc.set_selection(Regions::from_regions(Region::new(2, 99), [cursor(0)]));
     assert_eq!(regions(&doc), [cursor(0), Region::new(1, 7)]);
     assert_eq!(doc.selection().primary(), Region::new(1, 7));
 }
@@ -14,7 +14,7 @@ fn positions_from_outside_are_snapped() {
 #[test]
 fn regions_that_meet_after_snapping_merge() {
     let mut doc = TestDoc::from_str("ab");
-    doc.set_selection(Selection::from_regions(cursor(5), [cursor(9)])); // both past the end
+    doc.set_selection(Regions::from_regions(cursor(5), [cursor(9)])); // both past the end
     assert_eq!(regions(&doc), [cursor(2)]);
 }
 
@@ -42,11 +42,11 @@ fn set_selection_keeps_goal_columns() {
     // Restoring saved selections, say on switching back to a tab: the
     // goal comes back with them, even where a position was snapped.
     let mut doc = TestDoc::from_str("abcdef\nab\nabcdef");
-    doc.set_selection(Selection::single(cursor(9).with_goal(4)));
+    doc.set_selection(Regions::single(cursor(9).with_goal(4)));
     assert_eq!(doc.selection().primary(), cursor(9).with_goal(4));
     doc.run(go(Down));
     assert_eq!(doc.selection().primary().head, 14); // column 4 of the last line
 
-    doc.set_selection(Selection::single(cursor(99).with_goal(4)));
+    doc.set_selection(Regions::single(cursor(99).with_goal(4)));
     assert_eq!(doc.selection().primary(), cursor(16).with_goal(4));
 }

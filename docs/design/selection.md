@@ -5,8 +5,8 @@ The `selection` layer (`src/selection.rs` and `src/selection/`).
 Decisions: [8](../adr/0008-mapped-selections-keep-their-text.md) mapped selections keep their text, [22](../adr/0022-caller-owned-selections.md) selections are owned by the caller, [23](../adr/0023-a-selection-is-a-set-of-regions.md) a selection is a set of regions.
 
 **One kind of selection** ([ADR 23](../adr/0023-a-selection-is-a-set-of-regions.md)):
-a `Selection` is one or more `Region`s, one per cursor or selected
-range. A single caret is a selection of one region, made cheap in the
+a selection's `Regions` are one or more `Region`s, one per cursor or
+selected range. A single caret is a selection of one region, made cheap in the
 data (kept inline), not by a second path through the engine: a second
 kind of target made every command's speed depend on what else the
 program ran. In prose, a selection's parts are *regions*; "a
@@ -39,14 +39,14 @@ layout, and tracks the result as a new selection. Vertical motion
 itself is in the command layer
 ([commands](commands.md#where-the-head-goes-headings-and-rules)).
 
-## `Selection`
+## `Regions`
 
 ```rust
 /// One or more regions, sorted, never overlapping, never empty; one is
 /// primary.
-pub struct Selection { regions: Regions, primary: usize }
+pub struct Regions { regions: Storage, primary: usize }
 
-enum Regions { One(Region), Many(Vec<Region>) }   // Many: two or more
+enum Storage { One(Region), Many(Vec<Region>) }   // Many: two or more
 ```
 
 - **Made whole:** `cursor(pos)` and `new(anchor, head)` for one

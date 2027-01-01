@@ -3,7 +3,7 @@ use proptest::prelude::*;
 use super::group::compose_all;
 use super::*;
 use crate::change::{ApplyError, Edit, Patch};
-use crate::selection::{Region, Selection};
+use crate::selection::{Region, Regions};
 use crate::testing::{make_edits, raw_edits, text};
 
 mod group;
@@ -16,15 +16,15 @@ fn patch(doc: &str, edits: &[(std::ops::Range<usize>, &'static str)]) -> Patch {
     Patch::from_edits(doc, edits.iter().map(|(r, t)| Edit::new(r.clone(), *t))).unwrap()
 }
 
-fn cursor(pos: usize) -> Selection {
-    Selection::cursor(pos)
+fn cursor(pos: usize) -> Regions {
+    Regions::cursor(pos)
 }
 
 /// The smallest editor: text, a selection, history, as the document
 /// layer will tie them together.
 struct Editor {
     text: String,
-    selection: Selection,
+    selection: Regions,
     history: History,
 }
 
@@ -36,7 +36,7 @@ impl Editor {
     /// Apply `patch`, leave the selection at `after`, record the step:
     /// merged into the last one if `merge` and it can be. Returns whether
     /// it was merged.
-    fn change(&mut self, patch: Patch, after: Selection, merge: bool) -> bool {
+    fn change(&mut self, patch: Patch, after: Regions, merge: bool) -> bool {
         let before = self.selection.clone();
         let t = Transaction::new(self.text.as_str(), patch, before, after.clone()).unwrap();
         self.text = t.patch().apply(&self.text).unwrap();

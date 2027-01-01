@@ -45,7 +45,7 @@ and *how* live in the docs:
   point, char-boundary navigation, `clip`, `apply(&Patch)`, lanes.
 - [x] **text, piece tree**: a B-tree with `Metrics`, the table's API plus
   `compact()`, `line_of`, `line_start`, `line_range`.
-- [x] **selection**: `Region` with a goal column, `Selection` (one or
+- [x] **selection**: `Region` with a goal column, `Regions` (one or
   more regions), merge rules, mapping, `edits`, `transform`.
 - [x] **history**: `Transaction`, linear `History`, grouping, saved
   marker, size limit in bytes.
@@ -156,7 +156,7 @@ write and still fast ([commands](docs/design/commands.md)).
   - the escape hatch: a closure form of each op (`motion(|s| …)`,
     `select_with`, `edit_with`, `over_with`), with `Scanner` line
     methods for them;
-  - a dry run, `preview(cmd) -> Selection`, to show where a motion
+  - a dry run, `preview(cmd) -> Regions`, to show where a motion
     would go.
 - [ ] The engine: one scanner for all regions, seeking forward from
   the previous one instead of from the root.
