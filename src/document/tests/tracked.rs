@@ -1,4 +1,4 @@
-//! Tracked selections: checked once, caught up through the change log.
+//! Tracking selections: checked once, caught up through the change log.
 
 use super::log::{action, perform};
 use super::*;

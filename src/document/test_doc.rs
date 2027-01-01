@@ -3,7 +3,7 @@
 
 use std::ops::{Deref, DerefMut};
 
-use super::{Document, Tracked};
+use super::{Document, Selection};
 use crate::change::Patch;
 use crate::command::Command;
 use crate::selection::Regions;
@@ -14,7 +14,7 @@ use crate::selection::Regions;
 #[derive(Debug)]
 pub(crate) struct TestDoc {
     doc: Document,
-    view: Tracked,
+    view: Selection,
 }
 
 impl TestDoc {
@@ -32,7 +32,7 @@ impl TestDoc {
     /// The view's selection.
     pub(crate) fn selection(&self) -> &Regions {
         debug_assert_eq!(self.view.version, self.doc.version(), "the view is edited only here");
-        &self.view.selection
+        &self.view.regions
     }
 
     /// Replace the view's selection, snapped to valid positions.

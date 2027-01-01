@@ -16,7 +16,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkGroup, BenchmarkId, Cr
 use texere::command::{
     collapse, delete, go, insert, is_cursor, Command, Down, End, Left, Right, SelectionOp, Start, Up,
 };
-use texere::document::{Document, Tracked};
+use texere::document::{Document, Selection};
 use texere::selection::{Region, Regions};
 
 const CURSORS: [usize; 4] = [1, 10, 100, 1000];
@@ -56,7 +56,7 @@ fn workloads() -> Vec<Workload> {
 }
 
 /// A pair of commands on `target`, statically: `a`, then `b` or an undo.
-fn pair(doc: &mut Document, target: &mut Tracked, a: impl Command, b: impl Command, undo: bool) {
+fn pair(doc: &mut Document, target: &mut Selection, a: impl Command, b: impl Command, undo: bool) {
     doc.run(target, a).unwrap();
     if undo {
         doc.undo(target).unwrap();
@@ -66,7 +66,7 @@ fn pair(doc: &mut Document, target: &mut Tracked, a: impl Command, b: impl Comma
 }
 
 /// One group of `name` over 1 to 1000 cursors on a tracked set.
-fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, &mut Tracked)) {
+fn sets(c: &mut Criterion, name: &str, mut iteration: impl FnMut(&mut Document, &mut Selection)) {
     let text = text();
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     for cursors in CURSORS {

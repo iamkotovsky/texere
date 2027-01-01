@@ -2,10 +2,10 @@
 //! together, editing selections held by the caller.
 
 mod log;
-mod tracked;
+mod selection;
 
 pub use log::{LogError, Version, DEFAULT_LOG_LIMIT};
-pub use tracked::Tracked;
+pub use selection::Selection;
 
 #[cfg(test)]
 mod test_doc;
@@ -26,11 +26,10 @@ use crate::text::PieceTree;
 ///   [`Version`].
 ///
 /// The selections belong to the caller (ADR 22): a view, a plugin, a
-/// "find next" cursor each [`track`](Self::track) their own
-/// [`Regions`](crate::selection::Regions), one region or many,
-/// and give them to the commands that edit it. A tracked selection
-/// catches up with every change made elsewhere before it is used or
-/// read.
+/// "find next" cursor each hold their own [`Selection`] of one region or
+/// many, made by [`track`](Self::track), and give it to the commands
+/// that edit it. A selection catches up with every change made
+/// elsewhere before it is used or read.
 ///
 /// The text changes in two places only: a command
 /// ([`run`](Self::run), which maps the selection and makes the undo
@@ -38,9 +37,9 @@ use crate::text::PieceTree;
 /// which apply a recorded step.
 ///
 /// Commands never fail on the text: they build their edits from
-/// tracked selections, which always fit it. A failure inside would be a
+/// selections, which always fit it. A failure inside would be a
 /// bug in texere, so it panics (see "Errors" in docs/architecture.md).
-/// What can fail is the tracked selection: see [`LogError`].
+/// What can fail is the selection: see [`LogError`].
 ///
 /// # Undo steps
 ///
@@ -160,10 +159,10 @@ impl Document {
     ///
     /// The step is new unless the command asks to join the last one
     /// ([`Command::step`]).
-    pub fn run(&mut self, target: &mut Tracked, command: impl Command) -> Result<bool, LogError> {
+    pub fn run(&mut self, target: &mut Selection, command: impl Command) -> Result<bool, LogError> {
         self.catch_up(target)?;
         let Self { text, history, log } = self;
-        let selection = &mut target.selection;
+        let selection = &mut target.regions;
         let mut cx = Run {
             text,
             selection,
@@ -178,7 +177,7 @@ impl Document {
             return Ok(false);
         };
         // Where the selection is now, after the ops that followed the edits.
-        step.set_selection_after(target.selection.clone());
+        step.set_selection_after(target.regions.clone());
         let patch = step.patch().clone(); // the log's copy: history keeps the step
         match join {
             Step::New => history.record(step),
@@ -212,7 +211,7 @@ impl Document {
     ///
     /// `target` is replaced, not caught up, so it can't be too old; it
     /// must be this document's ([`LogError::OtherDocument`]).
-    pub fn undo(&mut self, target: &mut Tracked) -> Result<bool, LogError> {
+    pub fn undo(&mut self, target: &mut Selection) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
             return Err(LogError::OtherDocument);
         }
@@ -220,7 +219,7 @@ impl Document {
             return Ok(false);
         };
         self.text.apply(step.inverse()).expect("a step undoes into the text it left");
-        target.selection.clone_from(step.selection_before());
+        target.regions.clone_from(step.selection_before());
         self.log.push(step.inverse().clone());
         target.version = self.version();
         Ok(true)
@@ -229,7 +228,7 @@ impl Document {
     /// Do again the last step undone: the text returns to how it was
     /// after it, and `target` takes the step's selection from then. As
     /// [`undo`](Self::undo) otherwise.
-    pub fn redo(&mut self, target: &mut Tracked) -> Result<bool, LogError> {
+    pub fn redo(&mut self, target: &mut Selection) -> Result<bool, LogError> {
         if !self.log.owns(target.version) {
             return Err(LogError::OtherDocument);
         }
@@ -237,7 +236,7 @@ impl Document {
             return Ok(false);
         };
         self.text.apply(step.patch()).expect("a step redoes from the text it started on");
-        target.selection.clone_from(step.selection_after());
+        target.regions.clone_from(step.selection_after());
         self.log.push(step.patch().clone());
         target.version = self.version();
         Ok(true)

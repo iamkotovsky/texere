@@ -41,14 +41,14 @@ impl Document {
     fn last_patch(&self) -> Option<&Patch>;
 
     // tracked selections
-    fn snap(&self, selection: Regions) -> Regions;    // positions from outside
-    fn track(&self, selection: Regions) -> Result<Tracked, PositionError>;  // checked once
-    fn current<'t>(&self, t: &'t mut Tracked) -> Result<&'t Regions, LogError>;
+    fn snap(&self, regions: Regions) -> Regions;    // positions from outside
+    fn track(&self, regions: Regions) -> Result<Selection, PositionError>;  // checked once
+    fn current<'t>(&self, t: &'t mut Selection) -> Result<&'t Regions, LogError>;
 
     // commands, undo and redo
-    fn run(&mut self, t: &mut Tracked, command: impl Command) -> Result<bool, LogError>;
-    fn undo(&mut self, t: &mut Tracked) -> Result<bool, LogError>;
-    fn redo(&mut self, t: &mut Tracked) -> Result<bool, LogError>;
+    fn run(&mut self, t: &mut Selection, command: impl Command) -> Result<bool, LogError>;
+    fn undo(&mut self, t: &mut Selection) -> Result<bool, LogError>;
+    fn redo(&mut self, t: &mut Selection) -> Result<bool, LogError>;
 }
 ```
 
@@ -101,12 +101,12 @@ struct ChangeLog {                // src/document/log.rs
 ## Tracked selections
 
 ```rust
-pub struct Tracked { selection: Regions, version: Version }   // fields private
+pub struct Selection { regions: Regions, version: Version }   // fields private
 ```
 
-- `doc.track(selection)` checks it once (in the text, on char
-  boundaries) and stamps it with the current version: from then on it
-  is valid by construction, never checked again.
+- `doc.track(regions)` checks them once (in the text, on char
+  boundaries) and stamps them with the current version: from then on
+  the selection is valid by construction, never checked again.
 - A tracked selection is read **only through the document**:
   `doc.current(&mut t)` catches it up first, so drawing never shows
   stale positions. `run` catches its target up first too. Current
@@ -149,7 +149,7 @@ old resyncs: it sends the whole text.
 
 - Undo and redo are the **document's**, not a view's: undoing in one
   view a step made in another takes that step back.
-- They take the view that asked (`&mut Tracked`) and **put its
+- They take the view that asked (`&mut Selection`) and **put its
   selection where the step's was**: before for undo, after for redo,
   stamped with the new version. Every other tracked selection catches
   up by mapping, as after any edit. The selection is taken for what it
@@ -214,5 +214,5 @@ one tracked view (`src/document/test_doc.rs`).
 - ADR 18's open "outcome": more than whether the text changed (e.g.
   whether the selection moved: vim macros stop when `fw` finds
   nothing).
-- Names: `Tracked`, `current`, `snap`, `last_patch`.
+- Names: `track`, `current`, `snap`, `last_patch`.
 - Other tracked values (anchors, diagnostics): only selections for now.

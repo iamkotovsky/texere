@@ -21,7 +21,7 @@ use texere::command::{
     collapse, delete, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Step, Up,
 };
 use texere::change::{Edit, Patch};
-use texere::document::{Document, Tracked};
+use texere::document::{Document, Selection};
 use texere::history::{History, Transaction};
 use texere::selection::{Region, Regions};
 
@@ -37,7 +37,7 @@ fn text() -> String {
 /// A document holding `text()` and a tracked set of `cursors` cursors,
 /// spread evenly over the lines, one per line, in column 10: moving up
 /// and down never makes two of them meet.
-fn document(cursors: usize) -> (Document, Tracked) {
+fn document(cursors: usize) -> (Document, Selection) {
     let text = text();
     let line_len = text.find('\n').unwrap() + 1;
     let lines = text.len() / line_len;
@@ -50,7 +50,7 @@ fn document(cursors: usize) -> (Document, Tracked) {
 
 /// One group per command, `cursors` as the parameter, reported per
 /// cursor (one element is one cursor doing the command once).
-fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Tracked)) {
+fn bench(c: &mut Criterion, name: &str, mut command: impl FnMut(&mut Document, &mut Selection)) {
     let mut group: BenchmarkGroup<WallTime> = c.benchmark_group(name);
     group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
     for cursors in CURSORS {
