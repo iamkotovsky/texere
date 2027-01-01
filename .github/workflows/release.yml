@@ -1,0 +1,64 @@
+# Publishes a release: push a tag `v<version>` (the version in
+# Cargo.toml) and this checks it, publishes the crate to crates.io and
+# makes a GitHub release with notes from the commits since the last one.
+#
+# crates.io trusts this workflow through trusted publishing (OIDC), so
+# no token is stored in the repository. That is set up once on
+# crates.io, in the crate's settings, after the first publish by hand:
+# owner iamkotovsky, repository texere, workflow release.yml,
+# environment release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: The tag names the version in Cargo.toml
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"
+            exit 1
+          fi
+      - run: cargo test --locked --all-targets
+      - run: cargo test --locked --doc
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo doc --locked --no-deps
+
+  publish:
+    name: publish
+    needs: check
+    runs-on: ubuntu-latest
+    # The environment can require an approval before anything is
+    # published (repository settings, Environments, release).
+    environment: release
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # trusted publishing to crates.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
