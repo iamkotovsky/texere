@@ -137,9 +137,10 @@ write and still fast ([commands](docs/design/commands.md)).
   `documentation`, keywords and categories in Cargo.toml.
 - [x] `line(n)`: a line's text without its `\n` and the `\r` of a
   `\r\n`, borrowed (`Cow`) when it lies in one piece.
-- [ ] `edit_with`: an edit computed for each region (paste with several
-  cursors, case, surround, comments)
-  ([sketch](docs/design/sketch-edit-with.md)).
+- [x] `edit_with`: an edit computed for each region (paste with several
+  cursors, case, surround, comments); each region selects its new
+  text; `PieceTree::text_in` for reading a region without a copy
+  ([commands](docs/design/commands.md#an-edit-for-each-region-edit_with)).
 
 ## Later
 
@@ -162,11 +163,12 @@ write and still fast ([commands](docs/design/commands.md)).
   - targets: `Offset(n)`, `Point { line, column }`;
   - selection ops: `flip`, `keep_primary`, `select_all`, `keep(…)`
     (helix `K`), `split_lines`, `add_cursor_below`;
-  - edit ops: `insert_at(side, s)`, `wrap(a, b)`, `replace(f)`;
+  - edit ops: `insert_at(side, s)`, `wrap(a, b)`, several edits in one
+    region (`edits_with`);
   - repeating a whole command, edits included (vim `3dw`, `3dd`);
-  - the escape hatch: a closure form of each op (`motion(|s| …)`,
-    `select_with`, `edit_with`, `over_with`), with `Scanner` line
-    methods for them;
+  - the escape hatch, after `edit_with`: a closure form of the other
+    ops (`motion(|s| …)`, `select_with`, `over_with`), with `Scanner`
+    line methods for them;
   - a dry run, `preview(cmd) -> Regions`, to show where a motion
     would go.
 - [ ] The engine: one scanner for all regions, seeking forward from

@@ -138,7 +138,7 @@ Motion       :=  go(Left | Right) ( CharRule | .repeat(n) )*  [Action]
 CharRule     :=  .by(n) | .over(Pattern) | .until(Pattern) | .through(Pattern)
 Action       :=  .extend() | .select() | .on(Side)
 
-EditOp       :=  insert(text) | delete()
+EditOp       :=  insert(text) | delete() | edit_with(|site| …)
 ```
 
 The semantics:
@@ -255,6 +255,7 @@ selection (CUA ← on a selection, vim's `Esc` in visual mode).
 ```rust
 insert("x")      // replace each region with "x"; a cursor inserts it (typing)
 delete()         // delete each region (cursors: nothing)
+edit_with(f)     // replace each region with what f returns for it
 ```
 
 `insert` takes any `S: AsRef<str>`: a `&'static str` in a keymap, a
@@ -268,6 +269,80 @@ go(Right).over(word).select().then(delete())   // vim dw: select, then act
 insert("()").then(go(Left))                    // auto-pair: cursor between
 go(LineEnd).then(insert("\n"))                 // vim o (open a line below)
 ```
+
+### An edit for each region: `edit_with`
+
+`insert` and `delete` make the same edit at every region. Paste with
+several cursors, case changes, surround and numbering need one that
+depends on the region: `edit_with(f)` calls `f` for each region, in
+document order, and replaces the region's text with what it returns
+(`None`: leave it). It is the closure form of an edit op, the first of
+the escape hatches (`motion(|…|)` and `select_with` may follow).
+
+```rust
+pub fn edit_with<F, T>(f: F) -> EditWith<F>
+where
+    F: Fn(&Site<'_>) -> Option<T>,
+    T: Into<Cow<'static, str>>;
+```
+
+`f` sees a `Site`: the `region`, its `index`, the `count` of regions,
+whether it `is_primary`, `selected()` (the region's text, read only
+when asked for, borrowed when it lies in one piece) and `text()` (the
+whole text). `Site` is `#[non_exhaustive]`, so it can grow without
+breaking closures. `f` returns a `String` when it builds text, a
+`&'static str` when it doesn't (`Some("")` deletes), with no copy for
+that; text borrowed from a capture is cloned. `Fn`, not `FnMut`: a
+stored command runs again, and `index` covers what a counter would.
+
+```rust
+edit_with(|s| Some(s.selected().to_uppercase()))           // upper case
+edit_with(|s| Some(format!("({})", s.selected())))         // surround
+edit_with(|s| Some((s.index + 1).to_string()))             // number the cursors
+edit_with(move |s| Some(if lines.len() == s.count {        // paste: a line each,
+    lines[s.index].clone()                                 // or all of it at each
+} else {
+    clipboard.clone()
+}))
+go(LineStart).on(Start).then(go(LineEnd).on(End))          // whole lines, then
+    .then(edit_with(|s| Some(toggle_comment(&s.selected()))))   // rewrite them
+```
+
+**The whole region, never part of it.** `f` can't name a range, so its
+edit stays inside its region by construction, as every edit op's
+does. What reaches further (the indent of the next line) is a motion
+first, as Backspace is.
+
+**Where the regions land.** Typing over a selection leaves a cursor
+after the new text, and so does `insert`. After a case change, a
+surround or a paste over a selection, the user expects the selection
+kept, so `edit_with` places the regions on their new text:
+
+| region | after `edit_with` |
+|---|---|
+| a replaced selection | selects its new text, in the same direction |
+| a cursor that got text | a cursor after it, as after typing |
+| a selection replaced with `""` | a cursor where it was; cursors on one point merge |
+| left alone (`None`) | moves with the text before it, the same size |
+
+Typing's landing is one op away, `edit_with(paste).then(collapse(End))`,
+while from a collapsed cursor the selection could not be found again.
+One rule, not a choice on the op: one behaviour to learn.
+
+The regions are placed from each edit's new length, in one pass, not
+mapped through the patch with other `Assoc`s: regions may touch
+(`[ab][cd]`), and an end mapped past text inserted at it would take in
+the next region's new text. Surrounding both gives `[(ab)][(cd)]`, not
+a first region that swallowed the second's `(`.
+
+**Not yet:** several edits in one region. Indenting 1000 selected
+lines replaces all of them, so the patch holds the new text and its
+inverse the old, where 1000 inserts of 4 spaces would hold 4000 bytes;
+fine for what is selected by hand. If it shows, an `edits_with`
+(several ranges per region) or trimming the common prefix and suffix
+of old and new text can follow. `insert_at(side, s)` stays its own op
+(one small edit at a known place, no closure); `wrap(a, b)` is two
+edits, so it waits for that case or is `edit_with` with `format!`.
 
 ## Combinators
 
@@ -325,6 +400,8 @@ doc.run(&mut view, word_left.select().when(is_cursor).then(delete()));
 doc.run(&mut view, insert("a"));         // typing
 doc.run(&mut view, insert("b").step(Step::Join));   // within a word: one undo step
 doc.run(&mut view, insert(clipboard));   // paste: a new step
+// paste with several cursors: a line each, typing's landing
+doc.run(&mut view, edit_with(paste_lines).then(collapse(End)));
 ```
 
 ### vim (normal mode)
@@ -397,6 +474,12 @@ undo, a new step, a save).
   ([selection](selection.md#changed-in-place)).
 - **One edit op is one `Patch`,** built from the sorted,
   non-overlapping edits in one pass.
+- **Where regions land is a constant of the op** (`EditOp`'s hidden
+  `SELECTS_NEW_TEXT`): `insert` and `delete` map them through the patch,
+  `edit_with` places them on their new text in one pass, O(regions).
+  Each op's loop has one of the two compiled in, no branch; `edit_with`
+  making `insert`'s own edit is 1–2% faster than `insert`
+  ([benchmarks](../benchmarks.md#edit_with-an-edit-from-a-closure-2027-01-01)).
 - **A command can be stored as `Box<dyn Command>`** and run by
   reference (`doc.run(&mut view, &*command)`): one virtual call per run, while
   its per-char loops stay compiled inside the concrete type
