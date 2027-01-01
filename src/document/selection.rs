@@ -49,6 +49,7 @@ impl Document {
     /// so saved selections come back whole; regions that collide after
     /// snapping merge. For positions from outside (a click, a saved
     /// session), behind [`selection_near`](Self::selection_near).
+    #[must_use = "returns the snapped regions"]
     pub fn snap(&self, regions: Regions) -> Regions {
         regions.transform(|region| clip(region, &self.text))
     }

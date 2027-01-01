@@ -27,6 +27,7 @@ impl Patch {
     /// - exactly at inserted text: `assoc` decides which side.
     ///
     /// Returns `None` if `pos > self.len_before()`.
+    #[must_use = "returns the mapped position"]
     pub fn map_pos(&self, pos: usize, assoc: Assoc) -> Option<usize> {
         if pos > self.len_before {
             return None;

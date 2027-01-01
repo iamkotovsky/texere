@@ -79,6 +79,7 @@ impl Region {
     }
 
     /// This region aiming for column `goal` when moving up and down.
+    #[must_use = "returns a new region; the old one is unchanged"]
     pub fn with_goal(self, goal: usize) -> Self {
         Self { goal: Some(goal), ..self }
     }
@@ -142,6 +143,7 @@ impl Region {
     /// it, and deleted text collapses onto one point.
     ///
     /// The direction is kept, unless the region collapses to a cursor.
+    #[must_use = "returns the mapped region; the old one is unchanged"]
     pub fn map(&self, patch: &Patch) -> Option<Self> {
         if self.is_cursor() {
             return patch.map_pos(self.head, Assoc::After).map(Self::cursor);

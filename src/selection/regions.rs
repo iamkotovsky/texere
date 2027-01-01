@@ -134,6 +134,7 @@ impl Regions {
     /// into). For changes that don't come from a patch: snapping to valid
     /// positions, moving cursors.
     #[inline]
+    #[must_use = "returns new regions; these are unchanged"]
     pub fn transform(&self, f: impl FnMut(Region) -> Region) -> Self {
         let mut new = self.clone();
         new.transform_in_place(f);
@@ -169,6 +170,7 @@ impl Regions {
     /// One walk over the patch for every start and end (see
     /// `map_in_place`): O(regions + operations), not O(regions ×
     /// operations) as mapping each region on its own would be.
+    #[must_use = "returns the mapped regions; these are unchanged"]
     pub fn map(&self, patch: &Patch) -> Option<Self> {
         let mut new = self.clone();
         new.map_in_place(patch)?;
