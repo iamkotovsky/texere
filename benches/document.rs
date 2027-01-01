@@ -18,7 +18,7 @@ use criterion::{
     criterion_group, criterion_main,
 };
 use texere::command::{
-    collapse, delete, go, insert, is_cursor, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Step, Up,
+    collapse, delete, edit_with, go, insert, is_cursor, Site, Down, End, Left, LineEnd, LineStart, Right, Command, SelectionOp, Start, Step, Up,
 };
 use texere::change::{Edit, Patch};
 use texere::document::{Document, Selection};
@@ -88,6 +88,38 @@ fn run_insert_and_undo(c: &mut Criterion) {
         doc.run(view, insert("a")).unwrap();
         doc.undo(view).unwrap();
     });
+}
+
+/// `run_insert_and_undo` through `edit_with`: the same edit, "a" at
+/// every cursor, from a closure. The difference between the two is
+/// what `edit_with` adds: the call, the `Site`, placing the regions on
+/// their new text.
+fn edit_with_insert_and_undo(c: &mut Criterion) {
+    bench(c, "document_edit_with_insert_undo", |doc, view| {
+        doc.run(view, edit_with(|_: &Site<'_>| Some("a"))).unwrap();
+        doc.undo(view).unwrap();
+    });
+}
+
+/// Paste with several cursors and undo: a clipboard of one line per
+/// cursor (10 bytes each), each cursor given its own line, cloned into
+/// the patch, as an editor holding the clipboard as `String`s does.
+fn edit_with_paste_and_undo(c: &mut Criterion) {
+    let mut group: BenchmarkGroup<WallTime> = c.benchmark_group("document_edit_with_paste_undo");
+    group.plot_config(PlotConfiguration::default().summary_scale(AxisScale::Logarithmic));
+    for cursors in CURSORS {
+        let (mut doc, mut view) = document(cursors);
+        let lines: Vec<String> = (0..cursors).map(|i| format!("line {i:05}")).collect();
+        let paste = edit_with(|s: &Site<'_>| Some(lines[s.index].clone()));
+        group.throughput(Throughput::Elements(cursors as u64));
+        group.bench_function(BenchmarkId::from_parameter(cursors), |b| {
+            b.iter(|| {
+                doc.run(&mut view, paste).unwrap();
+                doc.undo(&mut view).unwrap();
+            })
+        });
+    }
+    group.finish();
 }
 
 
@@ -211,5 +243,5 @@ fn keystroke(text: &String, i: usize) -> Transaction {
     Transaction::new(text, patch, cursor(i), cursor(i + 1)).unwrap()
 }
 
-criterion_group!(benches, join_word, run_insert_and_undo, go_backspace_and_undo, go_up_down, go_left_right, cua_left_right, go_shift_left_right, go_home_end, history_group, history_group_eager);
+criterion_group!(benches, join_word, run_insert_and_undo, edit_with_insert_and_undo, edit_with_paste_and_undo, go_backspace_and_undo, go_up_down, go_left_right, cua_left_right, go_shift_left_right, go_home_end, history_group, history_group_eager);
 criterion_main!(benches);

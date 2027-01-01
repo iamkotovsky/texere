@@ -665,6 +665,34 @@ Against the baseline of "The loop as a boundary", before ADR 23's
 steps 11–12: → ← 3.6× faster at one cursor and 2.4× at 1000, the CUA
 arrows 3.7× and 2.5×, ↓ ↑ 11–22% faster, edits 4–24% (Backspace at one cursor 507 → 386 ns).
 
+### `edit_with`: an edit from a closure (2027-01-01)
+
+The same edit as `insert("a")` made by `edit_with(|_| Some("a"))`
+(`document_edit_with_insert_undo`), and paste with one 10-byte
+`String` line per cursor, cloned into the patch
+(`document_edit_with_paste_undo`), each with its undo, against
+`document_run_insert_undo` in the same run (two rounds, medians
+averaged):
+
+| cursors | `insert` | `edit_with`, same edit | | paste | |
+|---|---|---|---|---|---|
+| 1 | 396 ns | 388 ns | −2.1% | 402 ns | +1.5% |
+| 10 | 2.88 µs | 2.83 µs | −1.5% | 3.24 µs | +12.7% |
+| 100 | 28.1 µs | 27.8 µs | −0.9% | 29.8 µs | +6.0% |
+| 1000 | 402 µs | 397 µs | −1.2% | 422 µs | +5.0% |
+
+The closure, the `Site` and the recorded lengths cost nothing to
+measure, and placing the regions on their new text in one pass
+(`Regions::place_replaced`, O(regions)) is a little cheaper than
+mapping them through the patch, as `insert` does. Paste pays for its
+content: 10 bytes where `insert` has 1, and a `String` cloned per
+cursor and dropped by the undo, about 15 to 40 ns a cursor.
+
+Adding the `Site` and then the placement to `edit_each` left typing,
+Backspace and word typing within noise at 1 to 1000 cursors, both
+times against a base checkout. (`insert` at 1 cursor is the bimodal row
+again: 396 ns here, 335 ns in those runs.)
+
 ## Open performance work
 
 - **Compaction policy and leaf compaction**: `compact()` exists (see
