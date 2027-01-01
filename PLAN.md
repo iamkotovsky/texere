@@ -66,7 +66,7 @@ write and still fast ([commands](docs/design/commands.md)).
   `repeat` / `times` ([ADR 19](docs/adr/0019-conditions-and-repetition.md)).
 - [x] Move the decisions into `docs/design/commands.md`; the sketch is
   gone.
-- [ ] `Scanner` in the text layer:
+- [x] `Scanner` in the text layer:
   - [x] a two-way piece walk (`Walk`, `tree/scanner.rs`), (later without a
     stored path, see below); tested against the list of pieces;
   - [x] `Scanner` on top: chars both ways, `peek`, `peek_back`,
@@ -75,7 +75,7 @@ write and still fast ([commands](docs/design/commands.md)).
     ([results](docs/benchmarks.md#scanner));
   - [x] tune: the piece text kept in the scanner, an ASCII fast path,
     one descent per seek.
-- [ ] Motions and selection ops (`go`, rules, actions, modifiers) and
+- [x] Motions and selection ops (`go`, rules, actions, modifiers) and
   `Document::run`; the existing movement rebuilt on them, with
   `benches/document.rs` within 10% of today:
   - [x] `go(Right|Left)` with `by`, `over`, `until`, `through`, the move
@@ -120,8 +120,11 @@ write and still fast ([commands](docs/design/commands.md)).
   ([ADR 21](docs/adr/0021-or-end-keeps-the-goal-at-the-edge.md)).
 - [x] Remove `PieceTable`: the tree is tested against a `String`, and
   benchmarked against ropey and crop.
-- [ ] `.boxed()` for commands built at runtime; a static vs boxed
-  benchmark.
+- [x] Commands built at runtime: a `Box<dyn Command>` runs by reference
+  (`impl Command for &C`); `benches/mixed.rs` runs every command static
+  and through `dyn`, within 3% or 2 ns of each other.
+- [ ] `.boxed()` as a shorthand, and `impl Command for Box<dyn Command>`
+  so a boxed command runs without `&*`.
 
 ## Next
 
