@@ -8,6 +8,7 @@ use crate::testing::{char_boundaries, text};
 
 mod action;
 mod edit;
+mod edit_with;
 mod line;
 mod modifier;
 mod motion;

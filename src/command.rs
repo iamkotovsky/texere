@@ -29,7 +29,7 @@ pub use motion::{
     Steps, TextEnd, TextStart, Through, Travel, Until, Up,
 };
 pub use motion::Side::{Anchor, End, Head, Start};
-pub use edit::{delete, insert, Delete, EditOp, Insert};
+pub use edit::{delete, edit_with, insert, Delete, EditOp, EditWith, Insert, Site};
 pub use modifier::{is_cursor, is_selection, Fallback, Guard, Times, When};
 pub use ops::{collapse, Collapse, Stay};
 
@@ -281,8 +281,9 @@ pub struct Run<'a> {
 /// `use texere::command::prelude::*`.
 pub mod prelude {
     pub use super::{
-        collapse, delete, go, insert, is_cursor, is_selection, Anchor, Command, Down, End, Head,
-        Left, LineEnd, LineStart, Right, SelectionOp, Start, Stay, Step, TextEnd, TextStart, Up,
+        collapse, delete, edit_with, go, insert, is_cursor, is_selection, Anchor, Command, Down,
+        End, Head, Left, LineEnd, LineStart, Right, SelectionOp, Site, Start, Stay, Step, TextEnd,
+        TextStart, Up,
     };
 }
 
