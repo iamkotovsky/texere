@@ -26,6 +26,8 @@ fn prev_char_boundary_steps_over_whole_chars() {
     assert_eq!(prev(2), Some(1)); // from inside é
     assert_eq!(prev(5), Some(3)); // from inside 🦀
     assert_eq!(prev(100), Some(7));
+    // Past the end is the end, even when the end is 0: `None` only at 0.
+    assert_eq!(PieceTree::new().prev_char_boundary(5), Some(0));
 }
 
 #[test]

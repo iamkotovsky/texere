@@ -37,10 +37,12 @@ impl PieceTree {
     }
 
     /// The largest char boundary before `offset`: where the cursor goes
-    /// when it moves one char left. `None` at the document start.
+    /// when it moves one char left. `None` only at offset 0, the document
+    /// start.
     ///
     /// Like `next_char_boundary`, it works for any offset and never
-    /// fails. (Past the document end that is the document end.)
+    /// fails. Past the document end that is the document end, even in an
+    /// empty document: `prev(5)` there is `Some(0)`.
     ///
     /// ```text
     /// "aé🦀":  boundaries 0, 1, 3, 7
