@@ -175,10 +175,11 @@ write and still fast ([commands](docs/design/commands.md)).
   the previous one instead of from the root.
 - [ ] `presets`: a CUA command set built on the public API, a word
   definition, `TypingGroups` (the word-boundary undo rule).
-- [ ] Conversions: char and UTF-16 columns (UTF-16 for LSP), display
-  cells (tab width, wide chars) for the goal column, computed by
-  scanning one line (node metrics, if global char or UTF-16 offsets
-  must ever be fast).
+- [ ] Columns in UTF-16 and chars, and changes as lines and columns for
+  LSP and tree-sitter ([sketch](docs/design/sketch-columns.md)).
+- [ ] Display cells (tab width, wide chars) for the goal column,
+  computed by scanning one line, like the columns above (node metrics,
+  if columns on huge lines must ever be fast).
 - [ ] Graphemes: a unit for motions, behind a cargo feature.
 - [ ] Views: per-view selections over a shared text and history
   ([document](docs/design/document.md)).
