@@ -30,7 +30,7 @@ benchmark, so shared bench code has to be a folder.
 
 ```
 src/
-├── lib.rs
+├── lib.rs                the layers; Document, Selection, Regions, Region; prelude
 ├── testing.rs            proptest strategies, make_edits (#[cfg(test)])
 ├── change.rs             Patch, Operation, Ops: the patch and its builders
 ├── change/

@@ -9,13 +9,28 @@
 //! - [`change`]: `Patch`, one step from a document version to the next; the
 //!   common currency between all other layers.
 //! - [`text`]: piece tree text storage with byte and line-break metrics.
-//! - [`selection`]: selections of one or more regions, mapped through
-//!   changes.
+//! - [`selection`]: `Regions`, one or more `Region`s: the geometry of a
+//!   selection, mapped through changes.
 //! - [`history`]: undo/redo transactions.
 //! - [`command`]: descriptions of what to do to every region (motions),
 //!   run with `Document::run`.
-//! - [`document`]: text, history and the change log, editing tracked
-//!   selections: the editor-facing API.
+//! - [`document`]: text, history and the change log, and the
+//!   `Selection`s it keeps valid: the editor-facing API.
+//!
+//! The types an editor uses most are at the root, and [`prelude`] has
+//! them with every command builder, for one `use` in a keymap:
+//!
+//! ```
+//! use texere::prelude::*;
+//!
+//! let mut doc = Document::from_str("hello world");
+//! let mut caret = doc.cursor(0)?;
+//! doc.run(&mut caret, go(Right).until(' '))?;
+//! doc.run(&mut caret, insert(","))?;
+//! assert_eq!(doc.text().to_string(), "hello, world");
+//! assert_eq!(doc.current(&mut caret)?, &Regions::cursor(6));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub mod change;
 pub mod command;
@@ -23,6 +38,17 @@ pub mod document;
 pub mod history;
 pub mod selection;
 pub mod text;
+
+pub use document::{Document, Selection};
+pub use selection::{Region, Regions};
+
+/// Everything a keymap needs in one `use texere::prelude::*`: the
+/// command builders ([`command::prelude`]), [`Document`], [`Selection`],
+/// [`Regions`] and [`Region`].
+pub mod prelude {
+    pub use crate::command::prelude::*;
+    pub use crate::{Document, Region, Regions, Selection};
+}
 
 #[cfg(test)]
 mod testing;
