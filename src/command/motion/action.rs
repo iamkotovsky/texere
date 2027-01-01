@@ -68,9 +68,13 @@ pub struct On(pub Side);
 /// which turns the region around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
+    /// The left end, in text order.
     Start,
+    /// The right end, in text order.
     End,
+    /// The end that moves: where the cursor is drawn.
     Head,
+    /// The end that stays when the head moves.
     Anchor,
 }
 

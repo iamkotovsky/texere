@@ -41,6 +41,8 @@
 //! function has a `# Panics` section (ADR 4, "Errors" in
 //! `docs/architecture.md`).
 
+#![warn(missing_docs)]
+
 pub mod change;
 pub mod command;
 pub mod document;

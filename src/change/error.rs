@@ -9,7 +9,12 @@ use std::fmt;
 #[non_exhaustive]
 pub enum ApplyError {
     /// The document length differs from `Patch::len_before`.
-    LengthMismatch { expected: usize, actual: usize },
+    LengthMismatch {
+        /// The length the change was made for.
+        expected: usize,
+        /// The length of the document it met.
+        actual: usize,
+    },
     /// An operation ends at this byte offset, inside a UTF-8 character.
     NotCharBoundary(usize),
 }
@@ -35,12 +40,27 @@ impl std::error::Error for ApplyError {}
 #[non_exhaustive]
 pub enum EditError {
     /// The range ends before it starts, e.g. `5..3`.
-    ReversedRange { start: usize, end: usize },
+    ReversedRange {
+        /// Where the range starts.
+        start: usize,
+        /// Where it ends, before `start`.
+        end: usize,
+    },
     /// The range ends past the end of the document.
-    OutOfBounds { end: usize, len: usize },
+    OutOfBounds {
+        /// Where the range ends.
+        end: usize,
+        /// The document's length in bytes.
+        len: usize,
+    },
     /// The edit starts before the previous one ended: the edits overlap
     /// or are not sorted.
-    Overlap { start: usize, previous_end: usize },
+    Overlap {
+        /// Where this edit starts.
+        start: usize,
+        /// Where the previous one ended, after `start`.
+        previous_end: usize,
+    },
     /// A range boundary falls inside a UTF-8 character.
     NotCharBoundary(usize),
 }

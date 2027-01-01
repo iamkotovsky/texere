@@ -17,11 +17,14 @@ pub enum Bias {
 /// the line first, then the column.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Point {
+    /// The line, from 0.
     pub line: usize,
+    /// Bytes from the start of the line.
     pub byte_col: usize,
 }
 
 impl Point {
+    /// The point at `line`, `byte_col`.
     pub fn new(line: usize, byte_col: usize) -> Self {
         Self { line, byte_col }
     }
@@ -32,15 +35,35 @@ impl Point {
 #[non_exhaustive]
 pub enum PositionError {
     /// The offset is past the end of the document.
-    OutOfBounds { offset: usize, len: usize },
+    OutOfBounds {
+        /// The offset given.
+        offset: usize,
+        /// The document's length in bytes.
+        len: usize,
+    },
     /// The offset falls inside a UTF-8 character.
     NotCharBoundary(usize),
     /// The range ends before it starts, e.g. `5..3`.
-    ReversedRange { start: usize, end: usize },
+    ReversedRange {
+        /// Where the range starts.
+        start: usize,
+        /// Where it ends, before `start`.
+        end: usize,
+    },
     /// The document has no such line.
-    LineOutOfBounds { line: usize, line_count: usize },
+    LineOutOfBounds {
+        /// The line given.
+        line: usize,
+        /// How many lines the document has.
+        line_count: usize,
+    },
     /// The column is past the end of its line.
-    ColumnOutOfBounds { line: usize, byte_col: usize },
+    ColumnOutOfBounds {
+        /// The line.
+        line: usize,
+        /// The column given, in bytes.
+        byte_col: usize,
+    },
 }
 
 impl fmt::Display for PositionError {

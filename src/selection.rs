@@ -58,7 +58,9 @@ use crate::change::{Assoc, Patch};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Region {
+    /// The end that stays when the head moves, in bytes.
     pub anchor: usize,
+    /// The end that moves, where the cursor is drawn, in bytes.
     pub head: usize,
     /// The column vertical movement aims for; `None` when no vertical
     /// movement is going on. Counted in chars from the line start.

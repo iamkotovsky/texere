@@ -16,7 +16,10 @@ use super::{EditError, Patch, TextSource};
 /// allocated), owned when the edit has to outlive its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit<'a> {
+    /// The bytes replaced, in the text before the edit; empty for an
+    /// insert.
     pub range: Range<usize>,
+    /// What replaces them; empty for a delete.
     pub text: Cow<'a, str>,
 }
 

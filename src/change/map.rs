@@ -12,7 +12,9 @@ use super::{Operation, Patch};
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assoc {
+    /// Stay before text inserted at the position.
     Before,
+    /// Move past text inserted at the position.
     After,
 }
 
