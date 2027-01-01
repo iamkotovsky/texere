@@ -97,3 +97,17 @@ fn a_small_history_limit_keeps_the_newest_steps() {
     }
     assert_eq!(undo_all(&mut doc), ["one two three", "one two"]);
 }
+
+#[test]
+fn compacting_changes_nothing_but_the_storage() {
+    let mut doc = TestDoc::from_str("ab");
+    doc.add_cursor(1);
+    type_text(&mut doc, "xy");
+    let (text, version, regions) = (doc.text().to_string(), doc.version(), doc.regions().clone());
+    doc.compact();
+    assert_eq!((doc.text().to_string(), doc.version(), doc.regions()), (text, version, &regions));
+    doc.undo().unwrap();
+    assert_eq!(doc.text().to_string(), "ab");
+    doc.redo().unwrap();
+    assert_eq!(doc.text().to_string(), "xyaxyb");
+}

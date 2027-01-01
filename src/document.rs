@@ -143,6 +143,19 @@ impl Document {
         self.history.set_limit(bytes);
     }
 
+    /// Copy the text into one fresh buffer, dropping the pieces and the
+    /// add buffers that edits left behind (see [`PieceTree::compact`]).
+    /// Without it they keep every byte ever typed or pasted, beyond any
+    /// history or log limit.
+    ///
+    /// O(n) in the text, about the cost of loading it, so it is for the
+    /// editor to call at a good moment: when saving, when idle. Nothing
+    /// else changes: not the text, not the version, so selections stay
+    /// current, and undo works as before (patches keep their own text).
+    pub fn compact(&mut self) {
+        self.text.compact();
+    }
+
     /// Run `command` on every region of `target`:
     /// `doc.run(&mut view, go(Right).over(…))`. A stored command runs by
     /// reference, `doc.run(&mut view, &command)`. See

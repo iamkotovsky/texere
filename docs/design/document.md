@@ -32,6 +32,7 @@ impl Document {
     fn text(&self) -> &PieceTree;
     fn history(&self) -> &History;   fn set_history_limit(&mut self, bytes: usize);
     fn mark_saved(&mut self);        fn is_modified(&self) -> bool;
+    fn compact(&mut self);           // drop what edits left in the buffers
 
     // versions and the change log
     fn version(&self) -> Version;
